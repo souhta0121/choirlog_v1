@@ -240,7 +240,459 @@
     const SONG_PARTS_LOCAL_KEY = 'choirlog_my_song_parts_v1';
     const LAST_EMAIL_KEY = 'choirlog_last_email_v1';
     const SCHOOL_EMAIL_DOMAIN = '@gl.pen-kanagawa.ed.jp';
-// ... existing code ... -->
+
+    const PARTS = ['ソプラノ', 'アルト', 'テノール', 'バス'];
+    const PART_GROUPS = [
+      { group: 'ソプラノ群', parts: ['ソプラノ1', 'ソプラノ2', 'ソプラノ'] },
+      { group: 'メゾ・アルト群', parts: ['メゾソプラノ', 'アルト1', 'アルト2', 'アルト'] },
+      { group: 'テナー群', parts: ['テナー1', 'テナー2', 'テナー上', 'テナー下', 'テナー'] },
+      { group: 'バス群', parts: ['バス1', 'バス2', 'バリトン', 'バス'] }
+    ];
+    const ALL_GROUP_PARTS = PART_GROUPS.flatMap(g => g.parts);
+    const PART_PRESETS = [
+      { id: 'satb', label: '混声四部', parts: ['ソプラノ', 'アルト', 'テノール', 'バス'] },
+      { id: 'satb2', label: '混声(1・2)', parts: ['ソプラノ1', 'ソプラノ2', 'アルト1', 'アルト2', 'テナー1', 'テナー2', 'バス1', 'バス2'] },
+      { id: 'female3', label: '女声三部', parts: ['ソプラノ1', 'ソプラノ2', 'アルト'] },
+      { id: 'male4', label: '男声四部', parts: ['テナー1', 'テナー2', 'バリトン', 'バス'] }
+    ];
+    const PRACTICE_TYPES = [
+      { id: 'exercise', label: '🤸 体操・発声', defaultMin: 20 },
+      { id: 'part', label: '🎵 パート練習', defaultMin: 30 },
+      { id: 'all', label: '🎼 全体合わせ', defaultMin: 30 },
+      { id: 'song', label: '🎤 曲別練習', defaultMin: 25 },
+      { id: 'record', label: '🎙️ 通し・録音振り返り', defaultMin: 15 },
+      { id: 'other', label: '✏️ その他', defaultMin: 15 }
+    ];
+    const ROLE_LABELS = {
+      advisor: '顧問',
+      conductor: '学生指揮者',
+      partLeader: 'パーリー',
+      exercise: '発声・体操担当',
+      member: '一般部員'
+    };
+
+    let sb = null;
+    let sbActiveUrl = '';
+    let sbActiveKey = '';
+    let currentUser = null;
+    let profile = null;
+    let signupRoleType = 'member';
+
+    const db = {
+      songs: [],
+      profiles: [],
+      dailyPlans: {},
+      exercises: {},
+      catalog: [],
+      memos: [],
+      advisorMessages: [],
+      internalMemos: {},
+      meta: {}
+    };
+
+    const ui = {
+      tab: 'today',
+      todaySub: 'plan',
+      partPlansOpen: false,
+      exFbOpen: false,
+      recordTargets: [],
+      lastSavedCards: [],
+      voicesPerspective: 'all',
+      advisorFilter: 'all',
+      diarySub: 'diary',
+      diaryDate: getTodayISO(),
+      searchQuery: '',
+      searchSongId: 'all',
+      searchAudioOnly: false,
+      searchPinnedOnly: false,
+      searchSort: 'newest',
+      selectedSongId: '',
+      songIssueFilter: 'all_view',
+      createPartTarget: 'ソプラノ',
+      playingAudioIds: {},
+      mySongParts: loadMySongPartsLocal()
+    };
+
+    const recState = {
+      isRecording: false,
+      recorder: null,
+      stream: null,
+      chunks: [],
+      mimeType: 'audio/mp4',
+      ext: 'm4a',
+      seconds: 0,
+      timerId: null,
+      blob: null,
+      objectUrl: ''
+    };
+
+    function getTodayISO() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function offsetDateISO(days) {
+      const d = new Date();
+      d.setHours(0, 0, 0, 0);
+      d.setDate(d.getDate() + days);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function formatTodayHeader() {
+      const d = new Date();
+      return `${d.getMonth() + 1}/${d.getDate()}(${['日', '月', '火', '水', '木', '金', '土'][d.getDay()]})`;
+    }
+
+    function formatShortDate(iso) {
+      if (!iso) return '未定';
+      const p = String(iso).split('-');
+      return p.length === 3 ? `${Number(p[1])}/${Number(p[2])}` : iso;
+    }
+
+    function formatJPDate(iso) {
+      if (!iso) return '';
+      const d = new Date(`${iso}T00:00:00`);
+      if (Number.isNaN(d.getTime())) return iso;
+      return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日(${['日', '月', '火', '水', '木', '金', '土'][d.getDay()]})`;
+    }
+
+    function nowTimeStr() {
+      const d = new Date();
+      return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    }
+
+    function genId(prefix) {
+      return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    }
+
+    function esc(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+    }
+
+    function daysUntil(iso) {
+      if (!iso) return 999;
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      return Math.round((new Date(`${String(iso).slice(0, 10)}T00:00:00`) - today) / 86400000);
+    }
+
+    function countdownBadge(days) {
+      if (days === 0) return { text: '本日！', cls: 'bg-rose-600 text-white' };
+      if (days < 0) return { text: `${Math.abs(days)}日超過`, cls: 'bg-rose-100 text-rose-700' };
+      if (days <= 7) return { text: `あと${days}日`, cls: 'bg-rose-500 text-white' };
+      if (days <= 21) return { text: `あと${days}日`, cls: 'bg-amber-400 text-navy-950' };
+      return { text: `あと${days}日`, cls: 'bg-indigo-500 text-white' };
+    }
+
+    function timeToMin(hhmm) {
+      if (!hhmm || !/^\d{1,2}:\d{2}$/.test(hhmm)) return 0;
+      const [h, m] = hhmm.split(':').map(Number);
+      return h * 60 + m;
+    }
+
+    function minToTime(total) {
+      const c = Math.max(0, Math.min(23 * 60 + 55, total));
+      return `${String(Math.floor(c / 60)).padStart(2, '0')}:${String(c % 60).padStart(2, '0')}`;
+    }
+
+    function formatDur(start, end) {
+      const diff = timeToMin(end) - timeToMin(start);
+      if (diff <= 0) return '0分';
+      const h = Math.floor(diff / 60);
+      const m = diff % 60;
+      return h > 0 ? (m > 0 ? `${h}時間${m}分` : `${h}時間`) : `${m}分`;
+    }
+
+    function buildTimeOptions(selected) {
+      const list = [];
+      for (let h = 7; h <= 21; h++) {
+        for (let m = 0; m < 60; m += 5) {
+          if (h === 21 && m > 0) break;
+          list.push(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
+        }
+      }
+      if (selected && !list.includes(selected)) {
+        list.push(selected);
+        list.sort();
+      }
+      return list.map(v => `<option value="${v}" ${v === selected ? 'selected' : ''}>${v}</option>`).join('');
+    }
+
+    function buildMinOptions(selected) {
+      const base = [2, 3, 5, 7, 10, 12, 15, 20, 25, 30, 35, 40, 45, 50, 60];
+      const num = Number(selected) || 5;
+      if (!base.includes(num)) {
+        base.push(num);
+        base.sort((a, b) => a - b);
+      }
+      return base.map(n => `<option value="${n}" ${n === num ? 'selected' : ''}>${n}分</option>`).join('');
+    }
+
+    function parseExerciseSlotDuration(rangeStr) {
+      if (!rangeStr) return null;
+      const matches = [...String(rangeStr).matchAll(/(\d{1,2}:\d{2})\s*[〜~\-ー]\s*(\d{1,2}:\d{2})/g)];
+      let total = 0;
+      matches.forEach(m => {
+        const diff = timeToMin(m[2]) - timeToMin(m[1]);
+        if (diff > 0) total += diff;
+      });
+      return total > 0 ? total : null;
+    }
+
+    function distributeMinutesExactly(count, totalMin) {
+      if (count <= 0) return [];
+      const base = Math.max(2, Math.floor(totalMin / count));
+      const arr = Array.from({ length: count }, () => base);
+      const currentSum = arr.reduce((a, b) => a + b, 0);
+      arr[arr.length - 1] = Math.max(2, arr[arr.length - 1] + (totalMin - currentSum));
+      return arr;
+    }
+
+    function buildExerciseTotalBadgeHTML(totalMin, targetMin) {
+      if (!targetMin) {
+        return `<span class="px-2.5 py-1 rounded-xl bg-emerald-700 text-white text-[10px] font-extrabold">合計 ${totalMin}分</span>`;
+      }
+      const diff = targetMin - totalMin;
+      if (diff === 0) {
+        return `<span class="px-2.5 py-1 rounded-xl bg-emerald-600 text-white text-[10px] font-extrabold">✅ 合計 ${totalMin}分 / 指定${targetMin}分（ぴったり）</span>`;
+      }
+      if (diff > 0) {
+        return `<span class="px-2.5 py-1 rounded-xl bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-extrabold">⏱️ 合計 ${totalMin}分 / 指定${targetMin}分（あと${diff}分）</span>`;
+      }
+      return `<span class="px-2.5 py-1 rounded-xl bg-rose-600 text-white text-[10px] font-extrabold">⚠️ 合計 ${totalMin}分 / 指定${targetMin}分（${Math.abs(diff)}分オーバー）</span>`;
+    }
+
+    function statusBadge(st) {
+      const map = {
+        approved: ['✅ 公開中', 'bg-emerald-100 text-emerald-800'],
+        pending: ['⏳ 確認待ち', 'bg-amber-100 text-amber-900'],
+        revision: ['↩️ 修正調整中', 'bg-rose-100 text-rose-800'],
+        draft: ['📝 下書き', 'bg-slate-100 text-slate-700']
+      };
+      const [lbl, cls] = map[st] || map.draft;
+      return `<span class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${cls}">${lbl}</span>`;
+    }
+
+    function parseMeasureInfo(sec) {
+      const t = (sec || '').trim();
+      if (!t) return { num: 9999, badge: '全体' };
+      const m = t.match(/(\d+)\s*(?:小節|小説|m\.|mm\.)/i) || t.match(/m\.?\s*(\d+)/i) || t.match(/(\d+)/);
+      return m ? { num: parseInt(m[1], 10), badge: `m.${parseInt(m[1], 10)}〜` } : { num: 9999, badge: t.slice(0, 8) };
+    }
+
+    function showToast(msg, type = 'info') {
+      const wrap = document.getElementById('toast-wrap');
+      if (!wrap) return;
+      const cls = {
+        success: 'bg-emerald-600 text-white',
+        warn: 'bg-amber-500 text-navy-950',
+        error: 'bg-rose-600 text-white',
+        info: 'bg-navy-900 text-white'
+      }[type] || 'bg-navy-900 text-white';
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto px-4 py-2.5 rounded-2xl shadow-lg text-xs font-extrabold text-center animate-fade ${cls}`;
+      el.textContent = msg;
+      wrap.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transition = 'opacity 0.25s';
+        setTimeout(() => el.remove(), 260);
+      }, 2400);
+    }
+
+    function openModal(html, onBind) {
+      const ov = document.getElementById('modal-overlay');
+      const body = document.getElementById('modal-body');
+      body.innerHTML = html;
+      ov.classList.remove('hidden');
+      ov.classList.add('flex');
+      body.querySelectorAll('[data-close-modal]').forEach(b => b.addEventListener('click', closeModal));
+      if (typeof onBind === 'function') onBind(body);
+    }
+
+    function closeModal() {
+      const ov = document.getElementById('modal-overlay');
+      ov.classList.add('hidden');
+      ov.classList.remove('flex');
+    }
+
+    function normalizeSupabaseUrl(raw) {
+      const trimmed = String(raw || '').trim().replace(/\/+$/, '');
+      return trimmed.replace(/\/rest\/v1$/i, '');
+    }
+
+    function getStoredConfig() {
+      try {
+        const raw = localStorage.getItem(CFG_STORE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          const url = normalizeSupabaseUrl(parsed?.url || '');
+          const key = String(parsed?.key || '').trim();
+          if (url && key) return { url, key };
+        }
+      } catch (e) {}
+      return {
+        url: normalizeSupabaseUrl(SUPABASE_URL),
+        key: String(SUPABASE_ANON_KEY || '').trim()
+      };
+    }
+
+    function loadMySongPartsLocal() {
+      try {
+        return JSON.parse(localStorage.getItem(SONG_PARTS_LOCAL_KEY) || '{}') || {};
+      } catch (e) {
+        return {};
+      }
+    }
+
+    function saveMySongPartsLocal() {
+      try {
+        localStorage.setItem(SONG_PARTS_LOCAL_KEY, JSON.stringify(ui.mySongParts || {}));
+      } catch (e) {}
+    }
+
+    function getDriveConfig() {
+      try {
+        const metaDrive = db.meta?.drive_config;
+        if (metaDrive && (metaDrive.folderUrl || metaDrive.uploaderUrl)) {
+          return {
+            folderUrl: metaDrive.folderUrl || DEFAULT_DRIVE_FOLDER_URL,
+            uploaderUrl: metaDrive.uploaderUrl || DEFAULT_DRIVE_UPLOADER_URL
+          };
+        }
+        const raw = localStorage.getItem('choirlog_drive_cfg_v1');
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          return {
+            folderUrl: parsed.folderUrl || DEFAULT_DRIVE_FOLDER_URL,
+            uploaderUrl: parsed.uploaderUrl || DEFAULT_DRIVE_UPLOADER_URL
+          };
+        }
+      } catch (e) {}
+      return { folderUrl: DEFAULT_DRIVE_FOLDER_URL, uploaderUrl: DEFAULT_DRIVE_UPLOADER_URL };
+    }
+
+    function isAdvisor() {
+      return profile?.role === 'advisor';
+    }
+
+    function canEditPlan() {
+      return isAdvisor() || profile?.role === 'conductor';
+    }
+
+    function canEditExercise() {
+      return isAdvisor() || profile?.role === 'exercise';
+    }
+
+    function canEditPartPlan() {
+      return isAdvisor() || profile?.role === 'partLeader';
+    }
+
+    function getActiveSongs() {
+      return (db.songs || []).filter(s => s.active !== false).sort((a, b) => daysUntil(a.target_date) - daysUntil(b.target_date));
+    }
+
+    function getSelectedSong() {
+      const list = getActiveSongs();
+      if (!list.length) return null;
+      const found = list.find(s => s.id === ui.selectedSongId);
+      if (found) return found;
+      ui.selectedSongId = list[0].id;
+      return list[0];
+    }
+
+    function getSongParts(song) {
+      return (song && Array.isArray(song.parts) && song.parts.length) ? song.parts : [...PARTS];
+    }
+
+    function getMajorPartGroup(partLabel) {
+      const s = String(partLabel || '').trim();
+      if (!s) return 'その他';
+      if (/^(ソプラノ|s)/i.test(s)) return 'ソプラノ群';
+      if (/^(メゾ|アルト|a)/i.test(s)) return 'メゾ・アルト群';
+      if (/^(テナー|テノール|t)/i.test(s)) return 'テナー群';
+      if (/^(バス|バリトン|b)/i.test(s)) return 'バス群';
+      for (const g of PART_GROUPS) {
+        if (g.parts.includes(s)) return g.group;
+      }
+      return s;
+    }
+
+    function getMajorPartGroupsForSong(song) {
+      const sParts = getSongParts(song);
+      const seen = [];
+      sParts.forEach(pt => {
+        const grp = getMajorPartGroup(pt);
+        if (grp && !seen.includes(grp)) seen.push(grp);
+      });
+      return seen.length ? seen : ['ソプラノ群', 'メゾ・アルト群', 'テナー群', 'バス群'];
+    }
+
+    function getMyPartForSong(songId) {
+      const allowed = getSongParts(db.songs.find(s => s.id === songId));
+      const saved = profile?.song_parts?.[songId] ?? ui.mySongParts[songId] ?? '';
+      if (saved === '__none__') return '';
+      if (saved && allowed.includes(saved)) return saved;
+      return '';
+    }
+
+    async function setMyPartForSong(songId, partValue) {
+      if (!songId) return;
+      const nextMap = { ...(profile?.song_parts || {}), ...(ui.mySongParts || {}) };
+      if (!partValue) delete nextMap[songId];
+      else nextMap[songId] = partValue;
+
+      ui.mySongParts = nextMap;
+      saveMySongPartsLocal();
+      if (profile) {
+        profile.song_parts = nextMap;
+        if (sb && currentUser) {
+          await sb.from('profiles').update({ song_parts: nextMap, updated_at: new Date().toISOString() }).eq('id', currentUser.id);
+        }
+      }
+    }
+
+    function getTodayPlan() {
+      const d = getTodayISO();
+      return db.dailyPlans[d] || {
+        date: d,
+        status: 'approved',
+        updated_by: '学指揮',
+        practice_start: '15:20',
+        practice_end: '17:00',
+        goal: '本日の練習ゴールを確認しましょう',
+        source_note: '',
+        timetable: [],
+        part_plans: {},
+        exercise_time_range: '15:20〜15:50'
+      };
+    }
+
+    function getTodayExercise() {
+      const d = getTodayISO();
+      return db.exercises[d] || {
+        date: d,
+        status: 'approved',
+        updated_by: '体操担当',
+        items: []
+      };
+    }
+
+    function blobToBase64(blob) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const res = String(reader.result || '');
+          const idx = res.indexOf(',');
+          resolve(idx >= 0 ? res.slice(idx + 1) : res);
+        };
+        reader.onerror = () => reject(new Error('ファイル読み込みに失敗しました'));
+        reader.readAsDataURL(blob);
+      });
+    }
+
     function translateAuthError(err) {
       const msg = String(err?.message || err || '');
       if (/Invalid login credentials/i.test(msg)) return 'メールアドレスまたはパスワードが正しくありません。';
@@ -3093,9 +3545,10 @@
         const errEl = document.getElementById('activate-err');
         errEl.classList.add('hidden');
         try {
+          const client = initSupabaseClient();
           const passcode = document.getElementById('act-passcode').value.trim();
           const nickname = document.getElementById('act-nick').value.trim();
-          const { data: rpcRes, error } = await sb.rpc('activate_member_profile', {
+          const { data: rpcRes, error } = await client.rpc('activate_member_profile', {
             p_passcode: passcode,
             p_nickname: nickname,
             p_part: '',
