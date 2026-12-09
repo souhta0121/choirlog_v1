@@ -228,883 +228,27 @@
   <!-- トースト通知 -->
   <div id="toast-wrap" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-sm pointer-events-none flex flex-col gap-2"></div>
 
+  <!-- 共通エンジン（ステップ5：Supabase接続・状態・共通ユーティリティ） -->
+  <script src="js/core.js"></script>
   <!-- 分割機能モジュール（ステップ1：欠席・遅刻連絡＆顧問BOX） -->
   <script src="js/absence_advisor.js"></script>
   <!-- 分割機能モジュール（ステップ2：本番管理・曲・マイルストーン・パート割） -->
   <script src="js/songs_events.js"></script>
   <!-- 分割機能モジュール（ステップ3：つぶやく・録音・みんなのつぶやき・練習日誌・検索） -->
   <script src="js/record_diary.js"></script>
+  <!-- 分割機能モジュール（ステップ4：今日・予定作成・発声作成・パート練作成） -->
+  <script src="js/today_plans.js"></script>
 
   <script>
     // =========================================================================
-    // 1. 接続設定＆定数
+    // 5. 画面ビュー切替ルーター（各画面は js/*.js の ChoirViews に登録）
     // =========================================================================
-    const DEFAULT_SUPABASE_URL = 'https://zaytvpyaibuvxptfcmpt.supabase.co';
-    const DEFAULT_SUPABASE_KEY = 'sb_publishable_q60Q6_uR1eF3nO8vU2aN7Q_9wP0kLmN';
-    const CFG_STORAGE_KEY = 'choirlog_sb_cfg_v1';
-    const SCHOOL_EMAIL_DOMAIN = '@gl.pen-kanagawa.ed.jp';
-    const DRIVE_GAS_URL_DEFAULT = 'https://script.google.com/macros/s/AKfycbz-drive-uploader-placeholder/exec';
-
-    function getStoredConfig() {
-      try {
-        const raw = localStorage.getItem(CFG_STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && parsed.url && parsed.key) return parsed;
-        }
-      } catch (e) {}
-      return { url: DEFAULT_SUPABASE_URL, key: DEFAULT_SUPABASE_KEY };
-    }
-
-    function saveStoredConfig(url, key) {
-      try {
-        localStorage.setItem(CFG_STORAGE_KEY, JSON.stringify({ url: url.trim(), key: key.trim() }));
-      } catch (e) {}
-    }
-
-    const PARTS = ['ソプラノ', 'アルト', 'テノール', 'バス'];
-
-    const ALL_GROUP_PARTS = {
-      'ソプラノ群': ['ソプラノ', 'ソプラノ1', 'ソプラノ2', 'ソプラノ3'],
-      'メゾ群': ['メゾソプラノ', 'メゾ1', 'メゾ2', 'メゾ3'],
-      'アルト群': ['アルト', 'アルト1', 'アルト2', 'アルト3'],
-      'テノール群': ['テノール', 'テノール1', 'テノール2', 'テノール3'],
-      'バリトン群': ['バリトン', 'バリトン1', 'バリトン2', 'バリトン3'],
-      'バス群': ['バス', 'バス1', 'バス2', 'バス3']
-    };
-
-    const PART_PRESETS = [
-      { id: 'satb', label: '混声四部（SATB）', parts: ['ソプラノ', 'アルト', 'テノール', 'バス'] },
-      { id: 'satb_div2', label: '混声八部（各1・2）', parts: ['ソプラノ1', 'ソプラノ2', 'アルト1', 'アルト2', 'テノール1', 'テノール2', 'バス1', 'バス2'] },
-      { id: 'female3', label: '女声三部（SMA）', parts: ['ソプラノ1', 'メゾソプラノ', 'アルト'] },
-      { id: 'male4', label: '男声四部（TTBB）', parts: ['テノール1', 'テノール2', 'バリトン', 'バス'] }
-    ];
-
-    const PRACTICE_TYPES = [
-      { id: 'exercise', label: '🤸 体操・発声', defaultMin: 30 },
-      { id: 'part', label: '🎵 パート練習', defaultMin: 30 },
-      { id: 'all', label: '🎼 全体合わせ', defaultMin: 30 },
-      { id: 'song', label: '🎤 曲別練習', defaultMin: 25 },
-      { id: 'record', label: '🎙️ 通し・録音振り返り', defaultMin: 15 },
-      { id: 'meeting', label: '🗣️ ミーティング・連絡', defaultMin: 10 },
-      { id: 'break', label: '☕ 休憩', defaultMin: 10 },
-      { id: 'cleanup', label: '🧹 片付け・解散', defaultMin: 10 },
-      { id: 'other', label: '✏️ その他', defaultMin: 15 }
-    ];
-
-    const PRACTICE_TIME_PRESETS = [
-      { label: '放課後 15:20〜17:00', start: '15:20', end: '17:00' },
-      { label: '放課後 15:30〜18:00', start: '15:30', end: '18:00' },
-      { label: '午前練 09:00〜12:00', start: '09:00', end: '12:00' },
-      { label: '午後練 13:00〜17:00', start: '13:00', end: '17:00' }
-    ];
-
-    const MINUTE_OPTIONS = [2, 3, 5, 7, 8, 10, 12, 15, 20, 25, 30];
-
-    const DEFAULT_CATALOG = [
-      { id: 'ex_stretch', label: '🧘 動的ストレッチ＆胸郭ほぐし', default_min: 10, sort_order: 1 },
-      { id: 'ex_unicorn', label: '🦄 ユニコーン', default_min: 5, sort_order: 2 },
-      { id: 'ex_legraise', label: '🦵 足あげ腹筋', default_min: 5, sort_order: 3 },
-      { id: 'ex_core', label: '💪 体幹プランク＆ドローイン呼吸', default_min: 5, sort_order: 4 },
-      { id: 'ex_breath', label: '🌬️ ブレス・腹式呼吸トレーニング', default_min: 5, sort_order: 5 },
-      { id: 'ex_liproll', label: '👄 リップロール・タングトリル', default_min: 5, sort_order: 6 },
-      { id: 'ex_humming', label: '🎵 ハミング〜共鳴位置の確認', default_min: 5, sort_order: 7 },
-      { id: 'ex_vowel', label: '🗣️ 母音統一発声（ア・エ・イ・オ・ウ）', default_min: 10, sort_order: 8 }
-    ];
-
-    const EXERCISE_CUE_REGEX = /(体操|発声|ストレッチ|プランク|体幹|ハミング|ドローイン|ウォーミング|ウォームアップ|胸郭|肩甲骨|ユニコーン|腹筋|きつい|きつかっ|しんどい|ほぐし|基礎練|呼吸練)/;
-
-    // js/absence_advisor.js 未読込時（単体プレビュー時）の安全フォールバック
-    window.ChoirViews = window.ChoirViews || {};
-    if (typeof window.getAbsencesByDate !== 'function') {
-      window.getAbsencesByDate = function(dateIso) {
-        const target = String(dateIso || getTodayISO()).slice(0, 10);
-        return (db.absences || []).filter(a => String(a.target_date || '').slice(0, 10) === target);
-      };
-    }
-    if (typeof window.absenceTypeBadgeHTML !== 'function') {
-      window.absenceTypeBadgeHTML = function(type) {
-        return `<span class="px-2 py-0.5 rounded-lg border bg-rose-100 text-rose-800 border-rose-200 text-[10px] font-extrabold shrink-0">${esc(type || '欠席')}</span>`;
-      };
-    }
-    if (typeof window.renderDateAbsenceSummaryCard !== 'function') {
-      window.renderDateAbsenceSummaryCard = function(dateIso, titleLabel = '🗓️ 今日の欠席・遅刻・早退', showLinkBtn = true) {
-        const list = getAbsencesByDate(dateIso);
-        return `
-          <section class="bg-white rounded-3xl border border-slate-200 p-3.5 space-y-2 shadow-sm">
-            <div class="flex items-center justify-between gap-2">
-              <h3 class="text-xs font-extrabold text-slate-900">${esc(titleLabel)}（${list.length}名）</h3>
-              ${showLinkBtn ? `<button type="button" data-jump-tab="absence" class="jump-tab-btn px-2.5 py-1 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-[10px] font-extrabold">＋ 連絡・一覧</button>` : ''}
-            </div>
-            <p class="text-[11px] text-slate-400">${list.length ? list.map(a => esc(a.member_name)).join('・') : 'この日の欠席・遅刻・早退連絡はありません'}</p>
-          </section>
-        `;
-      };
-    }
-
-    // =========================================================================
-    // 2. アプリ状態管理
-    // =========================================================================
-    let sb = null;
-    let currentUser = null;
-    let profile = null;
-
-    const db = {
-      cohorts: [7, 8, 9, 10],
-      events: [],
-      songs: [],
-      dailyPlans: {},
-      exercises: {},
-      catalog: [],
-      memos: [],
-      advisorMessages: [],
-      internalMemos: {},
-      notifications: [],
-      absences: [],
-      members: [],
-      driveGasUrl: DRIVE_GAS_URL_DEFAULT
-    };
-
-    const ui = {
-      tab: 'today',
-      todaySubTab: 'plan',
-      otherPartsOpen: false,
-      recordTargets: [],
-      lastSavedMemos: [],
-      recBlob: null,
-      recUrl: '',
-      recExt: 'webm',
-      recMime: '',
-      recSeconds: 0,
-      isRecording: false,
-      mediaRecorder: null,
-      recTimer: null,
-      voicesPerspective: 'all',
-      diarySubTab: 'diary',
-      diaryDate: '',
-      searchQuery: '',
-      searchSongId: '',
-      searchPart: '',
-      searchOnlyMedia: false,
-      searchShowCleared: true,
-      selectedEventId: '',
-      editingEventId: '',
-      selectedSongId: '',
-      songEditMode: false,
-      songIssueFilter: 'all_view',
-      createPartTarget: 'ソプラノ',
-      advisorFilter: 'all',
-      absenceFilter: 'upcoming',
-      playingMemoId: '',
-      drawerOpenGroup: ''
-    };
-
-    function initSupabaseClient() {
-      const cfg = getStoredConfig();
-      sb = window.supabase.createClient(cfg.url, cfg.key);
-      return sb;
-    }
-
-    // =========================================================================
-    // 3. 共通ユーティリティ・ロール＆データヘルパー
-    // =========================================================================
-    function getTodayISO() {
-      const d = new Date();
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    }
-
-    function offsetDateISO(days) {
-      const d = new Date();
-      d.setHours(0, 0, 0, 0);
-      d.setDate(d.getDate() + days);
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-    }
-
-    function formatTodayHeader() {
-      const d = new Date();
-      return `${d.getMonth() + 1}/${d.getDate()}(${['日', '月', '火', '水', '木', '金', '土'][d.getDay()]})`;
-    }
-
-    function formatShortDate(iso) {
-      if (!iso) return '未定';
-      const p = String(iso).slice(0, 10).split('-');
-      return p.length === 3 ? `${Number(p[1])}/${Number(p[2])}` : iso;
-    }
-
-    function formatJPDate(iso) {
-      if (!iso) return '未定';
-      const clean = String(iso).slice(0, 10);
-      const d = new Date(clean + 'T00:00:00');
-      if (isNaN(d.getTime())) return clean;
-      const w = ['日', '月', '火', '水', '木', '金', '土'][d.getDay()];
-      return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}(${w})`;
-    }
-
-    function daysUntil(iso) {
-      if (!iso) return 999;
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      return Math.round((new Date(String(iso).slice(0, 10) + 'T00:00:00') - today) / 86400000);
-    }
-
-    function countdownBadge(days) {
-      if (days === 0) return { text: '本日！', cls: 'bg-rose-600 text-white' };
-      if (days < 0) return { text: `${Math.abs(days)}日経過`, cls: 'bg-slate-200 text-slate-600' };
-      if (days <= 7) return { text: `あと${days}日`, cls: 'bg-rose-500 text-white' };
-      if (days <= 21) return { text: `あと${days}日`, cls: 'bg-amber-400 text-navy-950' };
-      return { text: `あと${days}日`, cls: 'bg-indigo-500 text-white' };
-    }
-
-    function timeToMin(hhmm) {
-      if (!hhmm || !/^\d{1,2}:\d{2}$/.test(hhmm)) return 0;
-      const [h, m] = hhmm.split(':').map(Number);
-      return h * 60 + m;
-    }
-
-    function minToTime(total) {
-      const c = Math.max(0, Math.min(23 * 60 + 55, total));
-      return `${String(Math.floor(c / 60)).padStart(2, '0')}:${String(c % 60).padStart(2, '0')}`;
-    }
-
-    function formatDur(start, end) {
-      const diff = timeToMin(end) - timeToMin(start);
-      if (diff <= 0) return '時刻確認';
-      const h = Math.floor(diff / 60), m = diff % 60;
-      return h > 0 ? (m > 0 ? `${h}時間${m}分` : `${h}時間`) : `${m}分`;
-    }
-
-    function parseMin(val) {
-      const m = String(val || '').match(/(\d+)/);
-      return m ? parseInt(m[1], 10) : 5;
-    }
-
-    function parseSlotDuration(rangeStr) {
-      if (!rangeStr) return null;
-      const matches = [...String(rangeStr).matchAll(/(\d{1,2}:\d{2})\s*[〜~\-ー]\s*(\d{1,2}:\d{2})/g)];
-      let total = 0;
-      matches.forEach(m => { const d = timeToMin(m[2]) - timeToMin(m[1]); if (d > 0) total += d; });
-      return total > 0 ? total : null;
-    }
-
-    function buildTimeOptions(selected, startH = 7, endH = 21, step = 5) {
-      const list = [];
-      for (let h = startH; h <= endH; h++) {
-        for (let m = 0; m < 60; m += step) {
-          if (h === endH && m > 0) break;
-          list.push(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
-        }
-      }
-      if (selected && /^\d{2}:\d{2}$/.test(selected) && !list.includes(selected)) { list.push(selected); list.sort(); }
-      return list.map(v => `<option value="${v}" ${v === selected ? 'selected' : ''}>${v}</option>`).join('');
-    }
-
-    function buildMinuteOptions(selected) {
-      const opts = [...MINUTE_OPTIONS];
-      if (selected && !opts.includes(selected)) { opts.push(selected); opts.sort((a, b) => a - b); }
-      return opts.map(m => `<option value="${m}" ${m === selected ? 'selected' : ''}>${m}分</option>`).join('');
-    }
-
-    function nowTimeStr() {
-      const d = new Date();
-      return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-    }
-
-    function genId(prefix) { return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`; }
-
-    function esc(str) {
-      return String(str ?? '')
-        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;').replace(/'/g, '&#039;');
-    }
-
-    function normalizeSchoolEmail(raw) {
-      const v = String(raw || '').trim();
-      if (!v) return '';
-      if (v.includes('@')) return v.toLowerCase();
-      return `${v}${SCHOOL_EMAIL_DOMAIN}`.toLowerCase();
-    }
-
-    function statusBadge(st) {
-      const map = {
-        approved: ['✅ 顧問OK・公開中', 'bg-emerald-100 text-emerald-800 border-emerald-200'],
-        pending: ['⏳ 顧問の確認待ち', 'bg-amber-100 text-amber-900 border-amber-200'],
-        revision: ['↩️ 修正依頼あり', 'bg-rose-100 text-rose-800 border-rose-200'],
-        draft: ['📝 下書き中', 'bg-slate-100 text-slate-700 border-slate-200']
-      };
-      const [label, cls] = map[st] || map.draft;
-      return `<span class="px-2 py-0.5 rounded-lg border text-[10px] font-extrabold ${cls}">${label}</span>`;
-    }
-
-    function parseMeasureInfo(sectionText) {
-      const txt = (sectionText || '').trim();
-      if (!txt) return { num: 9999, badge: '全体' };
-      const m = txt.match(/(\d+)\s*(?:小節|小説|m\.|mm\.|bar)/i) || txt.match(/m\.?\s*(\d+)/i) || txt.match(/(\d+)/);
-      return m ? { num: parseInt(m[1], 10), badge: `m.${parseInt(m[1], 10)}〜` } : { num: 9999, badge: txt.slice(0, 8) };
-    }
-
-    function detectSection(text, fallback) {
-      if (fallback && fallback.trim()) return fallback.trim();
-      const t = text || '';
-      const m1 = t.match(/練習番号\s*[A-Za-z0-9]+(?:\s*[（(][^）)]+[）)])?/);
-      if (m1) return m1[0];
-      const m2 = t.match(/(\d+\s*(?:小節|小説)(?:\s*[〜~\-ー]\s*\d*)?)/);
-      if (m2) return m2[1].replace('小説', '小節');
-      const m3 = t.match(/(m\.?\s*\d+(?:\s*[〜~\-ー]\s*\d*)?)/i);
-      return m3 ? m3[1] : '全体';
-    }
-
-    function showToast(msg, type = 'info') {
-      const wrap = document.getElementById('toast-wrap');
-      const cls = {
-        success: 'bg-emerald-600 text-white',
-        warn: 'bg-amber-500 text-navy-950',
-        error: 'bg-rose-600 text-white',
-        info: 'bg-navy-900 text-white'
-      }[type] || 'bg-navy-900 text-white';
-      const el = document.createElement('div');
-      el.className = `pointer-events-auto px-4 py-2.5 rounded-2xl shadow-lg text-xs font-extrabold text-center animate-fade ${cls}`;
-      el.textContent = msg;
-      wrap.appendChild(el);
-      setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.25s'; setTimeout(() => el.remove(), 260); }, 2500);
-    }
-
-    function openModal(html, onBind) {
-      const overlay = document.getElementById('modal-overlay');
-      const box = document.getElementById('modal-box');
-      const body = document.getElementById('modal-body');
-      body.innerHTML = html;
-      overlay.classList.remove('hidden');
-      overlay.classList.add('flex');
-      document.body.style.overflow = 'hidden';
-      if (box) box.scrollTop = 0;
-      body.querySelectorAll('[data-close-modal]').forEach(b => b.addEventListener('click', closeModal));
-      if (typeof onBind === 'function') onBind(body);
-    }
-
-    function closeModal() {
-      const overlay = document.getElementById('modal-overlay');
-      overlay.classList.add('hidden');
-      overlay.classList.remove('flex');
-      document.body.style.overflow = '';
-    }
-
-    function setSyncStatus(status) {
-      const el = document.getElementById('hdr-sync');
-      if (!el) return;
-      el.textContent = status === 'syncing' ? '🔄' : (status === 'error' ? '⚠️' : '⚡');
-    }
-
-    // 役割判定ヘルパー
-    function isAdvisor() { return profile?.role === 'advisor'; }
-    function canEditPlan() { return isAdvisor() || profile?.role === 'conductor'; }
-    function canEditPartPlan() { return isAdvisor() || profile?.role === 'conductor' || profile?.role === 'partLeader'; }
-    function canEditExercise() { return isAdvisor() || profile?.role === 'exercise'; }
-
-    function getRoleLabel(r) {
-      return {
-        advisor: '🏫 顧問',
-        conductor: '🎼 学生指揮者',
-        partLeader: '🎵 パーリー',
-        exercise: '🤸 発声・体操担当',
-        member: '🎤 部員'
-      }[r] || '🎤 部員';
-    }
-
-    // 曲・本番ヘルパー
-    function getActiveSongs() {
-      return (db.songs || []).filter(s => s.active !== false).sort((a, b) => daysUntil(a.target_date) - daysUntil(b.target_date));
-    }
-
-    function getSongParts(song) {
-      return (song && Array.isArray(song.parts) && song.parts.length) ? song.parts : [...PARTS];
-    }
-
-    function getMyPartForSong(songId) {
-      const sp = profile?.song_parts || {};
-      const val = sp[songId];
-      if (val === '__none__') return '';
-      if (val) return val;
-      return profile?.part || 'ソプラノ';
-    }
-
-    function getMajorPartGroupsForSong(song) {
-      const parts = getSongParts(song);
-      const groups = [];
-      Object.entries(ALL_GROUP_PARTS).forEach(([groupName, items]) => {
-        if (parts.some(p => items.includes(p))) groups.push(groupName.replace('群', ''));
-      });
-      return groups.length ? groups : [...PARTS];
-    }
-
-    function getEventsList() {
-      const raw = Array.isArray(db.events) ? [...db.events] : [];
-      if (raw.length) return raw.sort((a, b) => daysUntil(a.date) - daysUntil(b.date));
-      // 旧データ互換：songs の event_name / target_date から自動グルーピング
-      const map = new Map();
-      getActiveSongs().forEach(s => {
-        const key = `${s.event_name || '本番ステージ'}__${s.target_date || ''}`;
-        if (!map.has(key)) {
-          map.set(key, {
-            id: `ev_auto_${map.size + 1}`,
-            name: s.event_name || '本番ステージ',
-            date: s.target_date || offsetDateISO(30),
-            venue: '',
-            note: '',
-            songIds: []
-          });
-        }
-        map.get(key).songIds.push(s.id);
-      });
-      return [...map.values()].sort((a, b) => daysUntil(a.date) - daysUntil(b.date));
-    }
-
-    function getNextEvent() {
-      const list = getEventsList();
-      return list.find(ev => daysUntil(ev.date) >= 0) || list[0] || null;
-    }
-
-    function getEventSongs(ev) {
-      if (!ev || !Array.isArray(ev.songIds)) return [];
-      const activeMap = new Map((db.songs || []).map(s => [s.id, s]));
-      return ev.songIds.map(id => activeMap.get(id)).filter(Boolean);
-    }
-
-    function getSongIdsLinkedToAnyEvent() {
-      const set = new Set();
-      getEventsList().forEach(ev => (ev.songIds || []).forEach(id => set.add(id)));
-      return set;
-    }
-
-    async function saveEventsToSupabase(nextEvents) {
-      const sorted = [...nextEvents].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
-      const { error } = await sb.from('app_meta').upsert({
-        key: 'events',
-        value: sorted,
-        updated_at: new Date().toISOString()
-      });
-      if (error) throw error;
-      db.events = sorted;
-    }
-
-    function getTodayPlan() {
-      const today = getTodayISO();
-      return db.dailyPlans[today] || {
-        date: today,
-        status: 'draft',
-        updated_by: '',
-        practice_start: '15:20',
-        practice_end: '17:00',
-        goal: '本日の練習ゴールを設定しましょう',
-        source_note: '',
-        timetable: [],
-        part_plans: {},
-        has_part_practice: false,
-        part_practice_time_range: '',
-        has_exercise_slot: false,
-        exercise_time_range: '',
-        actual_log: '',
-        ai_summary: {}
-      };
-    }
-
-    function getTodayExercise() {
-      const today = getTodayISO();
-      return db.exercises[today] || {
-        date: today,
-        status: 'draft',
-        updated_by: '',
-        items: [],
-        advisor_comment: ''
-      };
-    }
-
-    // =========================================================================
-    // 4. データ同期 ＆ 音声メディアプレイヤー
-    // =========================================================================
-    async function loadAllData() {
-      setSyncStatus('syncing');
-      try {
-        const [
-          metaRes, songsRes, plansRes, exRes, catRes, memosRes, advRes, intRes, absRes, memsListRes
-        ] = await Promise.all([
-          sb.from('app_meta').select('*'),
-          sb.from('songs').select('*'),
-          sb.from('daily_plans').select('*').order('date', { ascending: false }).limit(60),
-          sb.from('exercises').select('*').order('date', { ascending: false }).limit(60),
-          sb.from('exercise_catalog').select('*').order('sort_order', { ascending: true }),
-          sb.from('memos').select('*').order('created_at', { ascending: false }).limit(300),
-          sb.from('advisor_messages').select('*').order('created_at', { ascending: false }).limit(100),
-          sb.from('advisor_internal_memos').select('*'),
-          sb.from('absences').select('*').order('target_date', { ascending: true }).limit(200),
-          sb.from('profiles').select('id, nickname, part, cohort, role, song_parts, is_approved')
-        ]);
-
-        const metaMap = {};
-        (metaRes.data || []).forEach(r => { metaMap[r.key] = r.value; });
-        if (Array.isArray(metaMap.cohorts)) db.cohorts = metaMap.cohorts;
-        db.events = Array.isArray(metaMap.events) ? metaMap.events : [];
-        if (typeof metaMap.drive_gas_url === 'string' && metaMap.drive_gas_url) {
-          db.driveGasUrl = metaMap.drive_gas_url;
-        }
-
-        db.songs = songsRes.data || [];
-        db.dailyPlans = {};
-        (plansRes.data || []).forEach(p => { db.dailyPlans[p.date] = p; });
-        db.exercises = {};
-        (exRes.data || []).forEach(e => { db.exercises[e.date] = e; });
-        db.catalog = (catRes.data && catRes.data.length) ? catRes.data : [...DEFAULT_CATALOG];
-        db.memos = memosRes.data || [];
-        db.advisorMessages = advRes.data || [];
-        db.internalMemos = {};
-        (intRes.data || []).forEach(r => { db.internalMemos[r.message_id] = r.memo; });
-        db.absences = absRes.data || [];
-        db.members = (memsListRes.data || []).filter(m => m.is_approved);
-
-        setSyncStatus('ok');
-      } catch (err) {
-        console.error(err);
-        setSyncStatus('error');
-        showToast('データの同期中にエラーが発生しました', 'error');
-      }
-    }
-
-    // ※音声メディア再生ヘルパー（toDrivePreviewUrl / renderMediaPlayerHTML）は js/record_diary.js へ移行済
-    // ※欠席・遅刻ヘルパー（getAbsencesByDate / absenceTypeBadgeHTML / renderDateAbsenceSummaryCard）は js/absence_advisor.js へ移行済
-
-    // =========================================================================
-    // 5. 各画面ビュー描画
-    // =========================================================================
-    function renderTodayView() {
-      const dp = getTodayPlan();
-      const ex = getTodayExercise();
-      const nextEv = getNextEvent();
-      const nextEvSongs = nextEv ? getEventSongs(nextEv) : [];
-      const cd = nextEv ? countdownBadge(daysUntil(nextEv.date)) : null;
-      const durText = (dp.practice_start && dp.practice_end) ? formatDur(dp.practice_start, dp.practice_end) : '';
-      const exFeedbacks = (db.memos || []).filter(m => m.kind === 'exercise' || m.scope === 'exercise').slice(0, 8);
-      const myMainPart = profile?.part || 'ソプラノ';
-      const otherParts = PARTS.filter(pt => pt !== myMainPart);
-
-      return `
-        <div class="space-y-3.5 animate-fade">
-          <div class="grid grid-cols-2 gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm">
-            <button type="button" data-today-sub="plan" class="today-sub-btn py-2 px-2 rounded-xl text-xs font-extrabold transition ${ui.todaySubTab === 'plan' ? 'bg-navy-900 text-white shadow-sm' : 'text-slate-600'}">📋 今日の練習メニュー</button>
-            <button type="button" data-today-sub="exercise" class="today-sub-btn py-2 px-2 rounded-xl text-xs font-extrabold transition ${ui.todaySubTab === 'exercise' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600'}">🤸 今日の発声・体操</button>
-          </div>
-
-          ${ui.todaySubTab === 'exercise' ? `
-            <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm">
-              <div class="flex items-center justify-between gap-2 flex-wrap">
-                <div class="flex items-center gap-1.5 flex-wrap">
-                  ${statusBadge(ex.status)}
-                  ${dp.has_exercise_slot && dp.exercise_time_range ? `<span class="px-2 py-0.5 rounded-lg bg-navy-900 text-white text-[10px] font-extrabold">🕒 ${esc(dp.exercise_time_range)}</span>` : ''}
-                </div>
-                ${ex.updated_by ? `<span class="text-[10px] text-slate-400">担当：${esc(ex.updated_by)}</span>` : ''}
-              </div>
-              <div class="space-y-2">
-                ${(ex.items && ex.items.length) ? ex.items.map((it, idx) => `
-                  <div class="p-3 rounded-2xl bg-emerald-50/60 border border-emerald-200/80 flex items-start gap-2.5">
-                    <span class="px-2 py-1 rounded-xl bg-emerald-700 text-white text-[10px] font-extrabold shrink-0">${esc(it.min || `${it.minNum || 5}分`)}</span>
-                    <div class="min-w-0 flex-1">
-                      <p class="text-xs font-extrabold text-slate-900">${idx + 1}. ${esc(it.name)}</p>
-                      ${it.point ? `<p class="text-[11px] text-slate-600 mt-0.5">${esc(it.point)}</p>` : ''}
-                    </div>
-                  </div>
-                `).join('') : '<p class="text-center text-xs text-slate-400 py-5">今日の発声メニューは未登録です</p>'}
-              </div>
-            </section>
-
-            <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-2.5 shadow-sm">
-              <div class="flex items-center justify-between">
-                <h3 class="text-xs font-extrabold text-slate-900">💬 発声・体操の感想（${exFeedbacks.length}件）</h3>
-                <button type="button" data-jump-tab="record" class="jump-tab-btn px-2.5 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-extrabold">✏️ 感想を送る</button>
-              </div>
-              <div class="space-y-2">
-                ${exFeedbacks.length ? exFeedbacks.map(fb => `
-                  <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1">
-                    <div class="flex justify-between text-[10px]"><span class="font-extrabold text-slate-800">${esc(fb.author_name)}</span><span class="text-slate-400">${esc(fb.time_label || '')}</span></div>
-                    <p class="text-xs text-slate-700">${esc(fb.summary || fb.raw_text)}</p>
-                  </div>
-                `).join('') : '<p class="text-center text-xs text-slate-400 py-4">まだ感想は届いていません</p>'}
-              </div>
-            </section>
-          ` : `
-            ${nextEv ? `
-              <section class="p-4 rounded-3xl bg-gradient-to-br from-navy-900 via-navy-800 to-indigo-950 text-white shadow-md space-y-2.5">
-                <div class="flex items-start justify-between gap-2">
-                  <div class="min-w-0">
-                    <p class="text-[10px] font-bold text-indigo-300">🎤 次の本番（${formatShortDate(nextEv.date)}）</p>
-                    <h2 class="text-base font-extrabold truncate mt-0.5">${esc(nextEv.name)}</h2>
-                  </div>
-                  <span class="px-2.5 py-1 rounded-xl text-[11px] font-extrabold shrink-0 ${cd.cls}">${cd.text}</span>
-                </div>
-                ${nextEvSongs.length ? `
-                  <div class="flex flex-wrap gap-1.5 pt-0.5">
-                    ${nextEvSongs.map(s => `
-                      <button type="button" data-open-song="${esc(s.id)}" class="open-song-btn px-2.5 py-1 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[11px] font-extrabold transition">🎼 ${esc(s.title)}</button>
-                    `).join('')}
-                  </div>
-                ` : ''}
-              </section>
-            ` : ''}
-
-            ${renderDateAbsenceSummaryCard(getTodayISO(), '🗓️ 今日の欠席・遅刻・早退', true)}
-
-            <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm">
-              <div class="flex items-center justify-between gap-2 flex-wrap">
-                <div class="flex items-center gap-1.5 flex-wrap">
-                  <h2 class="text-xs font-extrabold text-slate-900">📋 今日の練習メニュー</h2>
-                  ${statusBadge(dp.status)}
-                </div>
-                ${dp.updated_by ? `<span class="text-[10px] text-slate-400">作成：${esc(dp.updated_by)}</span>` : ''}
-              </div>
-
-              <div class="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-100 space-y-1.5">
-                <div class="flex items-center justify-between gap-2 flex-wrap">
-                  <span class="text-[10px] font-extrabold text-indigo-700">🎯 今日のゴール</span>
-                  ${(dp.practice_start && dp.practice_end) ? `<span class="px-2.5 py-0.5 rounded-lg bg-navy-900 text-white text-[10px] font-extrabold">🕒 ${esc(dp.practice_start)}〜${esc(dp.practice_end)}（${esc(durText)}）</span>` : ''}
-                </div>
-                <p class="text-xs font-extrabold text-slate-900 leading-relaxed">${esc(dp.goal || '本日のゴールは未設定です')}</p>
-                ${dp.source_note ? `<p class="text-[10px] font-bold text-indigo-600">⏳ ${esc(dp.source_note)}</p>` : ''}
-              </div>
-
-              <div class="space-y-2">
-                ${(dp.timetable && dp.timetable.length) ? dp.timetable.map(slot => {
-                  const isEx = slot.typeId === 'exercise' || /体操|発声/.test(slot.title || '');
-                  const isPart = slot.typeId === 'part' || /パート/.test(slot.title || '');
-                  const badgeCls = isEx ? 'bg-emerald-700' : (isPart ? 'bg-violet-700' : 'bg-navy-900');
-                  const rowCls = isEx ? 'bg-emerald-50/50 border-emerald-200/80' : (isPart ? 'bg-violet-50/50 border-violet-200/80' : 'bg-slate-50 border-slate-200/80');
-                  return `
-                    <div class="p-3 rounded-2xl border ${rowCls} flex items-start gap-2.5">
-                      <span class="px-2 py-1 rounded-xl ${badgeCls} text-white text-[10px] font-extrabold shrink-0">${esc(slot.time || `${slot.startTime || ''}-${slot.endTime || ''}`)}</span>
-                      <div class="min-w-0 flex-1">
-                        <p class="text-xs font-extrabold text-slate-900">${esc(slot.title)}</p>
-                        ${slot.detail ? `<p class="text-[11px] text-slate-600 mt-0.5">${esc(slot.detail)}</p>` : ''}
-                      </div>
-                    </div>
-                  `;
-                }).join('') : '<p class="text-center text-xs text-slate-400 py-4">タイムテーブルはまだ公開されていません</p>'}
-              </div>
-            </section>
-
-            <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-2.5 shadow-sm">
-              <div class="flex items-center justify-between">
-                <h3 class="text-xs font-extrabold text-violet-950">🎵 今日のパート練習メニュー</h3>
-                ${dp.part_practice_time_range ? `<span class="text-[10px] font-bold text-violet-700">🕒 ${esc(dp.part_practice_time_range)}</span>` : ''}
-              </div>
-              <div class="p-3 rounded-2xl bg-violet-50 border border-violet-300 space-y-1">
-                <p class="text-xs font-extrabold text-violet-950">★ ${esc(myMainPart)}（あなたのパート）</p>
-                <p class="text-xs text-slate-800 leading-relaxed">${esc((dp.part_plans && dp.part_plans[myMainPart]) || 'まだパート練習メニューは登録されていません')}</p>
-              </div>
-              <button type="button" id="toggle-other-parts-btn" class="w-full py-2 px-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 flex items-center justify-between text-[11px] font-extrabold text-slate-600">
-                <span>👀 他パートの練習内容（${otherParts.join('・')}）</span>
-                <span>${ui.otherPartsOpen ? '▲ 閉じる' : '▼ 開く'}</span>
-              </button>
-              ${ui.otherPartsOpen ? `
-                <div class="space-y-1.5 pt-1">
-                  ${otherParts.map(pt => `
-                    <div class="p-2.5 rounded-2xl bg-slate-50 border border-slate-200">
-                      <p class="text-[11px] font-extrabold text-slate-800">${esc(pt)}</p>
-                      <p class="text-xs text-slate-600 mt-0.5">${esc((dp.part_plans && dp.part_plans[pt]) || '未登録')}</p>
-                    </div>
-                  `).join('')}
-                </div>
-              ` : ''}
-            </section>
-          `}
-        </div>
-      `;
-    }
-
-    // ※記録・つぶやき・日誌検索画面（renderRecordView / renderVoicesView / renderDiaryAndSearchView）は js/record_diary.js へ移行済
-    // ※曲・目標画面（renderSongsView）と本番管理画面（renderManageEventsView）は js/songs_events.js へ移行済
-    // ※欠席・遅刻連絡画面（renderAbsenceView）は js/absence_advisor.js へ移行済
-
-    function renderCreatePlanView() {
-      const dp = getTodayPlan();
-      const activeSongs = getActiveSongs();
-      const slots = (Array.isArray(dp.timetable) && dp.timetable.length)
-        ? dp.timetable
-        : [{ id: genId('tt'), startTime: '15:20', endTime: '15:50', typeId: 'exercise', songId: '', detail: '' }];
-
-      return `
-        <div class="space-y-3.5 animate-fade">
-          ${renderDateAbsenceSummaryCard(getTodayISO(), '🗓️ 今日の欠席・遅刻予定（メンバー確認）', true)}
-
-          <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3.5 shadow-sm">
-            <div class="flex items-center justify-between gap-2 flex-wrap">
-              <div class="flex items-center gap-1.5">
-                <h2 class="text-sm font-extrabold text-slate-900">📝 今日の予定を作る</h2>
-                ${statusBadge(dp.status)}
-              </div>
-              <button type="button" id="ai-plan-btn" class="px-2.5 py-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[10px] font-extrabold">✨ AI推奨プラン</button>
-            </div>
-
-            <form id="cplan-form" class="space-y-3">
-              <div class="p-3 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-2">
-                <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-                  <select id="cp-start" class="w-full px-3 py-2 rounded-xl bg-white border border-indigo-200 text-xs font-extrabold">${buildTimeOptions(dp.practice_start || '15:20')}</select>
-                  <span class="text-xs font-extrabold text-indigo-500">〜</span>
-                  <select id="cp-end" class="w-full px-3 py-2 rounded-xl bg-white border border-indigo-200 text-xs font-extrabold">${buildTimeOptions(dp.practice_end || '17:00')}</select>
-                </div>
-                <div class="flex flex-wrap gap-1">
-                  ${PRACTICE_TIME_PRESETS.map(pr => `<button type="button" data-cps="${pr.start}" data-cpe="${pr.end}" class="cp-preset-btn px-2 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-800 text-[10px] font-extrabold">${esc(pr.label)}</button>`).join('')}
-                </div>
-              </div>
-
-              <div>
-                <label for="cp-goal" class="block text-[10px] font-extrabold text-slate-600 mb-1">🎯 今日のゴール</label>
-                <textarea id="cp-goal" rows="2" required class="w-full p-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold">${esc(dp.goal || '')}</textarea>
-              </div>
-
-              <div class="space-y-2">
-                <div class="flex items-center justify-between">
-                  <span class="text-xs font-extrabold text-slate-800">📋 タイムテーブル</span>
-                  <button type="button" id="cp-add-slot" class="px-2.5 py-1 rounded-xl bg-navy-900 text-white text-[10px] font-extrabold">＋ 枠を追加</button>
-                </div>
-                <div id="cp-slots-wrap" class="space-y-2">
-                  ${slots.map((s, idx) => `
-                    <div class="cp-slot-card p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-                      <div class="flex items-center justify-between">
-                        <span class="text-[10px] font-extrabold text-slate-500">枠 #${idx + 1}</span>
-                        ${slots.length > 1 ? `<button type="button" data-cp-del="${idx}" class="cp-del-btn text-[10px] font-extrabold text-rose-600">削除</button>` : ''}
-                      </div>
-                      <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-1.5">
-                        <select class="cp-s-start px-2 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-extrabold">${buildTimeOptions(s.startTime || '15:20')}</select>
-                        <span class="text-xs text-slate-400">〜</span>
-                        <select class="cp-s-end px-2 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-extrabold">${buildTimeOptions(s.endTime || '15:50')}</select>
-                      </div>
-                      <div class="grid grid-cols-2 gap-1.5">
-                        <select class="cp-s-type px-2 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-extrabold">
-                          ${PRACTICE_TYPES.map(pt => `<option value="${pt.id}" ${s.typeId === pt.id ? 'selected' : ''}>${esc(pt.label)}</option>`).join('')}
-                        </select>
-                        <select class="cp-s-song px-2 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-bold">
-                          <option value="">🎼 曲指定なし</option>
-                          ${activeSongs.map(song => `<option value="${esc(song.id)}" ${s.songId === song.id ? 'selected' : ''}>${esc(song.title)}</option>`).join('')}
-                        </select>
-                      </div>
-                      <input type="text" class="cp-s-detail w-full px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs" value="${esc(s.detail || '')}" placeholder="補足・小節など（任意）">
-                    </div>
-                  `).join('')}
-                </div>
-              </div>
-
-              <div class="grid grid-cols-2 gap-2 pt-1">
-                <button type="submit" data-cpmode="draft" class="cp-sub-btn py-3 rounded-2xl bg-slate-100 text-slate-800 text-xs font-extrabold">💾 下書き保存</button>
-                <button type="submit" data-cpmode="${isAdvisor() ? 'approved' : 'pending'}" class="cp-sub-btn py-3 rounded-2xl bg-indigo-600 text-white text-xs font-extrabold shadow-md">
-                  ${isAdvisor() ? '✅ 承認して公開' : '📨 顧問へ申請'}
-                </button>
-              </div>
-            </form>
-          </section>
-        </div>
-      `;
-    }
-
-    function renderCreateExerciseView() {
-      const dp = getTodayPlan();
-      const ex = getTodayExercise();
-      const catalog = db.catalog.length ? db.catalog : DEFAULT_CATALOG;
-      const items = (Array.isArray(ex.items) && ex.items.length)
-        ? ex.items
-        : [{ id: genId('exi'), minNum: 5, menuId: catalog[0]?.id || 'ex_stretch', name: catalog[0]?.label || '', point: '' }];
-
-      return `
-        <div class="space-y-3.5 animate-fade">
-          <section class="p-4 rounded-3xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white shadow-md">
-            <p class="text-[10px] font-bold text-emerald-100">本日の体操・発声時間枠</p>
-            <p class="text-xl font-extrabold mt-0.5">🕒 ${esc(dp.exercise_time_range || '時間枠未指定')}</p>
-          </section>
-
-          <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm">
-            <div class="flex items-center justify-between gap-2 flex-wrap">
-              <div class="flex items-center gap-1.5">
-                <h2 class="text-sm font-extrabold text-slate-900">🤸 今日の発声を作る</h2>
-                ${statusBadge(ex.status)}
-              </div>
-              <div class="flex items-center gap-1.5">
-                <button type="button" id="ai-ex-btn" class="px-2.5 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-extrabold">✨ AI提案</button>
-                <button type="button" id="open-cat-btn" class="px-2.5 py-1 rounded-xl bg-slate-100 text-slate-700 text-[10px] font-extrabold">⚙️ 種目編集</button>
-              </div>
-            </div>
-
-            <form id="cex-form" class="space-y-3">
-              <div id="cex-items-wrap" class="space-y-2">
-                ${items.map((it, idx) => `
-                  <div class="cex-card p-3 rounded-2xl bg-emerald-50/60 border border-emerald-200 space-y-2">
-                    <div class="flex items-center justify-between">
-                      <span class="text-[10px] font-extrabold text-emerald-900">種目 #${idx + 1}</span>
-                      ${items.length > 1 ? `<button type="button" data-cex-del="${idx}" class="cex-del-btn text-[10px] font-extrabold text-rose-600">削除</button>` : ''}
-                    </div>
-                    <div class="grid grid-cols-[88px_1fr] gap-1.5">
-                      <select class="cex-min px-2 py-2 rounded-xl bg-white border border-emerald-200 text-xs font-extrabold">${buildMinuteOptions(parseMin(it.minNum || it.min))}</select>
-                      <select class="cex-menu px-2 py-2 rounded-xl bg-white border border-emerald-200 text-xs font-extrabold">
-                        ${catalog.map(c => `<option value="${esc(c.id)}" ${it.menuId === c.id || it.name === c.label ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}
-                      </select>
-                    </div>
-                    <input type="text" class="cex-point w-full px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs" value="${esc(it.point || '')}" placeholder="意識するポイント（任意）">
-                  </div>
-                `).join('')}
-              </div>
-
-              <button type="button" id="cex-add-btn" class="w-full py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-extrabold">＋ 種目を追加</button>
-
-              <div class="grid grid-cols-2 gap-2">
-                <button type="submit" data-cexmode="draft" class="cex-sub-btn py-3 rounded-2xl bg-slate-100 text-slate-800 text-xs font-extrabold">💾 下書き</button>
-                <button type="submit" data-cexmode="${isAdvisor() ? 'approved' : 'pending'}" class="cex-sub-btn py-3 rounded-2xl bg-emerald-600 text-white text-xs font-extrabold shadow-md">
-                  ${isAdvisor() ? '✅ 承認・公開' : '📨 顧問へ申請'}
-                </button>
-              </div>
-            </form>
-          </section>
-        </div>
-      `;
-    }
-
-    function renderCreatePartView() {
-      const dp = getTodayPlan();
-      const targetPt = ui.createPartTarget || 'ソプラノ';
-      const curText = (dp.part_plans && dp.part_plans[targetPt]) || '';
-
-      return `
-        <div class="space-y-3.5 animate-fade">
-          <section class="p-4 rounded-3xl bg-gradient-to-br from-violet-600 to-indigo-700 text-white shadow-md">
-            <p class="text-[10px] font-bold text-violet-100">本日のパート練習時間枠</p>
-            <p class="text-xl font-extrabold mt-0.5">🕒 ${esc(dp.part_practice_time_range || '時間枠未指定')}</p>
-          </section>
-
-          <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm">
-            <h2 class="text-sm font-extrabold text-slate-900">🎵 パート練習メニューを作る</h2>
-            <div class="grid grid-cols-4 gap-1.5">
-              ${PARTS.map(pt => `
-                <button type="button" data-cpart-pt="${pt}" class="cpart-pt-btn py-2 rounded-xl text-xs font-extrabold border ${pt === targetPt ? 'bg-violet-600 text-white border-violet-600' : 'bg-slate-50 text-slate-700 border-slate-200'}">${pt}</button>
-              `).join('')}
-            </div>
-
-            <form id="cpart-form" class="space-y-3">
-              <textarea id="cpart-text" rows="5" placeholder="${esc(targetPt)}の今日のパート練習メニューを入力..."
-                class="w-full p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs leading-relaxed">${esc(curText)}</textarea>
-              <button type="submit" class="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-extrabold shadow-md">✅ ${esc(targetPt)}のパート練習を保存する</button>
-            </form>
-          </section>
-        </div>
-      `;
-    }
-
-    // ※顧問BOX画面（renderAdvisorBoxView）は js/absence_advisor.js へ移行済
-
     function renderView() {
       document.getElementById('hdr-date').textContent = formatTodayHeader();
       document.getElementById('hdr-profile-btn').textContent = `${isAdvisor() ? '🏫' : '👤'} ${profile?.nickname || '設定'}`;
 
       const extView = (window.ChoirViews && window.ChoirViews[ui.tab]) || null;
-      const titles = {
-        today: '🏠 今日の練習計画',
-        createPlan: '📝 今日の予定を作る',
-        createExercise: '🤸 今日の発声を作る',
-        createPart: '🎵 パート練習を作る'
-      };
-      document.getElementById('hdr-title').textContent = extView?.title || titles[ui.tab] || 'ChoirLog';
+      document.getElementById('hdr-title').textContent = extView?.title || 'ChoirLog';
 
       document.querySelectorAll('.nav-btn').forEach(btn => {
         const active = btn.dataset.nav === ui.tab;
@@ -1112,175 +256,24 @@
       });
 
       const root = document.getElementById('main-root');
-      const map = {
-        today: renderTodayView,
-        createPlan: renderCreatePlanView,
-        createExercise: renderCreateExerciseView,
-        createPart: renderCreatePartView
-      };
-      const renderFn = extView?.render || map[ui.tab] || renderTodayView;
-      root.innerHTML = renderFn();
+      if (extView && typeof extView.render === 'function') {
+        root.innerHTML = extView.render();
+      } else {
+        root.innerHTML = '<div class="p-6 rounded-3xl bg-white border border-slate-200 text-center text-xs text-slate-500">画面モジュール（js/*.js）を読み込み中です…</div>';
+      }
       bindViewEvents();
       if (typeof extView?.bind === 'function') extView.bind();
     }
 
     // =========================================================================
-    // 6. 各画面のイベントバインド
+    // 6. 全画面共通のイベントバインド
     // =========================================================================
     function bindViewEvents() {
-      // 共通タブジャンプ
       document.querySelectorAll('.jump-tab-btn').forEach(btn => btn.addEventListener('click', () => {
         ui.tab = btn.dataset.jumpTab;
         renderView();
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }));
-
-      // 今日画面
-      document.querySelectorAll('.today-sub-btn').forEach(btn => btn.addEventListener('click', () => {
-        ui.todaySubTab = btn.dataset.todaySub;
-        renderView();
-      }));
-      document.getElementById('toggle-other-parts-btn')?.addEventListener('click', () => {
-        ui.otherPartsOpen = !ui.otherPartsOpen;
-        renderView();
-      });
-      document.querySelectorAll('.open-song-btn').forEach(btn => btn.addEventListener('click', () => {
-        ui.selectedSongId = btn.dataset.openSong;
-        ui.tab = 'songs';
-        renderView();
-        window.scrollTo({ top: 0, behavior: 'smooth' });
-      }));
-
-      // ※つぶやく・録音・みんなのつぶやき・日誌検索のボタン処理は js/record_diary.js へ移行済
-      // ※曲・目標画面および本番管理画面のボタン処理は js/songs_events.js へ移行済
-
-      // 予定作成画面
-      document.querySelectorAll('.cp-preset-btn').forEach(b => b.addEventListener('click', () => {
-        document.getElementById('cp-start').value = b.dataset.cps;
-        document.getElementById('cp-end').value = b.dataset.cpe;
-      }));
-      document.getElementById('cp-add-slot')?.addEventListener('click', () => {
-        const dp = getTodayPlan();
-        dp.timetable = [...(dp.timetable || []), { id: genId('tt'), startTime: '16:00', endTime: '16:30', typeId: 'all', songId: '', detail: '' }];
-        db.dailyPlans[getTodayISO()] = dp;
-        renderView();
-      });
-      document.querySelectorAll('.cp-del-btn').forEach(b => b.addEventListener('click', () => {
-        const dp = getTodayPlan();
-        dp.timetable.splice(Number(b.dataset.cpDel), 1);
-        renderView();
-      }));
-      let cpMode = 'draft';
-      document.querySelectorAll('.cp-sub-btn').forEach(b => b.addEventListener('click', () => { cpMode = b.dataset.cpmode || 'draft'; }));
-      document.getElementById('cplan-form')?.addEventListener('submit', async e => {
-        e.preventDefault();
-        const today = getTodayISO();
-        const activeSongs = getActiveSongs();
-        const timetable = Array.from(document.querySelectorAll('.cp-slot-card')).map(card => {
-          const startTime = card.querySelector('.cp-s-start').value;
-          const endTime = card.querySelector('.cp-s-end').value;
-          const typeId = card.querySelector('.cp-s-type').value;
-          const songId = card.querySelector('.cp-s-song').value;
-          const detail = card.querySelector('.cp-s-detail').value.trim();
-          const tObj = PRACTICE_TYPES.find(p => p.id === typeId);
-          const sObj = activeSongs.find(s => s.id === songId);
-          return {
-            id: genId('tt'),
-            startTime,
-            endTime,
-            typeId,
-            songId,
-            time: `${startTime}-${endTime}`,
-            title: sObj ? `${tObj?.label || '練習'}（${sObj.title}）` : (tObj?.label || '練習'),
-            detail
-          };
-        });
-        const partSlots = timetable.filter(t => t.typeId === 'part');
-        const exSlots = timetable.filter(t => t.typeId === 'exercise');
-        const existing = db.dailyPlans[today] || getTodayPlan();
-        const row = {
-          ...existing,
-          date: today,
-          status: cpMode,
-          updated_by: profile?.nickname || '幹部',
-          practice_start: document.getElementById('cp-start').value,
-          practice_end: document.getElementById('cp-end').value,
-          goal: document.getElementById('cp-goal').value.trim(),
-          timetable,
-          has_part_practice: partSlots.length > 0,
-          part_practice_time_range: partSlots.map(s => `${s.startTime}〜${s.endTime}`).join(' / '),
-          has_exercise_slot: exSlots.length > 0,
-          exercise_time_range: exSlots.map(s => `${s.startTime}〜${s.endTime}`).join(' / '),
-          updated_at: new Date().toISOString()
-        };
-        const { error } = await sb.from('daily_plans').upsert(row);
-        if (error) { showToast(error.message, 'error'); return; }
-        db.dailyPlans[today] = row;
-        renderView();
-        showToast(cpMode === 'approved' ? '✅ 今日の予定を公開しました！' : '💾 予定を保存しました', 'success');
-      });
-
-      // 発声作成画面
-      document.getElementById('cex-add-btn')?.addEventListener('click', () => {
-        const ex = getTodayExercise();
-        ex.items = [...(ex.items || []), { id: genId('exi'), minNum: 5, menuId: 'ex_stretch', name: '🧘 動的ストレッチ', point: '' }];
-        db.exercises[getTodayISO()] = ex;
-        renderView();
-      });
-      document.querySelectorAll('.cex-del-btn').forEach(b => b.addEventListener('click', () => {
-        const ex = getTodayExercise();
-        ex.items.splice(Number(b.dataset.cexDel), 1);
-        renderView();
-      }));
-      let cexMode = 'draft';
-      document.querySelectorAll('.cex-sub-btn').forEach(b => b.addEventListener('click', () => { cexMode = b.dataset.cexmode || 'draft'; }));
-      document.getElementById('cex-form')?.addEventListener('submit', async e => {
-        e.preventDefault();
-        const today = getTodayISO();
-        const catalog = db.catalog.length ? db.catalog : DEFAULT_CATALOG;
-        const items = Array.from(document.querySelectorAll('.cex-card')).map(card => {
-          const minNum = parseInt(card.querySelector('.cex-min').value || '5', 10);
-          const menuId = card.querySelector('.cex-menu').value;
-          const point = card.querySelector('.cex-point').value.trim();
-          const cat = catalog.find(c => c.id === menuId);
-          return { id: genId('exi'), minNum, min: `${minNum}分`, menuId, name: cat?.label || '発声・体操', point };
-        });
-        const row = {
-          date: today,
-          status: cexMode,
-          updated_by: profile?.nickname || '発声担当',
-          items,
-          updated_at: new Date().toISOString()
-        };
-        const { error } = await sb.from('exercises').upsert(row);
-        if (error) { showToast(error.message, 'error'); return; }
-        db.exercises[today] = row;
-        renderView();
-        showToast('✅ 発声・体操メニューを保存しました！', 'success');
-      });
-
-      // パート練習作成画面
-      document.querySelectorAll('.cpart-pt-btn').forEach(b => b.addEventListener('click', () => {
-        ui.createPartTarget = b.dataset.cpartPt;
-        renderView();
-      }));
-      document.getElementById('cpart-form')?.addEventListener('submit', async e => {
-        e.preventDefault();
-        const today = getTodayISO();
-        const targetPt = ui.createPartTarget || 'ソプラノ';
-        const txt = document.getElementById('cpart-text')?.value.trim() || '';
-        const existing = db.dailyPlans[today] || getTodayPlan();
-        const nextPartPlans = { ...(existing.part_plans || {}), [targetPt]: txt };
-        const row = { ...existing, date: today, part_plans: nextPartPlans, updated_at: new Date().toISOString() };
-        const { error } = await sb.from('daily_plans').upsert(row);
-        if (error) { showToast(error.message, 'error'); return; }
-        db.dailyPlans[today] = row;
-        renderView();
-        showToast(`✅ ${targetPt}のパート練習を保存しました！`, 'success');
-      });
-
-      // ※顧問BOX・欠席連絡のボタン処理は js/absence_advisor.js へ移行済
-      // ※本番・演奏曲管理のボタン処理は js/songs_events.js へ移行済
     }
 
     // =========================================================================
@@ -1308,7 +301,7 @@
           label: '📨 送る・連絡する',
           items: [
             { tab: 'record', label: '✏️ つぶやく・録音する' },
-            { tab: 'absence', label: '🗓️ 欠席・遅刻を連絡する', badge: getAbsencesByDate(getTodayISO()).length ? `今日${getAbsencesByDate(getTodayISO()).length}` : '' },
+            { tab: 'absence', label: '🗓️ 欠席・遅刻を連絡する', badge: (typeof getAbsencesByDate === 'function' && getAbsencesByDate(getTodayISO()).length) ? `今日${getAbsencesByDate(getTodayISO()).length}` : '' },
             { tab: 'advisorBox', label: isAdvisor() ? '💬 顧問BOX（相談一覧）' : '💬 顧問へ個別相談する' }
           ]
         },
@@ -1416,6 +409,7 @@
       `, root => {
         root.querySelector('#prof-edit-form').addEventListener('submit', async e => {
           e.preventDefault();
+          if (!sb) return;
           const nickname = root.querySelector('#pe-nick').value.trim() || profile.nickname;
           const patch = { nickname, updated_at: new Date().toISOString() };
           if (!isAdvisor()) {
@@ -1445,6 +439,7 @@
         </div>
       `, root => {
         root.querySelector('#drv-save-btn').addEventListener('click', async () => {
+          if (!sb) return;
           const val = root.querySelector('#drv-url-in').value.trim();
           const { error } = await sb.from('app_meta').upsert({ key: 'drive_gas_url', value: val, updated_at: new Date().toISOString() });
           if (error) { showToast(error.message, 'error'); return; }
@@ -1454,9 +449,6 @@
         });
       });
     }
-
-    // ※パート割・マイルストーン・曲編集・曲一覧モーダルは js/songs_events.js へ移行済
-    // ※録音アップロード処理（uploadMediaFileToDrive）は js/record_diary.js へ移行済
 
     // =========================================================================
     // 8. 認証・起動フロー
@@ -1551,6 +543,11 @@
         e.preventDefault();
         const errEl = document.getElementById('login-err');
         errEl.classList.add('hidden');
+        if (!sb) {
+          errEl.textContent = '先に上のSupabase接続先（URLとキー）を保存してください';
+          errEl.classList.remove('hidden');
+          return;
+        }
         const email = normalizeSchoolEmail(document.getElementById('in-email').value);
         const password = document.getElementById('in-password').value;
         const { data, error } = await sb.auth.signInWithPassword({ email, password });
@@ -1566,6 +563,11 @@
         e.preventDefault();
         const errEl = document.getElementById('signup-err');
         errEl.classList.add('hidden');
+        if (!sb) {
+          errEl.textContent = '先に上のSupabase接続先（URLとキー）を保存してください';
+          errEl.classList.remove('hidden');
+          return;
+        }
         const email = normalizeSchoolEmail(document.getElementById('su-email').value);
         const password = document.getElementById('su-password').value;
         const passcode = document.getElementById('su-passcode').value.trim();
@@ -1608,6 +610,11 @@
         e.preventDefault();
         const errEl = document.getElementById('activate-err');
         errEl.classList.add('hidden');
+        if (!sb) {
+          errEl.textContent = 'Supabase接続先が未設定です';
+          errEl.classList.remove('hidden');
+          return;
+        }
         const passcode = document.getElementById('act-passcode').value.trim();
         const nickname = document.getElementById('act-nick').value.trim();
         const { data: rpcData, error: rpcErr } = await sb.rpc('activate_member_profile', {
@@ -1624,7 +631,7 @@
       });
 
       document.getElementById('act-logout-btn')?.addEventListener('click', async () => {
-        await sb.auth.signOut();
+        if (sb) await sb.auth.signOut();
         showAuthGate('login');
       });
     }
@@ -1649,7 +656,7 @@
     });
     document.getElementById('drawer-logout-btn').addEventListener('click', async () => {
       closeDrawer();
-      await sb.auth.signOut();
+      if (sb) await sb.auth.signOut();
       currentUser = null;
       profile = null;
       showAuthGate('login');
@@ -1659,8 +666,20 @@
     });
 
     window.addEventListener('DOMContentLoaded', async () => {
+      if (typeof initSupabaseClient !== 'function') {
+        showAuthGate('login');
+        return;
+      }
       initSupabaseClient();
       bindAuthEvents();
+      if (!sb) {
+        const cfg = getStoredConfig();
+        document.getElementById('cfg-url').value = cfg.url;
+        document.getElementById('cfg-key').value = cfg.key;
+        document.getElementById('cfg-box').classList.remove('hidden');
+        showAuthGate('login');
+        return;
+      }
       const { data } = await sb.auth.getSession();
       if (data?.session?.user) {
         await loadOrPromptProfile(data.session.user);
