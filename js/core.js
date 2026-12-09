@@ -74,6 +74,7 @@ const db = {
   songs: [],
   songAttrs: {},
   events: [],
+  voiceLibrary: [],
   dailyPlans: {},
   exercises: {},
   catalog: [],
@@ -118,6 +119,11 @@ const ui = {
   createPartTarget: 'ソプラノ',
   absenceFilter: 'upcoming',
   advisorFilter: 'all',
+  libCategory: 'all',
+  libMediaType: 'all',
+  libOnlyPinned: false,
+  libQuery: '',
+  playingLibId: '',
   drawerOpenGroup: ''
 };
 
@@ -213,6 +219,7 @@ async function loadAllData() {
     if (Array.isArray(metaMap.cohorts) && metaMap.cohorts.length) db.cohorts = metaMap.cohorts;
     if (typeof metaMap.drive_gas_url === 'string') db.driveGasUrl = metaMap.drive_gas_url;
     if (Array.isArray(metaMap.events)) db.events = metaMap.events;
+    if (Array.isArray(metaMap.voice_library)) db.voiceLibrary = metaMap.voice_library;
     if (metaMap.song_attrs && typeof metaMap.song_attrs === 'object' && !Array.isArray(metaMap.song_attrs)) {
       db.songAttrs = metaMap.song_attrs;
     }
@@ -254,6 +261,18 @@ async function saveSongAttrsToSupabase(nextMap) {
   });
   if (error) throw error;
   db.songAttrs = cleaned;
+}
+
+async function saveVoiceLibraryToSupabase(nextList) {
+  if (!sb) throw new Error('データベース未接続です');
+  const safeList = Array.isArray(nextList) ? nextList : [];
+  const { error } = await sb.from('app_meta').upsert({
+    key: 'voice_library',
+    value: safeList,
+    updated_at: new Date().toISOString()
+  });
+  if (error) throw error;
+  db.voiceLibrary = safeList;
 }
 
 // ----------------------------------------------------------------------------
