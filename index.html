@@ -229,21 +229,21 @@
   <div id="toast-wrap" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-sm pointer-events-none flex flex-col gap-2"></div>
 
   <!-- 共通エンジン（ステップ5：Supabase接続・状態・共通ユーティリティ） -->
-  <script src="js/core.js?v=6"></script>
+  <script src="js/core.js?v=7"></script>
   <!-- 分割機能モジュール（ステップ1：欠席・遅刻連絡＆顧問BOX） -->
-  <script src="js/absence_advisor.js?v=6"></script>
+  <script src="js/absence_advisor.js?v=7"></script>
   <!-- 分割機能モジュール（ステップ2：本番管理・曲・マイルストーン・パート割） -->
-  <script src="js/songs_events.js?v=6"></script>
+  <script src="js/songs_events.js?v=7"></script>
   <!-- 分割機能モジュール（ステップ3：つぶやく・録音・みんなのつぶやき・練習日誌・検索） -->
-  <script src="js/record_diary.js?v=6"></script>
+  <script src="js/record_diary.js?v=7"></script>
   <!-- 分割機能モジュール（ステップ4：今日・予定作成・発声作成・パート練作成） -->
-  <script src="js/today_plans.js?v=6"></script>
+  <script src="js/today_plans.js?v=7"></script>
   <!-- 分割機能モジュール（機能追加：発声・参考資料ライブラリ） -->
-  <script src="js/library.js?v=6"></script>
+  <script src="js/library.js?v=7"></script>
 
   <script>
     // =========================================================================
-    // 5. 画面ビュー切替ルーター（各画面は js/*.js の ChoirViews に登録）
+    // 5. 画面ビュー切替ルーター（エラー境界付き・各画面は js/*.js の ChoirViews に登録）
     // =========================================================================
     function renderView() {
       document.getElementById('hdr-date').textContent = formatTodayHeader();
@@ -258,13 +258,29 @@
       });
 
       const root = document.getElementById('main-root');
-      if (extView && typeof extView.render === 'function') {
-        root.innerHTML = extView.render();
-      } else {
+      if (!extView || typeof extView.render !== 'function') {
         root.innerHTML = '<div class="p-6 rounded-3xl bg-white border border-slate-200 text-center text-xs text-slate-500">画面モジュール（js/*.js）を読み込み中です…</div>';
+        return;
       }
-      bindViewEvents();
-      if (typeof extView?.bind === 'function') extView.bind();
+
+      try {
+        root.innerHTML = extView.render();
+        bindViewEvents();
+        if (typeof extView.bind === 'function') extView.bind();
+      } catch (err) {
+        console.error('[ChoirLog renderView error]', err);
+        root.innerHTML = `
+          <div class="p-5 rounded-3xl bg-rose-50 border border-rose-200 space-y-3">
+            <p class="text-xs font-extrabold text-rose-900">⚠️ 画面の表示中にエラーが発生しました（${esc(ui.tab)}）</p>
+            <pre class="p-2.5 rounded-xl bg-white border border-rose-200 text-[11px] text-rose-700 whitespace-pre-wrap break-all">${esc(err?.message || String(err))}</pre>
+            <button type="button" id="err-recover-btn" class="w-full py-2.5 rounded-2xl bg-navy-900 text-white text-xs font-extrabold">🏠 今日の練習計画へ戻る</button>
+          </div>
+        `;
+        document.getElementById('err-recover-btn')?.addEventListener('click', () => {
+          ui.tab = 'today';
+          renderView();
+        });
+      }
     }
 
     // =========================================================================
@@ -423,6 +439,8 @@
           const { error } = await sb.from('profiles').update(patch).eq('id', currentUser.id);
           if (error) { showToast(error.message, 'error'); return; }
           Object.assign(profile, patch);
+          const meInMembers = (db.members || []).find(m => m.id === currentUser.id);
+          if (meInMembers) Object.assign(meInMembers, patch);
           closeModal();
           renderView();
           showToast('プロフィールを更新しました', 'success');
