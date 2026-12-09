@@ -74,7 +74,10 @@ function renderTodayView() {
                 <p class="text-[10px] font-bold text-indigo-300">🎤 次の本番（${formatShortDate(nextEv.date)}）</p>
                 <h2 class="text-base font-extrabold truncate mt-0.5">${esc(nextEv.name)}</h2>
               </div>
-              <span class="px-2.5 py-1 rounded-xl text-[11px] font-extrabold shrink-0 ${cd.cls}">${cd.text}</span>
+              <div class="flex flex-col items-end gap-1 shrink-0">
+                <span class="px-2.5 py-1 rounded-xl text-[11px] font-extrabold ${cd.cls}">${cd.text}</span>
+                <button type="button" data-jump-tab="events" class="jump-tab-btn text-[10px] font-bold text-indigo-200 hover:text-white underline">本番一覧を見る ›</button>
+              </div>
             </div>
             ${nextEvSongs.length ? `
               <div class="flex flex-wrap gap-1.5 pt-0.5">
