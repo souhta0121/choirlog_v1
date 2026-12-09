@@ -19,6 +19,9 @@ function renderTodayView() {
   const exFeedbacks = (db.memos || []).filter(m => m.kind === 'exercise' || m.scope === 'exercise').slice(0, 8);
   const myMainPart = profile?.part || 'ソプラノ';
   const otherParts = PARTS.filter(pt => pt !== myMainPart);
+  const absenceCardHtml = typeof renderDateAbsenceSummaryCard === 'function'
+    ? renderDateAbsenceSummaryCard(getTodayISO(), '🗓️ 今日の欠席・遅刻・早退', true)
+    : '';
 
   return `
     <div class="space-y-3.5 animate-fade">
@@ -83,7 +86,7 @@ function renderTodayView() {
           </section>
         ` : ''}
 
-        ${renderDateAbsenceSummaryCard(getTodayISO(), '🗓️ 今日の欠席・遅刻・早退', true)}
+        ${absenceCardHtml}
 
         <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm">
           <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -178,10 +181,13 @@ function renderCreatePlanView() {
   const slots = (Array.isArray(dp.timetable) && dp.timetable.length)
     ? dp.timetable
     : [{ id: genId('tt'), startTime: '15:20', endTime: '15:50', typeId: 'exercise', songId: '', detail: '' }];
+  const absenceCardHtml = typeof renderDateAbsenceSummaryCard === 'function'
+    ? renderDateAbsenceSummaryCard(getTodayISO(), '🗓️ 今日の欠席・遅刻予定（メンバー確認）', true)
+    : '';
 
   return `
     <div class="space-y-3.5 animate-fade">
-      ${renderDateAbsenceSummaryCard(getTodayISO(), '🗓️ 今日の欠席・遅刻予定（メンバー確認）', true)}
+      ${absenceCardHtml}
 
       <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3.5 shadow-sm">
         <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -271,7 +277,7 @@ function bindCreatePlanEvents() {
     const t2 = Math.min(endMin - 15, t1 + partMin);
     const nextEv = getNextEvent();
     const firstSong = (nextEv ? getEventSongs(nextEv)[0] : null) || getActiveSongs()[0] || null;
-    const absCount = getAbsencesByDate(getTodayISO()).length;
+    const absCount = typeof getAbsencesByDate === 'function' ? getAbsencesByDate(getTodayISO()).length : 0;
 
     const dp = getTodayPlan();
     dp.practice_start = startStr;
@@ -310,6 +316,7 @@ function bindCreatePlanEvents() {
 
   document.getElementById('cplan-form')?.addEventListener('submit', async e => {
     e.preventDefault();
+    if (!sb) return;
     const today = getTodayISO();
     const activeSongs = getActiveSongs();
     const timetable = Array.from(document.querySelectorAll('.cp-slot-card')).map(card => {
@@ -445,6 +452,7 @@ function openExerciseCatalogModal() {
         </div>
       `).join('');
       wrap.querySelectorAll('.cat-del-btn').forEach(b => b.addEventListener('click', async () => {
+        if (!sb) return;
         const id = b.dataset.catDel;
         const { error } = await sb.from('exercise_catalog').delete().eq('id', id);
         if (error) { showToast(error.message, 'error'); return; }
@@ -459,6 +467,7 @@ function openExerciseCatalogModal() {
     drawList();
 
     root.querySelector('#cat-add-btn').addEventListener('click', async () => {
+      if (!sb) return;
       const inp = root.querySelector('#cat-new-label');
       const label = inp.value.trim();
       if (!label) return;
@@ -516,6 +525,7 @@ function bindCreateExerciseEvents() {
 
   document.getElementById('cex-form')?.addEventListener('submit', async e => {
     e.preventDefault();
+    if (!sb) return;
     const today = getTodayISO();
     const catalog = db.catalog.length ? db.catalog : DEFAULT_CATALOG;
     const items = Array.from(document.querySelectorAll('.cex-card')).map(card => {
@@ -581,6 +591,7 @@ function bindCreatePartEvents() {
   }));
   document.getElementById('cpart-form')?.addEventListener('submit', async e => {
     e.preventDefault();
+    if (!sb) return;
     const today = getTodayISO();
     const targetPt = ui.createPartTarget || 'ソプラノ';
     const txt = document.getElementById('cpart-text')?.value.trim() || '';
