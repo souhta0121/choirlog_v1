@@ -192,8 +192,8 @@
     <nav class="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 shadow-lg">
       <div class="max-w-lg mx-auto grid grid-cols-5 px-1 py-1.5">
         <button type="button" data-nav="today" class="nav-btn flex flex-col items-center py-1 rounded-xl text-[10px] font-extrabold"><span class="text-base leading-none">🏠</span><span class="mt-0.5">今日</span></button>
-        <button type="button" data-nav="record" class="nav-btn flex flex-col items-center py-1 rounded-xl text-[10px] font-extrabold"><span class="text-base leading-none">✏️</span><span class="mt-0.5">記録</span></button>
-        <button type="button" data-nav="voices" class="nav-btn flex flex-col items-center py-1 rounded-xl text-[10px] font-extrabold"><span class="text-base leading-none">💭</span><span class="mt-0.5">つぶやき</span></button>
+        <button type="button" data-nav="record" class="nav-btn flex flex-col items-center py-1 rounded-xl text-[10px] font-extrabold"><span class="text-base leading-none">✏️</span><span class="mt-0.5">つぶやく</span></button>
+        <button type="button" data-nav="voices" class="nav-btn flex flex-col items-center py-1 rounded-xl text-[10px] font-extrabold"><span class="text-base leading-none">💭</span><span class="mt-0.5">みんな</span></button>
         <button type="button" data-nav="diary" class="nav-btn flex flex-col items-center py-1 rounded-xl text-[10px] font-extrabold"><span class="text-base leading-none">📖</span><span class="mt-0.5">日誌・検索</span></button>
         <button type="button" data-nav="songs" class="nav-btn flex flex-col items-center py-1 rounded-xl text-[10px] font-extrabold"><span class="text-base leading-none">🎼</span><span class="mt-0.5">曲・目標</span></button>
       </div>
@@ -1240,8 +1240,8 @@
           <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm">
             <div class="flex items-start justify-between gap-2">
               <div>
-                <h2 class="text-sm font-extrabold text-slate-900">✏️ リアルタイム記録・録音提出</h2>
-                <p class="text-[10px] text-slate-500 mt-0.5">曲の気づき・体操の感想・録音/動画をまとめて記録できます</p>
+                <h2 class="text-sm font-extrabold text-slate-900">✏️ つぶやく・録音する</h2>
+                <p class="text-[10px] text-slate-500 mt-0.5">曲の気づき・体操の感想・録音/動画をまとめて送信できます</p>
               </div>
               <span class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold shrink-0 ${isAuto ? 'bg-indigo-50 text-indigo-700' : 'bg-navy-900 text-white'}">${isAuto ? '✨ 自動仕分け' : `${targets.length}件選択`}</span>
             </div>
@@ -2111,15 +2111,15 @@
 
       const titles = {
         today: '🏠 今日の練習計画',
-        record: '✏️ リアルタイム記録・録音',
-        voices: '💭 みんなのつぶやき',
+        record: '✏️ つぶやく・録音する',
+        voices: '💭 みんなのつぶやきを見る',
         diary: '📖 練習日誌・過去検索',
-        songs: '🎼 曲・期限マイルストーン',
-        absence: '🗓️ 欠席・遅刻連絡',
-        createPlan: '📝 今日の予定の作成',
-        createExercise: '🤸 今日の発声の作成',
-        createPart: '🎵 パート練習の作成',
-        advisorBox: '💬 顧問BOX'
+        songs: '🎼 曲・目標マイルストーン',
+        absence: '🗓️ 欠席・遅刻を連絡する',
+        createPlan: '📝 今日の予定を作る',
+        createExercise: '🤸 今日の発声を作る',
+        createPart: '🎵 パート練習を作る',
+        advisorBox: '💬 顧問へ個別相談する'
       };
       document.getElementById('hdr-title').textContent = titles[ui.tab] || 'ChoirLog';
 
@@ -2148,31 +2148,60 @@
     function renderDrawer() {
       document.getElementById('drawer-user-info').textContent = `${profile?.nickname || ''}（${ROLE_LABELS[profile?.role] || ''}）`;
       const todayAbsCount = getAbsencesByDate(getTodayISO()).length;
-      const items = [
+
+      // ① 確認する（見る・振り返る）
+      const viewItems = [
         { tab: 'today', label: '🏠 今日の練習計画' },
-        { tab: 'absence', label: `🗓️ 欠席・遅刻連絡${todayAbsCount ? `（今日 ${todayAbsCount}名）` : ''}` },
-        { tab: 'record', label: '✏️ リアルタイム記録・録音' },
-        { tab: 'voices', label: '💭 みんなのつぶやき' },
+        { tab: 'voices', label: '💭 みんなのつぶやきを見る' },
         { tab: 'diary', label: '📖 練習日誌・過去検索' },
-        { tab: 'songs', label: '🎼 曲・期限マイルストーン' },
-        { tab: 'advisorBox', label: '💬 顧問BOX（個別相談）' }
+        { tab: 'songs', label: '🎼 曲・目標マイルストーン' }
       ];
-      if (canEditPlan()) items.push({ tab: 'createPlan', label: '📝 今日の予定の作成' });
-      if (canEditExercise()) items.push({ tab: 'createExercise', label: '🤸 今日の発声の作成' });
-      if (canEditPartPlan()) items.push({ tab: 'createPart', label: '🎵 パート練習の作成' });
+
+      // ② 送る・連絡する（送信系）
+      const sendItems = [
+        { tab: 'record', label: '✏️ つぶやく・録音する' },
+        { tab: 'absence', label: `🗓️ 欠席・遅刻を連絡する${todayAbsCount ? `（今日 ${todayAbsCount}名）` : ''}` },
+        { tab: 'advisorBox', label: '💬 顧問へ個別相談する' }
+      ];
+
+      // ③ 運営・作成メニュー（担当・顧問のみ）
+      const manageItems = [];
+      if (canEditPlan()) manageItems.push({ tab: 'createPlan', label: '📝 今日の予定を作る' });
+      if (canEditExercise()) manageItems.push({ tab: 'createExercise', label: '🤸 今日の発声を作る' });
+      if (canEditPartPlan()) manageItems.push({ tab: 'createPart', label: '🎵 パート練習を作る' });
+
+      const renderGroup = (heading, badgeCls, list, activeCls) => `
+        <div class="space-y-1">
+          <p class="px-2 pt-1 text-[10px] font-extrabold tracking-wide ${badgeCls}">${heading}</p>
+          ${list.map(it => `
+            <button type="button" data-d-tab="${it.tab}" class="d-tab-btn w-full px-3 py-2.5 rounded-2xl text-left text-xs font-extrabold transition ${
+              ui.tab === it.tab ? activeCls : 'hover:bg-slate-50 text-slate-800'
+            }">${it.label}</button>
+          `).join('')}
+        </div>
+      `;
 
       const body = document.getElementById('drawer-body');
       body.innerHTML = `
-        ${items.map(it => `
-          <button type="button" data-d-tab="${it.tab}" class="d-tab-btn w-full p-3 rounded-2xl text-left text-xs font-extrabold ${
-            ui.tab === it.tab ? 'bg-indigo-50 text-indigo-900 border border-indigo-200' : 'hover:bg-slate-50 text-slate-800'
-          }">${it.label}</button>
-        `).join('')}
-        ${isAdvisor() ? `
-          <div class="pt-2 mt-2 border-t border-slate-200 space-y-1.5">
-            <button type="button" id="d-drive-cfg-btn" class="w-full p-3 rounded-2xl text-left text-xs font-extrabold bg-amber-50 text-amber-950 border border-amber-200">📁 録音・動画保存先（Drive）設定</button>
-          </div>
-        ` : ''}
+        <div class="space-y-3.5">
+          ${renderGroup('👀 確認する', 'text-indigo-700', viewItems, 'bg-indigo-50 text-indigo-900 border border-indigo-200')}
+          <div class="border-t border-slate-100"></div>
+          ${renderGroup('📨 送る・連絡する', 'text-rose-700', sendItems, 'bg-rose-50 text-rose-900 border border-rose-200')}
+          ${(manageItems.length || isAdvisor()) ? `
+            <div class="border-t border-slate-100"></div>
+            <div class="space-y-1">
+              <p class="px-2 pt-1 text-[10px] font-extrabold tracking-wide text-violet-700">🛠️ 運営・作成メニュー</p>
+              ${manageItems.map(it => `
+                <button type="button" data-d-tab="${it.tab}" class="d-tab-btn w-full px-3 py-2.5 rounded-2xl text-left text-xs font-extrabold transition ${
+                  ui.tab === it.tab ? 'bg-violet-50 text-violet-900 border border-violet-200' : 'hover:bg-slate-50 text-slate-800'
+                }">${it.label}</button>
+              `).join('')}
+              ${isAdvisor() ? `
+                <button type="button" id="d-drive-cfg-btn" class="w-full px-3 py-2.5 rounded-2xl text-left text-xs font-extrabold bg-amber-50 text-amber-950 border border-amber-200 mt-1">📁 録音保存先（Drive）設定</button>
+              ` : ''}
+            </div>
+          ` : ''}
+        </div>
       `;
       body.querySelectorAll('.d-tab-btn').forEach(b => b.addEventListener('click', () => {
         ui.tab = b.dataset.dTab;
