@@ -1,0 +1,551 @@
+// ============================================================================
+// ChoirLog 共通エンジン（ステップ5）：設定・Supabase接続・共通状態・ユーティリティ
+// 配置先：js/core.js
+// ============================================================================
+
+// ----------------------------------------------------------------------------
+// 1. 定数・マスタ定義
+// ----------------------------------------------------------------------------
+const CFG_URL_KEY = 'choirlog_sb_url';
+const CFG_ANON_KEY = 'choirlog_sb_anon_key';
+const DEFAULT_SUPABASE_URL = '';
+const DEFAULT_SUPABASE_KEY = '';
+const SCHOOL_EMAIL_DOMAIN = '@gl.pen-kanagawa.ed.jp';
+
+const PARTS = ['ソプラノ', 'アルト', 'テノール', 'バス'];
+
+const ALL_GROUP_PARTS = {
+  'ソプラノ群': ['ソプラノ', 'ソプラノ1', 'ソプラノ2', 'ソプラノ3'],
+  'アルト群': ['アルト', 'アルト1', 'アルト2', 'アルト3'],
+  'テノール群': ['テノール', 'テノール1', 'テノール2', 'テノール3'],
+  'バス群': ['バス', 'バス1', 'バス2', 'バス3'],
+  'メゾ群': ['メゾソプラノ', 'メゾ1', 'メゾ2', 'メゾ3'],
+  'バリトン群': ['バリトン', 'バリトン1', 'バリトン2', 'バリトン3']
+};
+
+const PART_PRESETS = [
+  { id: 'satb', label: '混声4部(SATB)', parts: ['ソプラノ', 'アルト', 'テノール', 'バス'] },
+  { id: 'satb_div', label: '混声div(S1/S2/A/T/B)', parts: ['ソプラノ1', 'ソプラノ2', 'アルト', 'テノール', 'バス'] },
+  { id: 'ssa', label: '女声3部(SSA)', parts: ['ソプラノ1', 'ソプラノ2', 'アルト'] },
+  { id: 'sma', label: '女声3部(SMA)', parts: ['ソプラノ', 'メゾソプラノ', 'アルト'] },
+  { id: 'ttbb', label: '男声4部(TTBB)', parts: ['テノール1', 'テノール2', 'バリトン', 'バス'] }
+];
+
+const PRACTICE_TIME_PRESETS = [
+  { label: '平日 15:20〜17:00', start: '15:20', end: '17:00' },
+  { label: '平日長め 15:20〜17:30', start: '15:20', end: '17:30' },
+  { label: '土曜午前 09:00〜12:00', start: '09:00', end: '12:00' },
+  { label: '土曜午後 13:00〜16:30', start: '13:00', end: '16:30' }
+];
+
+const PRACTICE_TYPES = [
+  { id: 'exercise', label: '🤸 体操・発声' },
+  { id: 'part', label: '🎵 パート練習' },
+  { id: 'all', label: '🎼 全体合わせ' },
+  { id: 'run', label: '🎙️ 通し・録音' },
+  { id: 'meeting', label: '💬 ミーティング' }
+];
+
+const DEFAULT_CATALOG = [
+  { id: 'ex_stretch', label: '🧘 動的ストレッチ＆胸郭ほぐし', default_min: 10, sort_order: 1 },
+  { id: 'ex_unicorn', label: '🦄 ユニコーン', default_min: 5, sort_order: 2 },
+  { id: 'ex_legraise', label: '🦵 足あげ腹筋', default_min: 5, sort_order: 3 },
+  { id: 'ex_core', label: '💪 体幹プランク＆ドローイン呼吸', default_min: 5, sort_order: 4 },
+  { id: 'ex_breath', label: '🌬️ ブレス・腹式呼吸トレーニング', default_min: 5, sort_order: 5 },
+  { id: 'ex_liproll', label: '👄 リップロール・タングトリル', default_min: 5, sort_order: 6 },
+  { id: 'ex_humming', label: '🎵 ハミング〜共鳴位置の確認', default_min: 5, sort_order: 7 },
+  { id: 'ex_vowel', label: '🗣️ 母音統一発声（ア・エ・イ・オ・ウ）', default_min: 10, sort_order: 8 },
+  { id: 'ex_scale', label: '🎹 音階・アルペジオ発声', default_min: 10, sort_order: 9 },
+  { id: 'ex_harmony', label: '✨ ハーモニー・カデンツ合わせ', default_min: 10, sort_order: 10 }
+];
+
+const EXERCISE_CUE_REGEX = /体操|発声|ストレッチ|ブレス|腹式|ユニコーン|足あげ|リップロール|ハミング|母音|プランク/;
+
+// ----------------------------------------------------------------------------
+// 2. アプリ共有状態（全モジュールから参照）
+// ----------------------------------------------------------------------------
+window.ChoirViews = window.ChoirViews || {};
+
+let sb = null;
+let currentUser = null;
+let profile = null;
+
+const db = {
+  songs: [],
+  events: [],
+  dailyPlans: {},
+  exercises: {},
+  catalog: [],
+  memos: [],
+  advisorMessages: [],
+  internalMemos: {},
+  absences: [],
+  members: [],
+  cohorts: [7, 8, 9, 10],
+  driveGasUrl: ''
+};
+
+const ui = {
+  tab: 'today',
+  todaySubTab: 'plan',
+  otherPartsOpen: false,
+  recordTargets: [],
+  lastSavedMemos: [],
+  isRecording: false,
+  mediaRecorder: null,
+  recTimer: null,
+  recSeconds: 0,
+  recBlob: null,
+  recUrl: '',
+  recMime: '',
+  recExt: 'webm',
+  playingMemoId: '',
+  voicesPerspective: 'all',
+  diarySubTab: 'diary',
+  diaryDate: '',
+  searchQuery: '',
+  searchSongId: '',
+  searchPart: '',
+  searchOnlyMedia: false,
+  searchShowCleared: true,
+  selectedEventId: '',
+  selectedSongId: '',
+  songIssueFilter: 'all_view',
+  editingEventId: '',
+  createPartTarget: 'ソプラノ',
+  absenceFilter: 'upcoming',
+  advisorFilter: 'all',
+  drawerOpenGroup: ''
+};
+
+// ----------------------------------------------------------------------------
+// 3. Supabase 接続・データ一括読込
+// ----------------------------------------------------------------------------
+function getStoredConfig() {
+  try {
+    return {
+      url: localStorage.getItem(CFG_URL_KEY) || DEFAULT_SUPABASE_URL,
+      key: localStorage.getItem(CFG_ANON_KEY) || DEFAULT_SUPABASE_KEY
+    };
+  } catch (e) {
+    return { url: DEFAULT_SUPABASE_URL, key: DEFAULT_SUPABASE_KEY };
+  }
+}
+
+function saveStoredConfig(url, key) {
+  try {
+    localStorage.setItem(CFG_URL_KEY, String(url || '').trim());
+    localStorage.setItem(CFG_ANON_KEY, String(key || '').trim());
+  } catch (e) {}
+}
+
+function initSupabaseClient() {
+  const cfg = getStoredConfig();
+  if (!cfg.url || !cfg.key) {
+    sb = null;
+    return null;
+  }
+  if (!window.supabase || typeof window.supabase.createClient !== 'function') {
+    showToast('Supabase SDK の読み込みに失敗しました', 'error');
+    return null;
+  }
+  sb = window.supabase.createClient(cfg.url, cfg.key);
+  return sb;
+}
+
+async function loadAllData() {
+  if (!sb) return;
+  const syncEl = document.getElementById('hdr-sync');
+  if (syncEl) syncEl.textContent = '🔄';
+
+  try {
+    const [
+      songsRes,
+      plansRes,
+      exRes,
+      catRes,
+      memosRes,
+      advRes,
+      intRes,
+      absRes,
+      profRes,
+      metaRes
+    ] = await Promise.all([
+      sb.from('songs').select('*').order('target_date', { ascending: true }),
+      sb.from('daily_plans').select('*').order('date', { ascending: false }).limit(90),
+      sb.from('exercises').select('*').order('date', { ascending: false }).limit(90),
+      sb.from('exercise_catalog').select('*').order('sort_order', { ascending: true }),
+      sb.from('memos').select('*').order('created_at', { ascending: false }).limit(300),
+      sb.from('advisor_messages').select('*').order('created_at', { ascending: false }).limit(150),
+      isAdvisor() ? sb.from('advisor_internal_memos').select('*') : Promise.resolve({ data: [] }),
+      sb.from('absences').select('*').order('target_date', { ascending: true }).limit(200),
+      sb.from('profiles').select('id, nickname, part, cohort, role, song_parts, is_approved'),
+      sb.from('app_meta').select('*')
+    ]);
+
+    db.songs = songsRes.data || [];
+    db.dailyPlans = {};
+    (plansRes.data || []).forEach(p => { db.dailyPlans[String(p.date).slice(0, 10)] = p; });
+
+    db.exercises = {};
+    (exRes.data || []).forEach(e => { db.exercises[String(e.date).slice(0, 10)] = e; });
+
+    db.catalog = (catRes.data && catRes.data.length) ? catRes.data : [...DEFAULT_CATALOG];
+    db.memos = memosRes.data || [];
+    db.advisorMessages = advRes.data || [];
+
+    db.internalMemos = {};
+    (intRes.data || []).forEach(r => { db.internalMemos[r.message_id] = r.memo || ''; });
+
+    db.absences = absRes.data || [];
+    db.members = (profRes.data || []).filter(m => m.is_approved);
+
+    const metaMap = {};
+    (metaRes.data || []).forEach(r => { metaMap[r.key] = r.value; });
+    if (Array.isArray(metaMap.cohorts) && metaMap.cohorts.length) db.cohorts = metaMap.cohorts;
+    if (typeof metaMap.drive_gas_url === 'string') db.driveGasUrl = metaMap.drive_gas_url;
+    if (Array.isArray(metaMap.events)) db.events = metaMap.events;
+
+    if (syncEl) syncEl.textContent = '⚡';
+  } catch (err) {
+    if (syncEl) syncEl.textContent = '⚠️';
+    showToast(`データ同期エラー：${err.message || err}`, 'error');
+  }
+}
+
+async function saveEventsToSupabase(nextList) {
+  const sorted = [...nextList].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  const { error } = await sb.from('app_meta').upsert({
+    key: 'events',
+    value: sorted,
+    updated_at: new Date().toISOString()
+  });
+  if (error) throw error;
+  db.events = sorted;
+}
+
+// ----------------------------------------------------------------------------
+// 4. 権限・メールアドレス補助
+// ----------------------------------------------------------------------------
+function isAdvisor() { return profile?.role === 'advisor'; }
+function canEditPlan() { return ['advisor', 'conductor'].includes(profile?.role); }
+function canEditPartPlan() { return ['advisor', 'conductor', 'partLeader'].includes(profile?.role); }
+function canEditExercise() { return ['advisor', 'exercise', 'conductor'].includes(profile?.role); }
+
+function getRoleLabel(role) {
+  const map = {
+    advisor: '顧問',
+    conductor: '学生指揮者',
+    partLeader: 'パーリー',
+    exercise: '発声・体操担当',
+    member: '部員'
+  };
+  return map[role] || '部員';
+}
+
+function normalizeSchoolEmail(raw) {
+  const v = String(raw || '').trim();
+  if (!v) return '';
+  if (v.includes('@')) return v;
+  return `${v}${SCHOOL_EMAIL_DOMAIN}`;
+}
+
+// ----------------------------------------------------------------------------
+// 5. 日付・時刻ユーティリティ
+// ----------------------------------------------------------------------------
+function getTodayISO() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function offsetDateISO(days) {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  d.setDate(d.getDate() + Number(days || 0));
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function formatTodayHeader() {
+  const d = new Date();
+  const w = ['日', '月', '火', '水', '木', '金', '土'][d.getDay()];
+  return `${d.getMonth() + 1}/${d.getDate()}(${w})`;
+}
+
+function formatShortDate(iso) {
+  if (!iso) return '未定';
+  const p = String(iso).slice(0, 10).split('-');
+  return p.length === 3 ? `${Number(p[1])}/${Number(p[2])}` : String(iso);
+}
+
+function formatJPDate(iso) {
+  if (!iso) return '日付未定';
+  const d = new Date(String(iso).slice(0, 10) + 'T00:00:00');
+  if (Number.isNaN(d.getTime())) return String(iso);
+  const w = ['日', '月', '火', '水', '木', '金', '土'][d.getDay()];
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日(${w})`;
+}
+
+function nowTimeStr() {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function daysUntil(iso) {
+  if (!iso) return 999;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const target = new Date(String(iso).slice(0, 10) + 'T00:00:00');
+  return Math.round((target - today) / 86400000);
+}
+
+function countdownBadge(days) {
+  if (days === 0) return { text: '本日！', cls: 'bg-rose-600 text-white' };
+  if (days < 0) return { text: `${Math.abs(days)}日前終了`, cls: 'bg-slate-200 text-slate-700' };
+  if (days <= 7) return { text: `あと${days}日`, cls: 'bg-rose-500 text-white' };
+  if (days <= 21) return { text: `あと${days}日`, cls: 'bg-amber-400 text-navy-950' };
+  return { text: `あと${days}日`, cls: 'bg-indigo-500 text-white' };
+}
+
+function timeToMin(hhmm) {
+  if (!hhmm || !/^\d{1,2}:\d{2}$/.test(String(hhmm))) return 0;
+  const [h, m] = String(hhmm).split(':').map(Number);
+  return h * 60 + m;
+}
+
+function minToTime(totalMin) {
+  const safe = Math.max(0, Math.min(23 * 60 + 55, Number(totalMin) || 0));
+  const h = Math.floor(safe / 60);
+  const m = safe % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+function formatDur(start, end) {
+  const diff = timeToMin(end) - timeToMin(start);
+  if (diff <= 0) return '';
+  const h = Math.floor(diff / 60);
+  const m = diff % 60;
+  return h > 0 ? (m > 0 ? `${h}時間${m}分` : `${h}時間`) : `${m}分`;
+}
+
+function parseMin(val) {
+  const m = String(val || '').match(/(\d+)/);
+  return m ? parseInt(m[1], 10) : 5;
+}
+
+function parseSlotDuration(rangeStr) {
+  const m = String(rangeStr || '').match(/(\d{1,2}:\d{2})\s*[〜~\-]\s*(\d{1,2}:\d{2})/);
+  if (!m) return 0;
+  return Math.max(0, timeToMin(m[2]) - timeToMin(m[1]));
+}
+
+function buildTimeOptions(selected) {
+  const opts = [];
+  for (let m = 7 * 60; m <= 20 * 60; m += 5) {
+    const t = minToTime(m);
+    opts.push(`<option value="${t}" ${t === selected ? 'selected' : ''}>${t}</option>`);
+  }
+  return opts.join('');
+}
+
+function buildMinuteOptions(selected) {
+  const mins = [3, 5, 10, 15, 20, 25, 30, 40, 45, 60];
+  const target = Number(selected) || 5;
+  if (!mins.includes(target)) mins.push(target);
+  mins.sort((a, b) => a - b);
+  return mins.map(m => `<option value="${m}" ${m === target ? 'selected' : ''}>${m}分</option>`).join('');
+}
+
+// ----------------------------------------------------------------------------
+// 6. 曲・本番・予定・小節パース系ヘルパー
+// ----------------------------------------------------------------------------
+function getActiveSongs() {
+  return (db.songs || []).filter(s => s.active !== false);
+}
+
+function getSongParts(song) {
+  return (song && Array.isArray(song.parts) && song.parts.length) ? song.parts : [...PARTS];
+}
+
+function getMajorPartGroupsForSong(song) {
+  const parts = getSongParts(song);
+  const groups = [];
+  parts.forEach(pt => {
+    let g = '';
+    for (const [label, list] of Object.entries(ALL_GROUP_PARTS)) {
+      if (list.includes(pt)) { g = label.replace('群', ''); break; }
+    }
+    if (!g) {
+      if (pt.includes('ソプラノ')) g = 'ソプラノ';
+      else if (pt.includes('メゾ')) g = 'メゾ';
+      else if (pt.includes('アルト')) g = 'アルト';
+      else if (pt.includes('テノール') || pt.includes('テナー')) g = 'テノール';
+      else if (pt.includes('バリトン')) g = 'バリトン';
+      else if (pt.includes('バス')) g = 'バス';
+      else g = pt;
+    }
+    if (g && !groups.includes(g)) groups.push(g);
+  });
+  return groups;
+}
+
+function getEventsList() {
+  if (Array.isArray(db.events) && db.events.length) {
+    return [...db.events].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  }
+  // app_meta.events 未登録時は既存曲の event_name から自動グルーピング
+  const map = new Map();
+  getActiveSongs().forEach(s => {
+    const key = `${s.event_name || '本番ステージ'}__${String(s.target_date || '').slice(0, 10)}`;
+    if (!map.has(key)) {
+      map.set(key, {
+        id: `auto_${key}`,
+        name: s.event_name || '本番ステージ',
+        date: String(s.target_date || offsetDateISO(30)).slice(0, 10),
+        venue: '',
+        note: '',
+        songIds: []
+      });
+    }
+    map.get(key).songIds.push(s.id);
+  });
+  return [...map.values()].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+}
+
+function getNextEvent() {
+  const list = getEventsList();
+  if (!list.length) return null;
+  const upcoming = list.filter(ev => daysUntil(ev.date) >= 0);
+  return upcoming[0] || list[list.length - 1];
+}
+
+function getEventSongs(ev) {
+  if (!ev) return [];
+  const ids = Array.isArray(ev.songIds) ? ev.songIds : [];
+  const all = db.songs || [];
+  return ids.map(id => all.find(s => s.id === id)).filter(Boolean);
+}
+
+function getTodayPlan() {
+  const today = getTodayISO();
+  if (db.dailyPlans[today]) return db.dailyPlans[today];
+  return {
+    date: today,
+    status: 'draft',
+    updated_by: '',
+    practice_start: '15:20',
+    practice_end: '17:00',
+    goal: '',
+    source_note: '',
+    timetable: [],
+    part_plans: {},
+    has_part_practice: false,
+    part_practice_time_range: '',
+    has_exercise_slot: false,
+    exercise_time_range: '',
+    actual_log: ''
+  };
+}
+
+function getTodayExercise() {
+  const today = getTodayISO();
+  if (db.exercises[today]) return db.exercises[today];
+  return {
+    date: today,
+    status: 'draft',
+    updated_by: '',
+    items: []
+  };
+}
+
+function detectSection(raw, secIn) {
+  if (secIn && secIn.trim()) return secIn.trim();
+  const txt = String(raw || '');
+  const m1 = txt.match(/練習番号\s*[A-Za-z0-9]+/);
+  const m2 = txt.match(/(\d+)\s*小節/);
+  const m3 = txt.match(/m\.\s*(\d+)/i);
+  if (m1 && m2) return `${m1[0]}（${m2[1]}小節〜）`;
+  if (m2) return `${m2[1]}小節〜`;
+  if (m3) return `m.${m3[1]}〜`;
+  if (m1) return m1[0];
+  return '全体';
+}
+
+function parseMeasureInfo(section) {
+  const s = String(section || '').trim();
+  const m = s.match(/(\d+)/);
+  if (m) {
+    const num = parseInt(m[1], 10);
+    return { num, badge: `m.${num}〜` };
+  }
+  return { num: 9999, badge: s || '全体' };
+}
+
+// ----------------------------------------------------------------------------
+// 7. 汎用UIヘルパー（エスケープ・ID・バッジ・トースト・モーダル）
+// ----------------------------------------------------------------------------
+function esc(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#039;');
+}
+
+function genId(prefix = 'id') {
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function statusBadge(st) {
+  const map = {
+    approved: ['✅ 公開中', 'bg-emerald-100 text-emerald-800 border-emerald-200'],
+    pending: ['⏳ 確認待ち', 'bg-amber-100 text-amber-900 border-amber-200'],
+    revision: ['↩️ 修正中', 'bg-rose-100 text-rose-800 border-rose-200'],
+    draft: ['📝 下書き', 'bg-slate-100 text-slate-700 border-slate-200']
+  };
+  const [label, cls] = map[st] || map.draft;
+  return `<span class="px-2 py-0.5 rounded-lg border text-[10px] font-extrabold ${cls}">${label}</span>`;
+}
+
+function showToast(msg, type = 'info') {
+  const wrap = document.getElementById('toast-wrap');
+  if (!wrap) return;
+  const cls = {
+    success: 'bg-emerald-600 text-white',
+    warn: 'bg-amber-500 text-navy-950',
+    error: 'bg-rose-600 text-white',
+    info: 'bg-navy-900 text-white'
+  }[type] || 'bg-navy-900 text-white';
+  const el = document.createElement('div');
+  el.className = `pointer-events-auto px-4 py-2.5 rounded-2xl shadow-lg text-xs font-extrabold text-center animate-fade ${cls}`;
+  el.textContent = msg;
+  wrap.appendChild(el);
+  setTimeout(() => {
+    el.style.opacity = '0';
+    el.style.transition = 'opacity 0.25s';
+    setTimeout(() => el.remove(), 260);
+  }, 2400);
+}
+
+function openModal(html, onReady) {
+  const overlay = document.getElementById('modal-overlay');
+  const body = document.getElementById('modal-body');
+  if (!overlay || !body) return;
+  body.innerHTML = html;
+  overlay.classList.remove('hidden');
+  overlay.classList.add('flex');
+  document.body.style.overflow = 'hidden';
+
+  body.querySelectorAll('[data-close-modal="1"]').forEach(btn => {
+    btn.addEventListener('click', closeModal);
+  });
+  if (typeof onReady === 'function') onReady(body);
+}
+
+function closeModal() {
+  const overlay = document.getElementById('modal-overlay');
+  if (!overlay) return;
+  overlay.classList.add('hidden');
+  overlay.classList.remove('flex');
+  document.body.style.overflow = '';
+}
