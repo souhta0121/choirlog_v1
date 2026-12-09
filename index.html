@@ -219,8 +219,8 @@
   </div>
 
   <!-- 汎用モーダル -->
-  <div id="modal-overlay" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm hidden items-end sm:items-center justify-center p-3">
-    <div class="w-full max-w-md bg-white rounded-3xl p-5 shadow-2xl max-h-[88vh] overflow-y-auto animate-fade">
+  <div id="modal-overlay" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm hidden items-center justify-center p-3 sm:p-4 overflow-y-auto">
+    <div id="modal-box" style="max-height: calc(100dvh - 2rem);" class="w-full max-w-md bg-white rounded-3xl p-4 sm:p-5 shadow-2xl max-h-[calc(100vh-2rem)] overflow-y-auto overscroll-contain my-auto animate-fade">
       <div id="modal-body"></div>
     </div>
   </div>
@@ -507,12 +507,22 @@
 
     function openModal(html, onBind) {
       const ov = document.getElementById('modal-overlay');
+      const box = document.getElementById('modal-box');
       const body = document.getElementById('modal-body');
       body.innerHTML = html;
       ov.classList.remove('hidden');
       ov.classList.add('flex');
+      document.body.classList.add('overflow-hidden');
+      if (box) box.scrollTop = 0;
       body.querySelectorAll('[data-close-modal]').forEach(b => b.addEventListener('click', closeModal));
       if (typeof onBind === 'function') onBind(body);
+    }
+
+    function closeModal() {
+      const ov = document.getElementById('modal-overlay');
+      ov.classList.add('hidden');
+      ov.classList.remove('flex');
+      document.body.classList.remove('overflow-hidden');
     }
 
     function closeModal() {
@@ -2715,12 +2725,12 @@
 
     function openProfileModal() {
       openModal(`
-        <div class="space-y-4">
+        <div class="space-y-3">
           <div class="flex items-center justify-between">
             <h3 class="text-sm font-extrabold text-slate-900">👤 マイプロフィール・パスワード変更</h3>
             <button type="button" data-close-modal="1" class="w-8 h-8 rounded-full bg-slate-100 text-slate-500 font-bold">×</button>
           </div>
-          <div class="space-y-2.5">
+          <div class="space-y-2">
             <div>
               <label class="block text-[10px] font-extrabold text-slate-600 mb-1">表示名</label>
               <input id="pr-nick" type="text" value="${esc(profile?.nickname || '')}" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
@@ -2739,7 +2749,7 @@
             <button type="button" id="pr-save-btn" class="w-full py-2.5 rounded-2xl bg-indigo-600 text-white text-xs font-extrabold">プロフィールを保存</button>
           </div>
 
-          <div class="pt-3 border-t border-slate-200 space-y-2">
+          <div class="pt-2.5 border-t border-slate-200 space-y-2">
             <p class="text-xs font-extrabold text-slate-900">🔑 ログインパスワードの変更</p>
             <div class="relative">
               <input id="pr-new-pw" type="password" minlength="6" placeholder="新しいパスワード（6文字以上）" class="w-full pl-3 pr-10 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
