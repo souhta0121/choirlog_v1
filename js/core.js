@@ -72,6 +72,7 @@ let profile = null;
 
 const db = {
   songs: [],
+  songAttrs: {},
   events: [],
   dailyPlans: {},
   exercises: {},
@@ -110,8 +111,10 @@ const ui = {
   searchShowCleared: true,
   selectedEventId: '',
   selectedSongId: '',
+  songSortMode: 'suite',
   songIssueFilter: 'all_view',
   editingEventId: '',
+  evDraft: null,
   createPartTarget: 'ソプラノ',
   absenceFilter: 'upcoming',
   advisorFilter: 'all',
@@ -210,6 +213,9 @@ async function loadAllData() {
     if (Array.isArray(metaMap.cohorts) && metaMap.cohorts.length) db.cohorts = metaMap.cohorts;
     if (typeof metaMap.drive_gas_url === 'string') db.driveGasUrl = metaMap.drive_gas_url;
     if (Array.isArray(metaMap.events)) db.events = metaMap.events;
+    if (metaMap.song_attrs && typeof metaMap.song_attrs === 'object' && !Array.isArray(metaMap.song_attrs)) {
+      db.songAttrs = metaMap.song_attrs;
+    }
 
     if (syncEl) syncEl.textContent = '⚡';
   } catch (err) {
@@ -227,6 +233,27 @@ async function saveEventsToSupabase(nextList) {
   });
   if (error) throw error;
   db.events = sorted;
+}
+
+async function saveSongAttrsToSupabase(nextMap) {
+  const cleaned = {};
+  Object.entries(nextMap || {}).forEach(([sid, attr]) => {
+    if (!attr || typeof attr !== 'object') return;
+    const suiteName = String(attr.suiteName || '').trim();
+    const suiteOrder = Number(attr.suiteOrder) > 0 ? Number(attr.suiteOrder) : null;
+    const lyricist = String(attr.lyricist || '').trim();
+    const accompaniment = String(attr.accompaniment || '').trim();
+    if (suiteName || suiteOrder || lyricist || accompaniment) {
+      cleaned[sid] = { suiteName, suiteOrder, lyricist, accompaniment };
+    }
+  });
+  const { error } = await sb.from('app_meta').upsert({
+    key: 'song_attrs',
+    value: cleaned,
+    updated_at: new Date().toISOString()
+  });
+  if (error) throw error;
+  db.songAttrs = cleaned;
 }
 
 // ----------------------------------------------------------------------------
@@ -365,6 +392,48 @@ function buildMinuteOptions(selected) {
 // ----------------------------------------------------------------------------
 function getActiveSongs() {
   return (db.songs || []).filter(s => s.active !== false);
+}
+
+function getSongAttrs(songId) {
+  const raw = (db.songAttrs && db.songAttrs[songId]) || {};
+  return {
+    suiteName: String(raw.suiteName || '').trim(),
+    suiteOrder: Number(raw.suiteOrder) > 0 ? Number(raw.suiteOrder) : null,
+    lyricist: String(raw.lyricist || '').trim(),
+    accompaniment: String(raw.accompaniment || '').trim()
+  };
+}
+
+function getAllSuiteNames() {
+  const set = new Set();
+  (db.songs || []).forEach(s => {
+    const sn = getSongAttrs(s.id).suiteName;
+    if (sn) set.add(sn);
+  });
+  return [...set].sort((a, b) => a.localeCompare(b, 'ja'));
+}
+
+function sortSongsBySuite(songs) {
+  return [...(songs || [])].sort((a, b) => {
+    const aa = getSongAttrs(a.id);
+    const bb = getSongAttrs(b.id);
+    if (aa.suiteName && !bb.suiteName) return -1;
+    if (!aa.suiteName && bb.suiteName) return 1;
+    if (aa.suiteName !== bb.suiteName) return aa.suiteName.localeCompare(bb.suiteName, 'ja');
+    const oa = aa.suiteOrder ?? 9999;
+    const ob = bb.suiteOrder ?? 9999;
+    if (oa !== ob) return oa - ob;
+    return String(a.title || '').localeCompare(String(b.title || ''), 'ja');
+  });
+}
+
+function formatAccompanimentLabel(val) {
+  const map = {
+    acapella: '🎤 無伴奏',
+    piano: '🎹 ピアノ伴奏',
+    other: '🎻 その他伴奏'
+  };
+  return map[val] || '';
 }
 
 function getSongParts(song) {
