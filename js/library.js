@@ -8,122 +8,23 @@
 window.ChoirViews = window.ChoirViews || {};
 
 // ----------------------------------------------------------------------------
-// 1. カテゴリ・種別マスタ定義
-// ----------------------------------------------------------------------------
-const LIBRARY_CATEGORIES = [
-  { id: 'breath',    label: '🌬️ 呼吸・ブレス',     cls: 'bg-sky-50 text-sky-800 border-sky-200' },
-  { id: 'muscle',    label: '💪 筋トレ・体幹',       cls: 'bg-rose-50 text-rose-800 border-rose-200' },
-  { id: 'stretch',   label: '🧘 ストレッチ・姿勢',   cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
-  { id: 'voice',     label: '🗣️ 発声・共鳴',        cls: 'bg-indigo-50 text-indigo-800 border-indigo-200' },
-  { id: 'solfege',   label: '🎹 移動ド・音程',       cls: 'bg-amber-50 text-amber-900 border-amber-200' },
-  { id: 'harmony',   label: '✨ ハーモニー',         cls: 'bg-violet-50 text-violet-800 border-violet-200' },
-  { id: 'consonant', label: '👄 子音・滑舌',         cls: 'bg-teal-50 text-teal-800 border-teal-200' },
-  { id: 'other',     label: '📚 理論・その他',       cls: 'bg-slate-100 text-slate-700 border-slate-200' }
-];
-
-const LIBRARY_MEDIA_TYPES = [
-  { id: 'all',  label: 'すべて' },
-  { id: 'video', label: '🎬 動画' },
-  { id: 'doc',   label: '📄 資料・Web' },
-  { id: 'note',  label: '📝 ノウハウ' }
-];
-
-// ----------------------------------------------------------------------------
-// 2. YouTube / Googleドライブ URL 判定＆埋め込みプレイヤー変換
+// 3. 画面：📚 発声・参考資料ライブラリ（独立ページ ＆ 発声作成内タブ兼用）
 // ----------------------------------------------------------------------------
 
-/**
- * URLからメディア種別と埋め込み用URLを自動判定する
- */
-function parseLibraryMediaUrl(rawUrl) {
-  const u = String(rawUrl || '').trim();
-  if (!u) return { kind: 'note', embedUrl: '', provider: 'メモのみ' };
-
-  // YouTube (通常 / 短縮 / Shorts)
-  const ytMatch =
-    u.match(/(?:youtube\.com\/watch\?[^#]*v=|youtu\.be\/|youtube\.com\/shorts\/|youtube\.com\/embed\/)([A-Za-z0-9_-]{11})/);
-  if (ytMatch) {
-    return {
-      kind: 'video',
-      embedUrl: `https://www.youtube.com/embed/${ytMatch[1]}`,
-      provider: 'YouTube'
-    };
-  }
-
-  // Googleドライブ（動画・PDF・スライド・ドキュメント）
-  const drvMatch = u.match(/drive\.google\.com\/file\/d\/([^/?#]+)/) || u.match(/drive\.google\.com\/open\?id=([^&#]+)/);
-  if (drvMatch) {
-    return {
-      kind: 'video',
-      embedUrl: `https://drive.google.com/file/d/${drvMatch[1]}/preview`,
-      provider: 'Googleドライブ'
-    };
-  }
-
-  // Googleスライド / ドキュメント / スプレッドシート
-  if (/docs\.google\.com\/(presentation|document|spreadsheets)\//.test(u)) {
-    return { kind: 'doc', embedUrl: '', provider: 'Google資料' };
-  }
-
-  // その他外部リンク
-  return { kind: 'doc', embedUrl: '', provider: 'Web資料' };
-}
-
-/**
- * カード内の埋め込みプレイヤーHTMLを描画する
- */
-function renderLibraryMediaBoxHTML(item) {
-  const url = String(item.url || '').trim();
-  if (!url) return '';
-  const media = parseLibraryMediaUrl(url);
-  const isOpen = ui.playingLibId === item.id;
-
-  return `
-    <div class="p-2.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-      <div class="flex items-center justify-between gap-2">
-        <span class="text-[10px] font-extrabold text-slate-700 truncate">
-          ${media.kind === 'video' ? '🎬' : '🔗'} ${esc(media.provider)}
-        </span>
-        <div class="flex items-center gap-1.5 shrink-0">
-          ${media.embedUrl ? `
-            <button type="button" data-lib-play="${esc(item.id)}"
-              class="lib-play-btn px-2.5 py-1 rounded-xl ${isOpen ? 'bg-slate-700 text-white' : 'bg-indigo-600 text-white'} text-[10px] font-extrabold">
-              ${isOpen ? '⏹️ 閉じる' : '▶️ ここで再生'}
-            </button>
-          ` : ''}
-          <a href="${esc(url)}" target="_blank" rel="noopener noreferrer"
-            class="px-2.5 py-1 rounded-xl bg-white border border-slate-300 text-slate-700 text-[10px] font-extrabold">
-            ↗ 開く
-          </a>
-        </div>
-      </div>
-      ${(isOpen && media.embedUrl) ? `
-        <div class="relative w-full overflow-hidden rounded-xl border border-slate-200 bg-black" style="padding-top: 56.25%;">
-          <iframe src="${esc(media.embedUrl)}"
-            class="absolute inset-0 w-full h-full"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-            allowfullscreen></iframe>
-        </div>
-      ` : ''}
-    </div>
-  `;
-}
-
-function getCategoryMeta(catId) {
-  return LIBRARY_CATEGORIES.find(c => c.id === catId) || LIBRARY_CATEGORIES[LIBRARY_CATEGORIES.length - 1];
-}
-
-// ----------------------------------------------------------------------------
-// 3. 画面：📚 発声・参考資料ライブラリ
-// ----------------------------------------------------------------------------
-
-function renderLibraryView() {
+function renderLibraryView(options = {}) {
+  const isEmbedded = Boolean(options && options.embedded);
   const allItems = Array.isArray(db.voiceLibrary) ? db.voiceLibrary : [];
   const canManage = canEditExercise();
   const catFilter = ui.libCategory || 'all';
   const typeFilter = ui.libMediaType || 'all';
   const onlyStar = Boolean(ui.libOnlyPinned);
   const q = (ui.libQuery || '').trim().toLowerCase();
+
+  // 作成中の発声メニューにすでに含まれているタイトルを把握（重複確認用）
+  const todayExItems = (typeof getTodayExercise === 'function' && Array.isArray(getTodayExercise().items))
+    ? getTodayExercise().items
+    : [];
+  const addedTitleSet = new Set(todayExItems.map(it => String(it.name || '').trim()));
 
   // 全タグを収集してクイックタグ表示用に集計
   const tagCounts = new Map();
@@ -170,31 +71,45 @@ function renderLibraryView() {
 
   return `
     <div class="space-y-3.5 animate-fade">
-      <!-- ヘッダーカード -->
-      <section class="p-4 rounded-3xl bg-gradient-to-br from-emerald-700 via-teal-700 to-navy-900 text-white shadow-md space-y-2.5">
-        <div class="flex items-start justify-between gap-2">
-          <div>
-            <p class="text-[10px] font-bold text-emerald-200">合唱部 発声・基礎ノウハウ集（全員閲覧OK）</p>
-            <h2 class="text-base font-extrabold mt-0.5">📚 発声・参考資料ライブラリ</h2>
-            <p class="text-[11px] text-emerald-100/90 mt-0.5">移動ド・ハーモニー・筋トレ・呼吸などの参考動画や資料をまとめて検索できます</p>
+      <!-- ヘッダーカード（発声作成内タブのときはコンパクト表示） -->
+      ${isEmbedded ? `
+        <section class="p-3.5 rounded-3xl bg-gradient-to-r from-indigo-700 to-emerald-700 text-white shadow-sm flex items-center justify-between gap-2 flex-wrap">
+          <div class="min-w-0">
+            <p class="text-xs font-extrabold">📚 発声・参考資料ライブラリ（${allItems.length}件）</p>
+            <p class="text-[10px] text-emerald-100 mt-0.5">動画を見ながら「＋ 今日の発声に追加」でそのままメニューへ組み込めます</p>
           </div>
-          <span class="px-2.5 py-1 rounded-xl bg-white/15 text-xs font-extrabold shrink-0">${allItems.length}件</span>
-        </div>
-        <div class="flex items-center gap-2 flex-wrap pt-0.5">
           ${canManage ? `
-            <button type="button" id="lib-add-btn" class="px-3.5 py-2 rounded-2xl bg-amber-400 hover:bg-amber-300 text-navy-950 text-xs font-extrabold shadow-sm transition">
-              ＋ 参考動画・資料を登録する
-            </button>
-          ` : `
-            <span class="text-[10px] font-bold text-emerald-200">※顧問・発声体操担当が資料を整理・追加します</span>
-          `}
-          ${canManage ? `
-            <button type="button" data-jump-tab="createExercise" class="jump-tab-btn px-3 py-2 rounded-2xl bg-white/15 hover:bg-white/25 text-white text-[11px] font-extrabold">
-              🤸 今日の発声を作るへ
+            <button type="button" id="lib-add-btn" class="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-navy-950 text-[11px] font-extrabold shadow-sm shrink-0">
+              ＋ 資料を登録
             </button>
           ` : ''}
-        </div>
-      </section>
+        </section>
+      ` : `
+        <section class="p-4 rounded-3xl bg-gradient-to-br from-emerald-700 via-teal-700 to-navy-900 text-white shadow-md space-y-2.5">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <p class="text-[10px] font-bold text-emerald-200">合唱部 発声・基礎ノウハウ集（全員閲覧OK）</p>
+              <h2 class="text-base font-extrabold mt-0.5">📚 発声・参考資料ライブラリ</h2>
+              <p class="text-[11px] text-emerald-100/90 mt-0.5">移動ド・ハーモニー・筋トレ・呼吸などの参考動画や資料をまとめて検索できます</p>
+            </div>
+            <span class="px-2.5 py-1 rounded-xl bg-white/15 text-xs font-extrabold shrink-0">${allItems.length}件</span>
+          </div>
+          <div class="flex items-center gap-2 flex-wrap pt-0.5">
+            ${canManage ? `
+              <button type="button" id="lib-add-btn" class="px-3.5 py-2 rounded-2xl bg-amber-400 hover:bg-amber-300 text-navy-950 text-xs font-extrabold shadow-sm transition">
+                ＋ 参考動画・資料を登録する
+              </button>
+            ` : `
+              <span class="text-[10px] font-bold text-emerald-200">※顧問・発声体操担当が資料を整理・追加します</span>
+            `}
+            ${canManage ? `
+              <button type="button" data-jump-tab="createExercise" class="jump-tab-btn px-3 py-2 rounded-2xl bg-white/15 hover:bg-white/25 text-white text-[11px] font-extrabold">
+                🤸 今日の発声を作るへ
+              </button>
+            ` : ''}
+          </div>
+        </section>
+      `}
 
       <!-- 検索・フィルターパネル -->
       <section class="bg-white rounded-3xl border border-slate-200 p-3.5 space-y-2.5 shadow-sm">
@@ -271,6 +186,9 @@ function renderLibraryView() {
         ${filtered.length ? filtered.map(it => {
           const cats = Array.isArray(it.categories) && it.categories.length ? it.categories : ['other'];
           const tags = Array.isArray(it.tags) ? it.tags : [];
+          const catMeta0 = getCategoryMeta(cats[0]);
+          const expectedExName = `${catMeta0.label.split(' ')[0] || '🎵'} ${it.title}`;
+          const alreadyAdded = addedTitleSet.has(expectedExName) || addedTitleSet.has(String(it.title || '').trim());
           return `
             <article class="p-4 rounded-3xl bg-white border ${it.pinned ? 'border-amber-300 shadow-sm' : 'border-slate-200'} space-y-2.5">
               <div class="flex items-start justify-between gap-2">
@@ -311,8 +229,8 @@ function renderLibraryView() {
                 <span>登録：${esc(it.author || '発声担当')}${it.updatedAt ? `・${formatShortDate(it.updatedAt)}` : ''}</span>
                 ${canManage ? `
                   <button type="button" data-lib-to-ex="${esc(it.id)}"
-                    class="lib-to-ex-btn px-2.5 py-1 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10px] font-extrabold">
-                    🤸 今日の発声に追加
+                    class="lib-to-ex-btn px-2.5 py-1 rounded-xl border text-[10px] font-extrabold transition ${alreadyAdded ? 'bg-indigo-50 hover:bg-indigo-100 border-indigo-200 text-indigo-800' : 'bg-emerald-50 hover:bg-emerald-100 border-emerald-200 text-emerald-800'}">
+                    ${alreadyAdded ? '✅ 追加済（もう1枠追加）' : '＋ 今日の発声に追加'}
                   </button>
                 ` : ''}
               </div>
@@ -591,9 +509,19 @@ function bindLibraryEvents() {
     };
     ex.items = [...(Array.isArray(ex.items) ? ex.items : []), nextItem];
     db.exercises[getTodayISO()] = ex;
-    ui.tab = 'createExercise';
+
+    const isEmbeddedInEx = ui.tab === 'createExercise' && ui.createExerciseSubTab === 'library';
+    if (!isEmbeddedInEx) {
+      ui.tab = 'createExercise';
+      ui.createExerciseSubTab = 'edit';
+    }
     renderView();
-    showToast(`🤸「${item.title}」を今日の発声メニュー案へ追加しました！`, 'success');
+    showToast(
+      isEmbeddedInEx
+        ? `✅「${item.title}」を追加！（左の「メニュー作成」タブに入りました）`
+        : `🤸「${item.title}」を今日の発声メニュー案へ追加しました！`,
+      'success'
+    );
   }));
 }
 
@@ -602,6 +530,6 @@ function bindLibraryEvents() {
 // ----------------------------------------------------------------------------
 window.ChoirViews.library = {
   title: '📚 発声・参考資料ライブラリ',
-  render: renderLibraryView,
+  render: () => renderLibraryView({ embedded: false }),
   bind: bindLibraryEvents
 };
