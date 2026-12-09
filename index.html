@@ -243,17 +243,23 @@
 
     const PARTS = ['ソプラノ', 'アルト', 'テノール', 'バス'];
     const PART_GROUPS = [
-      { group: 'ソプラノ群', parts: ['ソプラノ1', 'ソプラノ2', 'ソプラノ'] },
-      { group: 'メゾ・アルト群', parts: ['メゾソプラノ', 'アルト1', 'アルト2', 'アルト'] },
-      { group: 'テナー群', parts: ['テナー1', 'テナー2', 'テナー上', 'テナー下', 'テナー'] },
-      { group: 'バス群', parts: ['バス1', 'バス2', 'バリトン', 'バス'] }
+      { group: 'ソプラノ群', parts: ['ソプラノ', 'ソプラノ1', 'ソプラノ2', 'ソプラノ3'] },
+      { group: 'アルト群', parts: ['アルト', 'アルト1', 'アルト2', 'アルト3'] },
+      { group: 'テノール群', parts: ['テノール', 'テノール1', 'テノール2', 'テノール3'] },
+      { group: 'バス群', parts: ['バス', 'バス1', 'バス2', 'バス3'] }
     ];
-    const ALL_GROUP_PARTS = PART_GROUPS.flatMap(g => g.parts);
+    const EXTRA_PART_GROUPS = [
+      { group: 'メゾ群', parts: ['メゾソプラノ', 'メゾ1', 'メゾ2', 'メゾ3'] },
+      { group: 'バリトン群', parts: ['バリトン', 'バリトン1', 'バリトン2', 'バリトン3'] }
+    ];
+    const ALL_PART_GROUPS = [...PART_GROUPS, ...EXTRA_PART_GROUPS];
+    const ALL_GROUP_PARTS = ALL_PART_GROUPS.flatMap(g => g.parts);
     const PART_PRESETS = [
       { id: 'satb', label: '混声四部', parts: ['ソプラノ', 'アルト', 'テノール', 'バス'] },
-      { id: 'satb2', label: '混声(1・2)', parts: ['ソプラノ1', 'ソプラノ2', 'アルト1', 'アルト2', 'テナー1', 'テナー2', 'バス1', 'バス2'] },
-      { id: 'female3', label: '女声三部', parts: ['ソプラノ1', 'ソプラノ2', 'アルト'] },
-      { id: 'male4', label: '男声四部', parts: ['テナー1', 'テナー2', 'バリトン', 'バス'] }
+      { id: 'satb2', label: '混声(1・2)', parts: ['ソプラノ1', 'ソプラノ2', 'アルト1', 'アルト2', 'テノール1', 'テノール2', 'バス1', 'バス2'] },
+      { id: 'female3', label: '女声三部(SSA)', parts: ['ソプラノ1', 'ソプラノ2', 'アルト'] },
+      { id: 'female3m', label: '女声三部(SMA)', parts: ['ソプラノ', 'メゾソプラノ', 'アルト'] },
+      { id: 'male4', label: '男声四部', parts: ['テノール1', 'テノール2', 'バリトン', 'バス'] }
     ];
     const PRACTICE_TYPES = [
       { id: 'exercise', label: '🤸 体操・発声', defaultMin: 20 },
@@ -525,12 +531,6 @@
       document.body.classList.remove('overflow-hidden');
     }
 
-    function closeModal() {
-      const ov = document.getElementById('modal-overlay');
-      ov.classList.add('hidden');
-      ov.classList.remove('flex');
-    }
-
     function bindEyeButtons(rootEl) {
       const scope = rootEl || document;
       scope.querySelectorAll('.pw-eye-btn').forEach(btn => {
@@ -639,10 +639,12 @@
       const s = String(partLabel || '').trim();
       if (!s) return 'その他';
       if (/^(ソプラノ|s)/i.test(s)) return 'ソプラノ群';
-      if (/^(メゾ|アルト|a)/i.test(s)) return 'メゾ・アルト群';
-      if (/^(テナー|テノール|t)/i.test(s)) return 'テナー群';
-      if (/^(バス|バリトン|b)/i.test(s)) return 'バス群';
-      for (const g of PART_GROUPS) {
+      if (/^(メゾ|m)/i.test(s)) return 'メゾ群';
+      if (/^(アルト|a)/i.test(s)) return 'アルト群';
+      if (/^(テナー|テノール|t)/i.test(s)) return 'テノール群';
+      if (/^(バリトン|bar)/i.test(s)) return 'バリトン群';
+      if (/^(バス|b)/i.test(s)) return 'バス群';
+      for (const g of ALL_PART_GROUPS) {
         if (g.parts.includes(s)) return g.group;
       }
       return s;
@@ -655,7 +657,7 @@
         const grp = getMajorPartGroup(pt);
         if (grp && !seen.includes(grp)) seen.push(grp);
       });
-      return seen.length ? seen : ['ソプラノ群', 'メゾ・アルト群', 'テナー群', 'バス群'];
+      return seen.length ? seen : ['ソプラノ群', 'アルト群', 'テノール群', 'バス群'];
     }
 
     function getMyPartForSong(songId) {
@@ -2243,7 +2245,10 @@
     // 6. モーダル群（曲編集・パート割確認・種目編集・プロフィール＆パスワード変更・Drive設定）
     // =========================================================================
     function openSongFormModal(existingSong) {
-      let workingParts = existingSong ? [...getSongParts(existingSong)] : ['ソプラノ1', 'アルト1', 'テナー1', 'バス1'];
+      let workingParts = existingSong ? [...getSongParts(existingSong)] : ['ソプラノ', 'アルト', 'テノール', 'バス'];
+      const extraPartSet = new Set(EXTRA_PART_GROUPS.flatMap(g => g.parts));
+      let extraGroupsOpen = workingParts.some(p => extraPartSet.has(p));
+
       openModal(`
         <div class="space-y-3">
           <div class="flex items-center justify-between">
@@ -2262,7 +2267,7 @@
             </div>
             <div id="sf-groups-wrap" class="space-y-2"></div>
             <div class="flex gap-1.5 pt-1">
-              <input id="sf-custom-pt" type="text" placeholder="例外パート追加（例：バリトン / ソロ）" class="flex-1 px-2.5 py-1.5 rounded-xl bg-white border border-violet-200 text-xs font-bold">
+              <input id="sf-custom-pt" type="text" placeholder="例外パート追加（例：ソロ / 児童）" class="flex-1 px-2.5 py-1.5 rounded-xl bg-white border border-violet-200 text-xs font-bold">
               <button type="button" id="sf-add-custom-btn" class="px-3 py-1.5 rounded-xl bg-violet-600 text-white text-xs font-extrabold">＋追加</button>
             </div>
           </div>
@@ -2271,23 +2276,44 @@
         </div>
       `, root => {
         const wrap = root.querySelector('#sf-groups-wrap');
+        const renderGroupBlock = g => `
+          <div class="space-y-1">
+            <p class="text-[10px] font-extrabold text-slate-600">${esc(g.group)}</p>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              ${g.parts.map(pt => {
+                const on = workingParts.includes(pt);
+                return `<button type="button" data-sf-pt="${esc(pt)}" class="sf-pt-btn py-1.5 px-1 rounded-xl text-[11px] font-extrabold border truncate ${on ? 'bg-violet-600 text-white border-violet-600 shadow-sm' : 'bg-white text-slate-700 border-slate-200'}">${on ? '✓ ' : ''}${esc(pt)}</button>`;
+              }).join('')}
+            </div>
+          </div>
+        `;
+
         const drawGroups = () => {
           const customOnes = workingParts.filter(p => !ALL_GROUP_PARTS.includes(p));
-          wrap.innerHTML = PART_GROUPS.map(g => `
-            <div class="space-y-1">
-              <p class="text-[10px] font-extrabold text-slate-600">${esc(g.group)}</p>
-              <div class="grid grid-cols-3 gap-1.5">
-                ${g.parts.map(pt => {
-                  const on = workingParts.includes(pt);
-                  return `<button type="button" data-sf-pt="${esc(pt)}" class="sf-pt-btn py-1.5 px-1 rounded-xl text-[11px] font-extrabold border ${on ? 'bg-violet-600 text-white border-violet-600 shadow-sm' : 'bg-white text-slate-700 border-slate-200'}">${on ? '✓ ' : ''}${esc(pt)}</button>`;
-                }).join('')}
+          const extraSelectedCount = workingParts.filter(p => extraPartSet.has(p)).length;
+
+          wrap.innerHTML =
+            PART_GROUPS.map(renderGroupBlock).join('') +
+            `
+              <div class="pt-1">
+                <button type="button" id="sf-toggle-extra-groups"
+                  class="w-full px-3 py-2 rounded-xl bg-white border border-violet-200/90 flex items-center justify-between text-[11px] font-extrabold text-violet-900">
+                  <span>🎭 女声・男声用パート（メゾ群・バリトン群）${extraSelectedCount ? `・選択中 ${extraSelectedCount}` : ''}</span>
+                  <span class="text-[10px] text-violet-500">${extraGroupsOpen ? '▲ 閉じる' : '▼ 開く'}</span>
+                </button>
+                ${extraGroupsOpen ? `<div class="mt-2 space-y-2 animate-fade">${EXTRA_PART_GROUPS.map(renderGroupBlock).join('')}</div>` : ''}
               </div>
-            </div>
-          `).join('') + (customOnes.length ? `
-            <div class="flex flex-wrap gap-1 pt-1">
-              ${customOnes.map(pt => `<button type="button" data-sf-pt="${esc(pt)}" class="sf-pt-btn px-2.5 py-1 rounded-xl bg-indigo-600 text-white text-[10px] font-extrabold">✓ ${esc(pt)} ×</button>`).join('')}
-            </div>
-          ` : '');
+            ` +
+            (customOnes.length ? `
+              <div class="flex flex-wrap gap-1 pt-1">
+                ${customOnes.map(pt => `<button type="button" data-sf-pt="${esc(pt)}" class="sf-pt-btn px-2.5 py-1 rounded-xl bg-indigo-600 text-white text-[10px] font-extrabold">✓ ${esc(pt)} ×</button>`).join('')}
+              </div>
+            ` : '');
+
+          wrap.querySelector('#sf-toggle-extra-groups')?.addEventListener('click', () => {
+            extraGroupsOpen = !extraGroupsOpen;
+            drawGroups();
+          });
 
           wrap.querySelectorAll('.sf-pt-btn').forEach(b => b.addEventListener('click', () => {
             const pt = b.dataset.sfPt;
@@ -2305,7 +2331,11 @@
 
         root.querySelectorAll('.sf-preset-btn').forEach(b => b.addEventListener('click', () => {
           const pr = PART_PRESETS.find(x => x.id === b.dataset.sfPreset);
-          if (pr) { workingParts = [...pr.parts]; drawGroups(); }
+          if (pr) {
+            workingParts = [...pr.parts];
+            if (workingParts.some(p => extraPartSet.has(p))) extraGroupsOpen = true;
+            drawGroups();
+          }
         }));
 
         root.querySelector('#sf-add-custom-btn').addEventListener('click', () => {
@@ -2361,7 +2391,7 @@
 
       const groupedSections = [];
       const assignedParts = new Set();
-      PART_GROUPS.forEach(g => {
+      ALL_PART_GROUPS.forEach(g => {
         const matched = sParts.filter(pt => getMajorPartGroup(pt) === getMajorPartGroup(g.parts[0]));
         if (matched.length) {
           matched.forEach(pt => assignedParts.add(pt));
