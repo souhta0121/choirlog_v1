@@ -50,6 +50,9 @@ function renderTodayView() {
               </div>
             `).join('') : '<p class="text-center text-xs text-slate-400 py-5">今日の発声メニューは未登録です</p>'}
           </div>
+          <button type="button" data-jump-tab="library" class="jump-tab-btn w-full py-2.5 rounded-2xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 text-xs font-extrabold transition">
+            📚 参考動画・資料ライブラリを見る（${(db.voiceLibrary || []).length}件）
+          </button>
         </section>
 
         <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-2.5 shadow-sm">
@@ -392,7 +395,8 @@ function renderCreateExerciseView() {
             <h2 class="text-sm font-extrabold text-slate-900">🤸 今日の発声を作る</h2>
             ${statusBadge(ex.status)}
           </div>
-          <div class="flex items-center gap-1.5">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <button type="button" data-jump-tab="library" class="jump-tab-btn px-2.5 py-1 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-extrabold">📚 参考資料 (${(db.voiceLibrary || []).length})</button>
             <button type="button" id="ai-ex-btn" class="px-2.5 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-extrabold">✨ AI提案</button>
             <button type="button" id="open-cat-btn" class="px-2.5 py-1 rounded-xl bg-slate-100 text-slate-700 text-[10px] font-extrabold">⚙️ 種目編集</button>
           </div>
@@ -400,21 +404,25 @@ function renderCreateExerciseView() {
 
         <form id="cex-form" class="space-y-3">
           <div id="cex-items-wrap" class="space-y-2">
-            ${items.map((it, idx) => `
-              <div class="cex-card p-3 rounded-2xl bg-emerald-50/60 border border-emerald-200 space-y-2">
-                <div class="flex items-center justify-between">
-                  <span class="text-[10px] font-extrabold text-emerald-900">種目 #${idx + 1}</span>
-                  ${items.length > 1 ? `<button type="button" data-cex-del="${idx}" class="cex-del-btn text-[10px] font-extrabold text-rose-600">削除</button>` : ''}
+            ${items.map((it, idx) => {
+              const inCatalog = catalog.some(c => c.id === it.menuId || c.label === it.name);
+              return `
+                <div class="cex-card p-3 rounded-2xl bg-emerald-50/60 border border-emerald-200 space-y-2">
+                  <div class="flex items-center justify-between">
+                    <span class="text-[10px] font-extrabold text-emerald-900">種目 #${idx + 1}</span>
+                    ${items.length > 1 ? `<button type="button" data-cex-del="${idx}" class="cex-del-btn text-[10px] font-extrabold text-rose-600">削除</button>` : ''}
+                  </div>
+                  <div class="grid grid-cols-[88px_1fr] gap-1.5">
+                    <select class="cex-min px-2 py-2 rounded-xl bg-white border border-emerald-200 text-xs font-extrabold">${buildMinuteOptions(parseMin(it.minNum || it.min))}</select>
+                    <select class="cex-menu px-2 py-2 rounded-xl bg-white border border-emerald-200 text-xs font-extrabold">
+                      ${(!inCatalog && it.name) ? `<option value="__custom__:${esc(it.name)}" selected>📚 ${esc(it.name)}</option>` : ''}
+                      ${catalog.map(c => `<option value="${esc(c.id)}" ${it.menuId === c.id || it.name === c.label ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}
+                    </select>
+                  </div>
+                  <input type="text" class="cex-point w-full px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs" value="${esc(it.point || '')}" placeholder="意識するポイント（任意）">
                 </div>
-                <div class="grid grid-cols-[88px_1fr] gap-1.5">
-                  <select class="cex-min px-2 py-2 rounded-xl bg-white border border-emerald-200 text-xs font-extrabold">${buildMinuteOptions(parseMin(it.minNum || it.min))}</select>
-                  <select class="cex-menu px-2 py-2 rounded-xl bg-white border border-emerald-200 text-xs font-extrabold">
-                    ${catalog.map(c => `<option value="${esc(c.id)}" ${it.menuId === c.id || it.name === c.label ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}
-                  </select>
-                </div>
-                <input type="text" class="cex-point w-full px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs" value="${esc(it.point || '')}" placeholder="意識するポイント（任意）">
-              </div>
-            `).join('')}
+              `;
+            }).join('')}
           </div>
 
           <button type="button" id="cex-add-btn" class="w-full py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-extrabold">＋ 種目を追加</button>
@@ -535,6 +543,9 @@ function bindCreateExerciseEvents() {
       const minNum = parseInt(card.querySelector('.cex-min').value || '5', 10);
       const menuId = card.querySelector('.cex-menu').value;
       const point = card.querySelector('.cex-point').value.trim();
+      if (menuId.startsWith('__custom__:')) {
+        return { id: genId('exi'), minNum, min: `${minNum}分`, menuId: '', name: menuId.replace('__custom__:', ''), point };
+      }
       const cat = catalog.find(c => c.id === menuId);
       return { id: genId('exi'), minNum, min: `${minNum}分`, menuId, name: cat?.label || '発声・体操', point };
     });
