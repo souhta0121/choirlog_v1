@@ -9,17 +9,11 @@ window.ChoirViews = window.ChoirViews || {};
 // 1. 欠席・遅刻データ取得＆共通サマリーカード（他画面からも利用）
 // ----------------------------------------------------------------------------
 
-/**
- * 指定日（YYYY-MM-DD）の欠席・遅刻・早退一覧を返す
- */
 function getAbsencesByDate(dateIso) {
   const target = String(dateIso || getTodayISO()).slice(0, 10);
   return (db.absences || []).filter(a => String(a.target_date || '').slice(0, 10) === target);
 }
 
-/**
- * 種別（欠席・遅刻・早退・途中抜け・見学）に応じたバッジHTMLを返す
- */
 function absenceTypeBadgeHTML(type) {
   const map = {
     '欠席': 'bg-rose-100 text-rose-800 border-rose-200',
@@ -32,9 +26,6 @@ function absenceTypeBadgeHTML(type) {
   return `<span class="px-2 py-0.5 rounded-lg border text-[10px] font-extrabold shrink-0 ${cls}">${esc(type || '欠席')}</span>`;
 }
 
-/**
- * 「今日の練習計画」「練習日誌」「予定作成」に埋め込む欠席サマリーカードを描画する
- */
 function renderDateAbsenceSummaryCard(dateIso, titleLabel = '🗓️ 今日の欠席・遅刻・早退', showLinkBtn = true) {
   const list = getAbsencesByDate(dateIso);
   return `
@@ -164,6 +155,7 @@ function bindAbsenceEvents() {
 
   document.getElementById('absence-form')?.addEventListener('submit', async e => {
     e.preventDefault();
+    if (!sb) return;
     const btn = document.getElementById('abs-submit-btn');
     const member_name = document.getElementById('abs-name').value.trim();
     const target_date = document.getElementById('abs-date').value;
@@ -192,6 +184,7 @@ function bindAbsenceEvents() {
   });
 
   document.querySelectorAll('.del-abs-btn').forEach(b => b.addEventListener('click', async () => {
+    if (!sb) return;
     const id = b.dataset.delAbs;
     const { error } = await sb.from('absences').delete().eq('id', id);
     if (error) { showToast(error.message, 'error'); return; }
@@ -307,6 +300,7 @@ function bindAdvisorBoxEvents() {
 
   document.getElementById('adv-form')?.addEventListener('submit', async e => {
     e.preventDefault();
+    if (!sb) return;
     const body = document.getElementById('adv-body')?.value.trim();
     if (!body) return;
     const row = {
@@ -329,6 +323,7 @@ function bindAdvisorBoxEvents() {
   });
 
   document.querySelectorAll('.adv-reply-btn').forEach(b => b.addEventListener('click', async () => {
+    if (!sb) return;
     const id = b.dataset.advReply;
     const reply = document.querySelector(`[data-adv-reply-in="${id}"]`)?.value.trim() || '';
     if (!reply) return;
@@ -342,6 +337,7 @@ function bindAdvisorBoxEvents() {
   }));
 
   document.querySelectorAll('.adv-int-btn').forEach(b => b.addEventListener('click', async () => {
+    if (!sb) return;
     const id = b.dataset.advInt;
     const memo = document.querySelector(`[data-adv-int-in="${id}"]`)?.value.trim() || '';
     const { error } = await sb.from('advisor_internal_memos').upsert({ message_id: id, memo, updated_at: new Date().toISOString() });
