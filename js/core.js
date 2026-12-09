@@ -392,7 +392,6 @@ function getEventsList() {
   if (Array.isArray(db.events) && db.events.length) {
     return [...db.events].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
   }
-  // app_meta.events 未登録時は既存曲の event_name から自動グルーピング
   const map = new Map();
   getActiveSongs().forEach(s => {
     const key = `${s.event_name || '本番ステージ'}__${String(s.target_date || '').slice(0, 10)}`;
