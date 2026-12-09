@@ -215,6 +215,7 @@ function bindRecordEvents() {
 
   document.getElementById('record-form')?.addEventListener('submit', async e => {
     e.preventDefault();
+    if (!sb) { showToast('データベースに接続されていません', 'error'); return; }
     const raw = document.getElementById('rec-raw')?.value.trim() || '';
     const secIn = document.getElementById('rec-section')?.value.trim() || '';
     const manualUrl = document.getElementById('rec-drive-url')?.value.trim() || '';
@@ -382,6 +383,7 @@ function bindVoicesEvents() {
     renderView();
   }));
   document.querySelectorAll('.pin-memo-btn').forEach(b => b.addEventListener('click', async () => {
+    if (!sb) return;
     const id = b.dataset.pinMemo;
     const m = db.memos.find(x => x.id === id);
     if (!m) return;
@@ -392,6 +394,7 @@ function bindVoicesEvents() {
     renderView();
   }));
   document.querySelectorAll('.clear-memo-btn').forEach(b => b.addEventListener('click', async () => {
+    if (!sb) return;
     const id = b.dataset.clearMemo;
     const m = db.memos.find(x => x.id === id);
     if (!m) return;
@@ -428,6 +431,9 @@ function renderDiaryAndSearchView() {
   });
 
   const durText = (dp.practice_start && dp.practice_end) ? formatDur(dp.practice_start, dp.practice_end) : '';
+  const absenceCardHtml = typeof renderDateAbsenceSummaryCard === 'function'
+    ? renderDateAbsenceSummaryCard(targetDate, `🗓️ ${formatShortDate(targetDate)} の欠席・遅刻・早退`, false)
+    : '';
 
   return `
     <div class="space-y-3.5 animate-fade">
@@ -483,7 +489,7 @@ function renderDiaryAndSearchView() {
           <button type="button" id="diary-next-btn" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-extrabold">翌日 ▶</button>
         </section>
 
-        ${renderDateAbsenceSummaryCard(targetDate, `🗓️ ${formatShortDate(targetDate)} の欠席・遅刻・早退`, false)}
+        ${absenceCardHtml}
 
         <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm">
           <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -571,6 +577,7 @@ function bindDiaryAndSearchEvents() {
     renderView();
   });
   document.getElementById('save-diary-log-btn')?.addEventListener('click', async () => {
+    if (!sb) return;
     const d = ui.diaryDate || getTodayISO();
     const actual_log = document.getElementById('diary-actual-in')?.value.trim() || '';
     const existing = db.dailyPlans[d] || { date: d, status: 'approved', goal: '' };
@@ -585,7 +592,16 @@ function bindDiaryAndSearchEvents() {
     ui.playingMemoId = ui.playingMemoId === id ? '' : id;
     renderView();
   }));
-  document.getElementById('arch-q')?.addEventListener('input', e => { ui.searchQuery = e.target.value; renderView(); });
+  document.getElementById('arch-q')?.addEventListener('input', e => {
+    const pos = e.target.selectionStart;
+    ui.searchQuery = e.target.value;
+    renderView();
+    const nextEl = document.getElementById('arch-q');
+    if (nextEl) {
+      nextEl.focus();
+      if (typeof pos === 'number') nextEl.setSelectionRange(pos, pos);
+    }
+  });
   document.getElementById('arch-song')?.addEventListener('change', e => { ui.searchSongId = e.target.value; renderView(); });
   document.getElementById('arch-part')?.addEventListener('change', e => { ui.searchPart = e.target.value; renderView(); });
   document.getElementById('arch-media')?.addEventListener('change', e => { ui.searchOnlyMedia = e.target.checked; renderView(); });
