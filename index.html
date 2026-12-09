@@ -313,8 +313,10 @@
       searchAudioOnly: false,
       searchPinnedOnly: false,
       searchSort: 'newest',
+      selectedEventId: '',
       selectedSongId: '',
       songIssueFilter: 'all_view',
+      editingEventId: '',
       createPartTarget: 'ソプラノ',
       absenceFilter: 'upcoming',
       playingAudioIds: {},
@@ -620,6 +622,90 @@
 
     function getActiveSongs() {
       return (db.songs || []).filter(s => s.active !== false).sort((a, b) => daysUntil(a.target_date) - daysUntil(b.target_date));
+    }
+
+    function getEventsList() {
+      const saved = db.meta?.events;
+      if (Array.isArray(saved) && saved.length > 0) {
+        return [...saved].sort((a, b) => daysUntil(a.date) - daysUntil(b.date));
+      }
+      // まだ本番マスタが未保存の場合は、既存の曲データから本番ごとに自動グルーピング
+      const active = getActiveSongs();
+      const map = new Map();
+      active.forEach(s => {
+        const evName = (s.event_name || '本番ステージ').trim();
+        const evDate = String(s.target_date || offsetDateISO(30)).slice(0, 10);
+        const key = `${evName}__${evDate}`;
+        if (!map.has(key)) {
+          map.set(key, {
+            id: `auto_${map.size + 1}`,
+            name: evName,
+            date: evDate,
+            venue: '',
+            note: '',
+            songIds: []
+          });
+        }
+        map.get(key).songIds.push(s.id);
+      });
+      return Array.from(map.values()).sort((a, b) => daysUntil(a.date) - daysUntil(b.date));
+    }
+
+    function getEventSongs(ev) {
+      const active = getActiveSongs();
+      if (!ev) return active;
+      const ids = Array.isArray(ev.songIds) ? ev.songIds : [];
+      return ids.map(id => active.find(s => s.id === id)).filter(Boolean);
+    }
+
+    function getUpcomingEvent() {
+      const list = getEventsList();
+      if (!list.length) return null;
+      return list.find(ev => daysUntil(ev.date) >= 0) || list[0];
+    }
+
+    function getSelectedEvent() {
+      const list = getEventsList();
+      if (ui.selectedEventId === '__all__') return null;
+      const found = list.find(ev => ev.id === ui.selectedEventId);
+      if (found) return found;
+      const upcoming = getUpcomingEvent();
+      if (upcoming) {
+        ui.selectedEventId = upcoming.id;
+        return upcoming;
+      }
+      ui.selectedEventId = '__all__';
+      return null;
+    }
+
+    async function saveEventsToSupabase(nextEvents) {
+      const sorted = [...nextEvents].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+      const { error } = await sb.from('app_meta').upsert({
+        key: 'events',
+        value: sorted,
+        updated_at: new Date().toISOString()
+      });
+      if (error) throw error;
+      db.meta.events = sorted;
+
+      // 各曲の直近本番名・本番日も同期しておき、カウントダウンやAI提案と整合させる
+      const updates = [];
+      (db.songs || []).forEach(song => {
+        const linkedEvents = sorted
+          .filter(ev => Array.isArray(ev.songIds) && ev.songIds.includes(song.id))
+          .sort((a, b) => daysUntil(a.date) - daysUntil(b.date));
+        const primary = linkedEvents.find(ev => daysUntil(ev.date) >= 0) || linkedEvents[0];
+        if (primary && (song.event_name !== primary.name || String(song.target_date).slice(0, 10) !== String(primary.date).slice(0, 10))) {
+          song.event_name = primary.name;
+          song.target_date = primary.date;
+          updates.push(sb.from('songs').update({
+            event_name: primary.name,
+            target_date: primary.date,
+            updated_at: new Date().toISOString()
+          }).eq('id', song.id));
+        }
+      });
+      if (updates.length) await Promise.all(updates);
     }
 
     function getSelectedSong() {
@@ -1096,8 +1182,10 @@
     function renderTodayView() {
       const plan = getTodayPlan();
       const ex = getTodayExercise();
-      const nextSong = getActiveSongs()[0] || null;
-      const cd = nextSong ? countdownBadge(daysUntil(nextSong.target_date)) : null;
+      const nextEvent = getUpcomingEvent();
+      const nextEventSongs = nextEvent ? getEventSongs(nextEvent) : getActiveSongs();
+      const nextSong = nextEventSongs[0] || getActiveSongs()[0] || null;
+      const cd = nextEvent ? countdownBadge(daysUntil(nextEvent.date)) : (nextSong ? countdownBadge(daysUntil(nextSong.target_date)) : null);
       const nextMs = nextSong ? ((nextSong.milestones || []).find(m => !m.done) || (nextSong.milestones || [])[0]) : null;
       const exFb = db.memos.filter(m => m.kind === 'exercise').slice(0, 15);
       const myPart = nextSong ? getMyPartForSong(nextSong.id) : '';
@@ -1116,15 +1204,28 @@
           </div>
 
           ${sub === 'plan' ? `
-            ${nextSong ? `
-              <section class="p-4 rounded-3xl bg-gradient-to-br from-navy-900 via-navy-800 to-indigo-950 text-white shadow-md space-y-2">
+            ${(nextEvent || nextSong) ? `
+              <section class="p-4 rounded-3xl bg-gradient-to-br from-navy-900 via-navy-800 to-indigo-950 text-white shadow-md space-y-2.5">
                 <div class="flex items-start justify-between gap-2">
                   <div class="min-w-0">
-                    <p class="text-[10px] font-bold text-indigo-300">🎯 次の本番：${esc(nextSong.event_name)}（${formatShortDate(nextSong.target_date)}）</p>
-                    <h2 class="text-base font-extrabold truncate mt-0.5">${esc(nextSong.title)}</h2>
+                    <p class="text-[10px] font-bold text-indigo-300">🎤 次の本番（${formatShortDate(nextEvent ? nextEvent.date : nextSong.target_date)}）${nextEvent?.venue ? `・${esc(nextEvent.venue)}` : ''}</p>
+                    <h2 class="text-base font-extrabold truncate mt-0.5">${esc(nextEvent ? nextEvent.name : nextSong.event_name)}</h2>
                   </div>
                   <span class="px-2.5 py-1 rounded-xl text-[11px] font-extrabold shrink-0 ${cd.cls}">${cd.text}</span>
                 </div>
+                ${nextEventSongs.length ? `
+                  <div class="space-y-1">
+                    <p class="text-[10px] font-bold text-indigo-200">📋 この本番で必要な曲（${nextEventSongs.length}曲）</p>
+                    <div class="flex flex-wrap gap-1.5">
+                      ${nextEventSongs.map((s, idx) => `
+                        <button type="button" data-jump-song="${esc(s.id)}" data-jump-ev="${esc(nextEvent?.id || '')}"
+                          class="jump-song-btn px-2.5 py-1 rounded-xl bg-white/15 hover:bg-white/25 border border-white/20 text-white text-[11px] font-extrabold">
+                          ${idx + 1}. ${esc(s.title)}
+                        </button>
+                      `).join('')}
+                    </div>
+                  </div>
+                ` : ''}
                 ${nextMs ? `
                   <div class="p-2.5 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-between gap-2 text-[11px]">
                     <span class="truncate">🚩 中間目標：<strong>${esc(nextMs.label)}</strong></span>
@@ -1578,18 +1679,105 @@
     }
 
     function renderSongsView() {
-      const activeSongs = getActiveSongs();
-      const song = getSelectedSong();
+      const events = getEventsList();
+      const selectedEvent = getSelectedEvent();
+      const allActiveSongs = getActiveSongs();
+      const eventSongs = selectedEvent ? getEventSongs(selectedEvent) : allActiveSongs;
+
+      // 選択中の曲が今の本番リストに含まれていなければ先頭を選択
+      let song = eventSongs.find(s => s.id === ui.selectedSongId) || eventSongs[0] || null;
+      if (song) ui.selectedSongId = song.id;
+
+      const eventSelectorHTML = `
+        <section class="bg-white rounded-3xl border border-slate-200 p-3.5 space-y-2.5 shadow-sm">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] font-extrabold text-slate-800">🎤 本番・ステージから見る（${events.length}件）</span>
+            <div class="flex items-center gap-1.5">
+              ${isAdvisor() ? `<button type="button" data-jump-tab="manageEvents" class="jump-tab-btn px-2.5 py-1 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-[10px] font-extrabold">⚙️ 本番追加・編集</button>` : ''}
+              ${canEditPlan() ? `<button type="button" id="song-add-btn" class="px-2.5 py-1 rounded-xl bg-indigo-600 text-white text-[10px] font-extrabold">＋ 曲を追加</button>` : ''}
+            </div>
+          </div>
+
+          <div class="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+            ${events.map(ev => {
+              const picked = selectedEvent && selectedEvent.id === ev.id;
+              const evCd = countdownBadge(daysUntil(ev.date));
+              const cnt = getEventSongs(ev).length;
+              return `
+                <button type="button" data-pick-event="${esc(ev.id)}"
+                  class="pick-event-btn px-3 py-2 rounded-2xl border text-left shrink-0 transition space-y-0.5 ${
+                    picked ? 'bg-navy-900 text-white border-navy-900 shadow-sm' : 'bg-slate-50 hover:bg-indigo-50 text-slate-800 border-slate-200'
+                  }">
+                  <div class="flex items-center gap-1.5">
+                    <span class="text-[11px] font-extrabold">${esc(ev.name)}</span>
+                    <span class="px-1.5 py-0.5 rounded-md text-[9px] font-extrabold ${evCd.cls}">${evCd.text}</span>
+                  </div>
+                  <p class="text-[10px] ${picked ? 'text-indigo-200' : 'text-slate-500'} font-bold">${formatShortDate(ev.date)}・必要曲 ${cnt}曲</p>
+                </button>
+              `;
+            }).join('')}
+            <button type="button" data-pick-event="__all__"
+              class="pick-event-btn px-3 py-2 rounded-2xl border text-left shrink-0 transition space-y-0.5 ${
+                !selectedEvent ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm' : 'bg-slate-50 hover:bg-indigo-50 text-slate-700 border-slate-200'
+              }">
+              <div class="text-[11px] font-extrabold">🎼 すべての曲</div>
+              <p class="text-[10px] ${!selectedEvent ? 'text-indigo-100' : 'text-slate-500'} font-bold">全 ${allActiveSongs.length}曲</p>
+            </button>
+          </div>
+
+          ${selectedEvent ? `
+            <div class="p-2.5 rounded-2xl bg-indigo-50/70 border border-indigo-100 space-y-1">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <span class="text-xs font-extrabold text-indigo-950">📋 「${esc(selectedEvent.name)}」で必要な曲（${eventSongs.length}曲）</span>
+                <span class="text-[10px] font-extrabold text-indigo-700">📅 ${esc(formatJPDate(selectedEvent.date))}</span>
+              </div>
+              ${selectedEvent.venue ? `<p class="text-[10px] font-bold text-slate-600">📍 会場：${esc(selectedEvent.venue)}</p>` : ''}
+              ${selectedEvent.note ? `<p class="text-[10px] text-slate-600">📝 ${esc(selectedEvent.note)}</p>` : ''}
+            </div>
+          ` : ''}
+
+          ${eventSongs.length ? `
+            <div class="flex flex-wrap gap-1.5">
+              ${eventSongs.map((s, idx) => {
+                const picked = song && s.id === song.id;
+                const scd = countdownBadge(daysUntil(s.target_date));
+                return `
+                  <button type="button" data-pick-song="${esc(s.id)}"
+                    class="pick-song-btn px-2.5 py-1.5 rounded-2xl border text-[11px] font-extrabold flex items-center gap-1.5 ${
+                      picked ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm' : 'bg-slate-50 text-slate-800 border-slate-200'
+                    }">
+                    <span>${selectedEvent ? `${idx + 1}. ` : '🎵 '}${esc(s.title)}</span>
+                    ${!selectedEvent ? `<span class="px-1.5 py-0.5 rounded-md text-[9px] ${scd.cls}">${scd.text}</span>` : ''}
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          ` : `
+            <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-center space-y-2">
+              <p class="text-xs font-bold text-slate-500">この本番にはまだ演奏曲が紐づけられていません</p>
+              ${isAdvisor() ? `<button type="button" data-jump-tab="manageEvents" class="jump-tab-btn px-3 py-1.5 rounded-xl bg-amber-500 text-navy-950 text-[11px] font-extrabold">⚙️ 本番に曲を紐づける</button>` : ''}
+            </div>
+          `}
+        </section>
+      `;
+
       if (!song) {
         return `
-          <div class="p-6 rounded-3xl bg-white border border-slate-200 text-center space-y-3 animate-fade">
-            <p class="text-sm font-extrabold text-slate-900">🎼 取り組み曲が登録されていません</p>
-            ${canEditPlan() ? `<button type="button" id="song-add-btn" class="px-4 py-2.5 rounded-2xl bg-indigo-600 text-white text-xs font-extrabold">＋ 最初の曲を追加</button>` : ''}
+          <div class="space-y-3.5 animate-fade">
+            ${eventSelectorHTML}
+            ${!allActiveSongs.length ? `
+              <div class="p-6 rounded-3xl bg-white border border-slate-200 text-center space-y-3">
+                <p class="text-sm font-extrabold text-slate-900">🎼 取り組み曲が登録されていません</p>
+                ${canEditPlan() ? `<button type="button" id="song-add-btn-empty" class="px-4 py-2.5 rounded-2xl bg-indigo-600 text-white text-xs font-extrabold">＋ 最初の曲を追加</button>` : ''}
+              </div>
+            ` : ''}
           </div>
         `;
       }
 
-      const cd = countdownBadge(daysUntil(song.target_date));
+      const displayEventName = selectedEvent ? selectedEvent.name : song.event_name;
+      const displayTargetDate = selectedEvent ? selectedEvent.date : song.target_date;
+      const cd = countdownBadge(daysUntil(displayTargetDate));
       const msList = Array.isArray(song.milestones) ? song.milestones : [];
       const doneMs = msList.filter(m => m.done).length;
       const pct = msList.length ? Math.round((doneMs / msList.length) * 100) : 0;
@@ -1610,39 +1798,26 @@
         return m.scope === 'part' && getMajorPartGroup(m.target_part) === f;
       });
 
+      const linkedEventsForSong = events.filter(ev => Array.isArray(ev.songIds) && ev.songIds.includes(song.id));
+
       return `
         <div class="space-y-3.5 animate-fade">
-          <section class="bg-white rounded-3xl border border-slate-200 p-3 space-y-2 shadow-sm">
-            <div class="flex items-center justify-between gap-2 px-1">
-              <span class="text-[11px] font-extrabold text-slate-700">🎼 取り組み中の曲（${activeSongs.length}曲）</span>
-              ${canEditPlan() ? `<button type="button" id="song-add-btn" class="px-2.5 py-1 rounded-xl bg-indigo-600 text-white text-[10px] font-extrabold">＋ 曲を追加</button>` : ''}
-            </div>
-            <div class="flex flex-wrap gap-1.5">
-              ${activeSongs.map(s => {
-                const picked = s.id === song.id;
-                const scd = countdownBadge(daysUntil(s.target_date));
-                return `
-                  <button type="button" data-pick-song="${esc(s.id)}"
-                    class="pick-song-btn px-2.5 py-1.5 rounded-2xl border text-[11px] font-extrabold flex items-center gap-1.5 ${
-                      picked ? 'bg-navy-900 text-white border-navy-900 shadow-sm' : 'bg-slate-50 text-slate-800 border-slate-200'
-                    }">
-                    <span>🎵 ${esc(s.title)}</span>
-                    <span class="px-1.5 py-0.5 rounded-md text-[9px] ${scd.cls}">${scd.text}</span>
-                  </button>
-                `;
-              }).join('')}
-            </div>
-          </section>
+          ${eventSelectorHTML}
 
           <section class="p-4 rounded-3xl bg-gradient-to-br from-navy-900 via-navy-800 to-indigo-950 text-white shadow-md space-y-3">
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
-                <p class="text-[10px] font-bold text-indigo-300">${esc(song.event_name)}（${formatShortDate(song.target_date)}）</p>
+                <p class="text-[10px] font-bold text-indigo-300">🎤 ${esc(displayEventName)}（${formatShortDate(displayTargetDate)}）</p>
                 <h2 class="text-base font-extrabold truncate mt-0.5">${esc(song.title)}</h2>
                 <p class="text-[11px] text-slate-300 mt-0.5">作曲：${esc(song.composer)}</p>
               </div>
               <span class="px-2.5 py-1 rounded-xl text-[11px] font-extrabold shrink-0 ${cd.cls}">${cd.text}</span>
             </div>
+            ${linkedEventsForSong.length > 1 ? `
+              <div class="flex flex-wrap gap-1">
+                ${linkedEventsForSong.map(ev => `<span class="px-2 py-0.5 rounded-lg bg-white/10 text-indigo-200 text-[10px] font-bold">🎤 ${esc(ev.name)}(${formatShortDate(ev.date)})</span>`).join('')}
+              </div>
+            ` : ''}
             <div class="space-y-1">
               <div class="flex items-center justify-between text-[10px] font-bold text-indigo-200">
                 <span>マイルストーン達成度</span>
@@ -1732,111 +1907,305 @@
       `;
     }
 
-    function renderCreatePlanView() {
-      const plan = getTodayPlan();
-      const nextSong = getActiveSongs()[0] || null;
-      const openIssues = db.memos.filter(m => m.kind !== 'exercise' && m.status === 'active').slice(0, 5);
-      const pStart = plan.practice_start || '15:20';
-      const pEnd = plan.practice_end || '17:00';
-      const totalPracticeMin = Math.max(0, timeToMin(pEnd) - timeToMin(pStart));
+    function renderManageEventsView() {
+      if (!isAdvisor()) {
+        return `
+          <div class="p-6 rounded-3xl bg-white border border-slate-200 text-center space-y-3 animate-fade">
+            <p class="text-sm font-extrabold text-slate-900">🎤 本番・演奏曲の管理（顧問専用）</p>
+            <button type="button" data-jump-tab="songs" class="jump-tab-btn px-4 py-2 rounded-2xl bg-indigo-600 text-white text-xs font-extrabold">🎼 曲・目標へ戻る</button>
+          </div>
+        `;
+      }
 
-      const rawSlots = (Array.isArray(plan.timetable) && plan.timetable.length)
-        ? plan.timetable
-        : [
-            { durationMin: 30, typeId: 'exercise', songId: '', detail: '基礎発声・ブレス統一' },
-            { durationMin: 35, typeId: 'part', songId: nextSong?.id || '', detail: 'パートごとの課題確認' },
-            { durationMin: 35, typeId: 'all', songId: nextSong?.id || '', detail: '全体合わせ＆振り返り' }
-          ];
-
-      let cursor = timeToMin(pStart);
-      let usedMin = 0;
-      const slotsWithAutoTime = rawSlots.map(s => {
-        const dur = Number(s.durationMin) || Math.max(5, timeToMin(s.endTime || '') - timeToMin(s.startTime || '')) || 20;
-        const autoStart = minToTime(cursor);
-        cursor += dur;
-        const autoEnd = minToTime(cursor);
-        usedMin += dur;
-        return { ...s, durationMin: dur, autoStart, autoEnd };
-      });
+      const events = getEventsList();
+      const allSongs = getActiveSongs();
+      const editingEv = ui.editingEventId ? events.find(ev => ev.id === ui.editingEventId) : null;
+      const checkedSongIds = new Set(editingEv?.songIds || []);
 
       return `
         <div class="space-y-3.5 animate-fade">
-          ${renderDateAbsenceSummaryCard(getTodayISO(), '🗓️ 今日の欠席・遅刻・早退（予定作成の参考）', true)}
-
-          <section class="p-4 rounded-3xl bg-indigo-50 border border-indigo-200 space-y-2.5">
-            <div class="flex items-center justify-between gap-2">
-              <p class="text-xs font-extrabold text-indigo-950">✨ 練習計画サポート（課題・マイルストーン）</p>
-              <button type="button" id="ai-suggest-plan-btn" class="px-2.5 py-1.5 rounded-xl bg-indigo-600 text-white text-[10px] font-extrabold shadow-sm">✨ AI推奨プランを反映</button>
-            </div>
-            ${nextSong ? `<p class="text-[11px] font-bold text-indigo-900">🎯 直近本番：『${esc(nextSong.title)}』まであと ${Math.max(0, daysUntil(nextSong.target_date))}日</p>` : ''}
-            ${openIssues.length ? `
-              <div class="flex flex-wrap gap-1.5">
-                ${openIssues.map(m => `<button type="button" data-ai-add-issue="${esc(m.id)}" class="ai-add-issue-btn px-2.5 py-1 rounded-xl bg-white border border-indigo-200 text-[10px] font-bold text-indigo-900">＋枠追加：${esc(parseMeasureInfo(m.section).badge)} ${esc((m.summary || '').slice(0, 18))}</button>`).join('')}
+          <section class="bg-white rounded-3xl border border-amber-200 p-4 space-y-3 shadow-sm">
+            <div class="flex items-start justify-between gap-2">
+              <div>
+                <h2 class="text-sm font-extrabold text-slate-900">${editingEv ? '✏️ 本番・演奏曲を編集' : '🎤 新しい本番・ステージを追加'}</h2>
+                <p class="text-[10px] text-slate-500 mt-0.5">本番ごとに必要な曲を選んで登録すると、「🎼 曲・目標」や「🏠 今日」に自動反映されます</p>
               </div>
-            ` : ''}
+              ${editingEv ? `<button type="button" id="ev-cancel-edit-btn" class="px-2.5 py-1 rounded-xl bg-slate-100 text-slate-600 text-[10px] font-extrabold shrink-0">新規作成へ</button>` : ''}
+            </div>
+
+            <form id="event-manage-form" class="space-y-3">
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label for="ev-name" class="block text-[10px] font-extrabold text-slate-600 mb-1">本番名（必須）</label>
+                  <input id="ev-name" type="text" required maxlength="40" value="${esc(editingEv?.name || '')}" placeholder="例：定期演奏会 / 高文連大会"
+                    class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
+                </div>
+                <div>
+                  <label for="ev-date" class="block text-[10px] font-extrabold text-slate-600 mb-1">本番日（必須）</label>
+                  <input id="ev-date" type="date" required value="${esc(editingEv?.date || offsetDateISO(30))}"
+                    class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
+                </div>
+              </div>
+
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div>
+                  <label for="ev-venue" class="block text-[10px] font-extrabold text-slate-600 mb-1">会場（任意）</label>
+                  <input id="ev-venue" type="text" maxlength="40" value="${esc(editingEv?.venue || '')}" placeholder="例：グリーンホール大ホール"
+                    class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                </div>
+                <div>
+                  <label for="ev-note" class="block text-[10px] font-extrabold text-slate-600 mb-1">メモ・集合時間など（任意）</label>
+                  <input id="ev-note" type="text" maxlength="80" value="${esc(editingEv?.note || '')}" placeholder="例：9:30現地集合・制服着用"
+                    class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                </div>
+              </div>
+
+              <div class="p-3 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[11px] font-extrabold text-indigo-950">🎼 この本番で演奏する曲を選択（複数選択可）</span>
+                  <button type="button" id="ev-quick-add-song-btn" class="px-2 py-1 rounded-lg bg-white border border-indigo-300 text-indigo-700 text-[10px] font-extrabold shrink-0">＋ 新しい曲を追加</button>
+                </div>
+                ${allSongs.length ? `
+                  <div class="space-y-1.5 max-h-52 overflow-y-auto pr-0.5">
+                    ${allSongs.map(s => {
+                      const isChk = checkedSongIds.has(s.id);
+                      return `
+                        <label class="flex items-center gap-2.5 p-2 rounded-xl border cursor-pointer transition ${isChk ? 'bg-white border-indigo-400 shadow-sm' : 'bg-white/70 border-slate-200'}">
+                          <input type="checkbox" class="ev-song-chk w-4 h-4 accent-indigo-600 shrink-0" value="${esc(s.id)}" ${isChk ? 'checked' : ''}>
+                          <div class="min-w-0 flex-1">
+                            <p class="text-xs font-extrabold text-slate-900 truncate">${esc(s.title)}</p>
+                            <p class="text-[10px] text-slate-500 truncate">${esc(s.composer)}・${getSongParts(s).length}パート</p>
+                          </div>
+                        </label>
+                      `;
+                    }).join('')}
+                  </div>
+                ` : '<p class="text-xs text-slate-500 py-2 text-center">まだ曲が登録されていません。右上の「＋ 新しい曲を追加」から登録できます。</p>'}
+              </div>
+
+              <button type="submit" id="ev-save-btn" class="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-navy-950 text-xs font-extrabold shadow-md transition">
+                ${editingEv ? '✅ この本番の変更を保存する' : '🎤 本番を登録する'}
+              </button>
+            </form>
           </section>
 
           <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm">
-            <div>
-              <h2 class="text-sm font-extrabold text-slate-900">📝 今日の予定の作成</h2>
-              <p class="text-[10px] text-slate-500 mt-0.5">全体の練習時間を決めたら、各項目に何分かけるか選ぶだけで時刻が自動計算されます</p>
+            <div class="flex items-center justify-between">
+              <h3 class="text-xs font-extrabold text-slate-900">📋 登録済みの本番一覧（${events.length}件）</h3>
+              <button type="button" data-jump-tab="songs" class="jump-tab-btn px-2.5 py-1 rounded-xl bg-indigo-50 text-indigo-700 text-[10px] font-extrabold">🎼 曲・目標を見る</button>
             </div>
+            <div class="space-y-2.5">
+              ${events.length ? events.map(ev => {
+                const cd = countdownBadge(daysUntil(ev.date));
+                const evSongs = getEventSongs(ev);
+                return `
+                  <article class="p-3.5 rounded-2xl border ${editingEv?.id === ev.id ? 'bg-amber-50/70 border-amber-400' : 'bg-slate-50 border-slate-200'} space-y-2">
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="min-w-0">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                          <span class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${cd.cls}">${cd.text}</span>
+                          <span class="text-[10px] font-bold text-slate-500">${esc(formatJPDate(ev.date))}</span>
+                        </div>
+                        <p class="text-sm font-extrabold text-slate-900 mt-1">${esc(ev.name)}</p>
+                        ${ev.venue ? `<p class="text-[10px] text-slate-600">📍 ${esc(ev.venue)}</p>` : ''}
+                        ${ev.note ? `<p class="text-[10px] text-slate-500">📝 ${esc(ev.note)}</p>` : ''}
+                      </div>
+                      <div class="flex items-center gap-1 shrink-0">
+                        <button type="button" data-edit-ev="${esc(ev.id)}" class="edit-ev-btn px-2.5 py-1 rounded-xl bg-white border border-slate-300 text-slate-800 text-[10px] font-extrabold">編集</button>
+                        <button type="button" data-del-ev="${esc(ev.id)}" class="del-ev-btn px-2.5 py-1 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-[10px] font-extrabold">削除</button>
+                      </div>
+                    </div>
+                    <div class="flex flex-wrap gap-1 pt-1 border-t border-slate-200/70">
+                      ${evSongs.length
+                        ? evSongs.map((s, i) => `<span class="px-2 py-0.5 rounded-lg bg-white border border-indigo-200 text-indigo-900 text-[10px] font-extrabold">${i + 1}. ${esc(s.title)}</span>`).join('')
+                        : '<span class="text-[10px] text-slate-400">※演奏曲はまだ未選択です</span>'}
+                    </div>
+                  </article>
+                `;
+              }).join('') : '<p class="text-center text-xs text-slate-400 py-6">本番はまだ登録されていません</p>'}
+            </div>
+          </section>
+        </div>
+      `;
+    }
+
+    function renderAbsenceView() {
+      const today = getTodayISO();
+      const f = ui.absenceFilter || 'upcoming';
+      const all = [...(db.absences || [])].sort((a, b) => String(a.target_date).localeCompare(String(b.target_date)));
+      const shown = all.filter(a => {
+        const d = String(a.target_date || '').slice(0, 10);
+        if (f === 'today') return d === today;
+        if (f === 'upcoming') return d >= today;
+        return true;
+      });
+      const todayCount = all.filter(a => String(a.target_date || '').slice(0, 10) === today).length;
+      const upcomingCount = all.filter(a => String(a.target_date || '').slice(0, 10) >= today).length;
+
+      return `
+        <div class="space-y-3.5 animate-fade">
+          <section class="bg-white rounded-3xl border border-rose-200 p-4 space-y-3 shadow-sm">
+            <div>
+              <h2 class="text-sm font-extrabold text-slate-900">🗓️ 欠席・遅刻・早退を連絡する</h2>
+              <p class="text-[10px] text-slate-500 mt-0.5">登録した予定は部員全員で確認でき、当日の練習計画・予定作成にも自動反映されます</p>
+            </div>
+            <form id="absence-form" class="space-y-2.5">
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label for="abs-name" class="block text-[10px] font-extrabold text-slate-600 mb-1">名前</label>
+                  <input id="abs-name" type="text" required maxlength="24" value="${esc(profile?.nickname || '')}" placeholder="例：佐藤"
+                    class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
+                </div>
+                <div>
+                  <label for="abs-date" class="block text-[10px] font-extrabold text-slate-600 mb-1">日にち</label>
+                  <input id="abs-date" type="date" required value="${esc(today)}"
+                    class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
+                </div>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label for="abs-type" class="block text-[10px] font-extrabold text-slate-600 mb-1">種別</label>
+                  <select id="abs-type" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
+                    <option value="欠席">欠席</option>
+                    <option value="遅刻">遅刻</option>
+                    <option value="早退">早退</option>
+                    <option value="途中抜け">途中抜け</option>
+                    <option value="見学">見学</option>
+                  </select>
+                </div>
+                <div>
+                  <label for="abs-note" class="block text-[10px] font-extrabold text-slate-600 mb-1">備考（理由・時間など）</label>
+                  <input id="abs-note" type="text" maxlength="80" placeholder="例：16:30早退 / 通院のため"
+                    class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                </div>
+              </div>
+              <button type="submit" id="abs-submit-btn" class="w-full py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-md transition">
+                📨 欠席・遅刻予定を登録する
+              </button>
+            </form>
+          </section>
+
+          <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <h3 class="text-xs font-extrabold text-slate-900">📋 欠席予定一覧（全員閲覧可）</h3>
+              <button type="button" id="abs-csv-btn" class="px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-extrabold">📥 CSV出力</button>
+            </div>
+            <div class="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-2xl">
+              <button type="button" data-abs-f="upcoming" class="abs-f-btn py-1.5 rounded-xl text-[11px] font-extrabold ${f === 'upcoming' ? 'bg-white text-navy-900 shadow-sm' : 'text-slate-600'}">今日以降 (${upcomingCount})</button>
+              <button type="button" data-abs-f="today" class="abs-f-btn py-1.5 rounded-xl text-[11px] font-extrabold ${f === 'today' ? 'bg-rose-600 text-white shadow-sm' : 'text-slate-600'}">今日 (${todayCount})</button>
+              <button type="button" data-abs-f="all" class="abs-f-btn py-1.5 rounded-xl text-[11px] font-extrabold ${f === 'all' ? 'bg-navy-900 text-white shadow-sm' : 'text-slate-600'}">すべて (${all.length})</button>
+            </div>
+            <div class="space-y-2">
+              ${shown.length ? shown.map(a => {
+                const canDel = a.member_id === currentUser?.id || canEditPlan() || canEditPartPlan();
+                return `
+                  <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2">
+                    <div class="min-w-0 space-y-0.5">
+                      <div class="flex items-center gap-1.5 flex-wrap">
+                        <span class="px-2 py-0.5 rounded-lg bg-navy-900 text-white text-[10px] font-extrabold">${formatShortDate(String(a.target_date || '').slice(0, 10))}</span>
+                        ${absenceTypeBadgeHTML(a.absence_type)}
+                        <span class="text-xs font-extrabold text-slate-900">${esc(a.member_name)}</span>
+                      </div>
+                      ${a.note ? `<p class="text-[11px] text-slate-600">${esc(a.note)}</p>` : ''}
+                    </div>
+                    ${canDel ? `<button type="button" data-del-abs="${esc(a.id)}" class="del-abs-btn px-2 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-600 text-[10px] font-extrabold shrink-0">削除</button>` : ''}
+                  </div>
+                `;
+              }).join('') : '<p class="text-center text-xs text-slate-400 py-5">該当する欠席・遅刻予定はありません</p>'}
+            </div>
+          </section>
+        </div>
+      `;
+    }
+
+    function renderCreatePlanView() {
+      if (!canEditPlan()) {
+        return `<div class="p-6 rounded-3xl bg-white border border-slate-200 text-center text-xs font-bold text-slate-500">学生指揮者・顧問のみ編集できます</div>`;
+      }
+      const plan = getTodayPlan();
+      const sOpts = songId => getActiveSongs().map(sg => `<option value="${esc(sg.id)}" ${sg.id === (songId || '') ? 'selected' : ''}>${esc(sg.title)}</option>`).join('');
+      const slots = (Array.isArray(plan.timetable) && plan.timetable.length)
+        ? plan.timetable
+        : [
+            { durationMin: 30, typeId: 'exercise', songId: '', detail: 'ブレス・共鳴確認' },
+            { durationMin: 35, typeId: 'part', songId: getActiveSongs()[0]?.id || '', detail: '' },
+            { durationMin: 35, typeId: 'all', songId: getActiveSongs()[0]?.id || '', detail: '' }
+          ];
+      const openIssues = db.memos.filter(m => m.kind !== 'exercise' && m.status === 'active').slice(0, 5);
+
+      return `
+        <div class="space-y-3.5 animate-fade">
+          ${renderDateAbsenceSummaryCard(getTodayISO(), '🗓️ 今日の欠席・遅刻・早退（予定作成の参考に）', false)}
+
+          <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <div class="flex items-center gap-1.5">
+                <h2 class="text-sm font-extrabold text-slate-900">📝 今日の予定を作る</h2>
+                ${statusBadge(plan.status)}
+              </div>
+              <button type="button" id="ai-suggest-plan-btn" class="px-2.5 py-1.5 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-600 text-white text-[10px] font-extrabold shadow-sm">✨ AI推奨プランを反映</button>
+            </div>
+
+            ${openIssues.length ? `
+              <div class="p-2.5 rounded-2xl bg-violet-50/70 border border-violet-200 space-y-1.5">
+                <p class="text-[10px] font-extrabold text-violet-900">💡 未解決課題（タップでタイムテーブルへ追加）</p>
+                <div class="flex flex-wrap gap-1">
+                  ${openIssues.map(m => `<button type="button" data-ai-add-issue="${esc(m.id)}" class="ai-add-issue-btn px-2 py-1 rounded-lg bg-white border border-violet-200 text-violet-900 text-[10px] font-bold">＋ ${esc(parseMeasureInfo(m.section).badge)} ${esc((m.summary || '').slice(0, 18))}</button>`).join('')}
+                </div>
+              </div>
+            ` : ''}
+
             <form id="cplan-form" class="space-y-3">
               <div class="p-3 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-2">
                 <div class="flex items-center justify-between gap-2 flex-wrap">
-                  <span class="text-[11px] font-extrabold text-indigo-950">🕒 全体の練習時間枠</span>
-                  <span id="cpl-total-badge">${buildExerciseTotalBadgeHTML(usedMin, totalPracticeMin || null)}</span>
+                  <span class="text-[11px] font-extrabold text-indigo-950">🕒 練習時間</span>
+                  <div id="cpl-total-badge"></div>
                 </div>
-                <div class="grid grid-cols-2 gap-2">
-                  <div>
-                    <label class="block text-[10px] font-extrabold text-slate-600 mb-1">開始時刻</label>
-                    <select id="cpl-start" class="w-full px-3 py-2 rounded-xl bg-white border border-indigo-200 text-xs font-extrabold">${buildTimeOptions(pStart)}</select>
-                  </div>
-                  <div>
-                    <label class="block text-[10px] font-extrabold text-slate-600 mb-1">終了時刻</label>
-                    <select id="cpl-end" class="w-full px-3 py-2 rounded-xl bg-white border border-indigo-200 text-xs font-extrabold">${buildTimeOptions(pEnd)}</select>
-                  </div>
+                <div class="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+                  <select id="cpl-start" class="w-full px-2.5 py-2 rounded-xl bg-white border border-indigo-200 text-xs font-extrabold">${buildTimeOptions(plan.practice_start || '15:20')}</select>
+                  <span class="text-xs font-extrabold text-indigo-400">〜</span>
+                  <select id="cpl-end" class="w-full px-2.5 py-2 rounded-xl bg-white border border-indigo-200 text-xs font-extrabold">${buildTimeOptions(plan.practice_end || '17:00')}</select>
                 </div>
               </div>
 
               <div>
-                <label class="block text-[10px] font-extrabold text-slate-600 mb-1">🎯 今日のゴール</label>
+                <label for="cpl-goal" class="block text-[10px] font-extrabold text-slate-600 mb-1">🎯 今日のゴール</label>
                 <textarea id="cpl-goal" rows="2" required class="w-full p-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold">${esc(plan.goal || '')}</textarea>
               </div>
 
               <div class="space-y-2">
                 <div class="flex items-center justify-between">
-                  <span class="text-xs font-extrabold text-slate-800">📋 タイムテーブル（分数を選ぶだけで時刻自動計算）</span>
-                  <button type="button" id="cpl-add-slot" class="px-2.5 py-1 rounded-xl bg-navy-900 text-white text-[10px] font-extrabold">＋ 枠追加</button>
+                  <span class="text-[11px] font-extrabold text-slate-800">📋 タイムテーブル</span>
+                  <button type="button" id="cpl-add-slot" class="px-2.5 py-1 rounded-xl bg-navy-900 text-white text-[10px] font-extrabold">＋ 枠を追加</button>
                 </div>
                 <div id="cpl-slots" class="space-y-2">
-                  ${slotsWithAutoTime.map(s => `
-                    <div class="cpl-slot p-2.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5">
-                      <div class="flex items-center justify-between gap-1.5">
-                        <div class="flex items-center gap-1.5">
-                          <span class="cpl-s-range px-2 py-1 rounded-lg bg-navy-900 text-white text-[11px] font-extrabold">🕒 ${esc(s.autoStart)}〜${esc(s.autoEnd)}</span>
-                          <select class="cpl-s-dur px-2 py-1 rounded-lg bg-white border border-indigo-200 text-[11px] font-extrabold text-indigo-900">${buildMinOptions(s.durationMin)}</select>
+                  ${slots.map(sl => {
+                    const dur = Number(sl.durationMin) || Math.max(5, timeToMin(sl.endTime || '') - timeToMin(sl.startTime || '')) || 20;
+                    return `
+                      <div class="cpl-slot p-2.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5">
+                        <div class="flex items-center justify-between gap-1.5">
+                          <div class="flex items-center gap-1.5">
+                            <span class="cpl-s-range px-2 py-1 rounded-lg bg-navy-900 text-white text-[11px] font-extrabold">🕒 --:--〜--:--</span>
+                            <select class="cpl-s-dur px-2 py-1 rounded-lg bg-white border border-indigo-200 text-[11px] font-extrabold text-indigo-900">${buildMinOptions(dur)}</select>
+                          </div>
+                          <button type="button" class="rm-cpl-btn px-2 py-1 rounded-lg bg-rose-50 border border-rose-200 text-[10px] font-extrabold text-rose-600">削除</button>
                         </div>
-                        <button type="button" class="rm-cpl-btn px-2 py-1 rounded-lg bg-rose-50 border border-rose-200 text-[10px] font-extrabold text-rose-600">削除</button>
+                        <div class="grid grid-cols-2 gap-1.5">
+                          <select class="cpl-s-tp px-2 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] font-extrabold">
+                            ${PRACTICE_TYPES.map(pt => `<option value="${pt.id}" ${sl.typeId === pt.id ? 'selected' : ''}>${esc(pt.label)}</option>`).join('')}
+                          </select>
+                          <select class="cpl-s-song px-2 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] font-bold"><option value="">曲指定なし</option>${sOpts(sl.songId)}</select>
+                        </div>
+                        <input type="text" class="cpl-s-det w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs" value="${esc(sl.detail || '')}" placeholder="補足・小節数">
                       </div>
-                      <div class="grid grid-cols-2 gap-1.5">
-                        <select class="cpl-s-tp px-2 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] font-extrabold">
-                          ${PRACTICE_TYPES.map(pt => `<option value="${pt.id}" ${s.typeId === pt.id ? 'selected' : ''}>${esc(pt.label)}</option>`).join('')}
-                        </select>
-                        <select class="cpl-s-song px-2 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] font-bold">
-                          <option value="">曲指定なし</option>
-                          ${getActiveSongs().map(sg => `<option value="${esc(sg.id)}" ${sg.id === (s.songId || '') ? 'selected' : ''}>${esc(sg.title)}</option>`).join('')}
-                        </select>
-                      </div>
-                      <input type="text" class="cpl-s-det w-full px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-xs" value="${esc(s.detail || '')}" placeholder="補足・小節数">
-                    </div>
-                  `).join('')}
+                    `;
+                  }).join('')}
                 </div>
               </div>
 
-              <div class="grid grid-cols-2 gap-2">
-                <button type="submit" data-cpl-mode="pending" class="cpl-sub-btn py-3 rounded-2xl bg-slate-100 text-slate-800 text-xs font-extrabold">⏳ 確認待ちで保存</button>
-                <button type="submit" data-cpl-mode="approved" class="cpl-sub-btn py-3 rounded-2xl bg-indigo-600 text-white text-xs font-extrabold shadow-md">✅ 保存して公開</button>
+              <div class="grid grid-cols-2 gap-2 pt-1">
+                <button type="submit" data-cpl-mode="draft" class="cpl-sub-btn py-2.5 rounded-2xl bg-slate-100 text-slate-700 text-xs font-extrabold">💾 下書き保存</button>
+                <button type="submit" data-cpl-mode="${isAdvisor() ? 'approved' : 'pending'}" class="cpl-sub-btn py-2.5 rounded-2xl bg-indigo-600 text-white text-xs font-extrabold shadow-md">${isAdvisor() ? '✅ 保存して公開' : '📨 保存して顧問確認へ'}</button>
               </div>
             </form>
           </section>
@@ -1845,44 +2214,44 @@
     }
 
     function renderCreateExerciseView() {
-      const ex = getTodayExercise();
+      if (!canEditExercise()) {
+        return `<div class="p-6 rounded-3xl bg-white border border-slate-200 text-center text-xs font-bold text-slate-500">発声・体操担当・顧問のみ編集できます</div>`;
+      }
       const plan = getTodayPlan();
+      const ex = getTodayExercise();
       const targetMin = parseExerciseSlotDuration(plan.exercise_time_range);
-      const items = (ex.items && ex.items.length) ? ex.items : [{ minNum: 10, menuId: db.catalog[0]?.id || '', point: '' }];
-      const totalMin = items.reduce((sum, it) => sum + (Number(it.minNum) || 5), 0);
-      const tplCount = Array.isArray(db.meta?.exercise_templates) ? db.meta.exercise_templates.length : 0;
-      const pastCount = Object.values(db.exercises || {}).filter(e => Array.isArray(e.items) && e.items.length > 0).length;
+      const items = (Array.isArray(ex.items) && ex.items.length)
+        ? ex.items
+        : [{ menuId: db.catalog[0]?.id || '', minNum: 10, point: '' }];
+      const totalMin = items.reduce((s, it) => s + (Number(it.minNum) || 5), 0);
 
       return `
         <div class="space-y-3.5 animate-fade">
-          <section class="p-4 rounded-3xl bg-emerald-50 border border-emerald-200 space-y-2.5">
-            <div class="flex items-center justify-between gap-2 flex-wrap">
-              <div>
-                <p class="text-xs font-extrabold text-emerald-950">🕒 指定枠：${esc(plan.exercise_time_range || '時間自由')}${targetMin ? `（計${targetMin}分枠）` : ''}</p>
-                <p class="text-[10px] text-emerald-800 mt-0.5">AI自動選定のほか、定番テンプレートや過去のメニュー履歴からもすぐ呼び出せます</p>
-              </div>
-              <button type="button" id="ai-suggest-ex-btn" class="px-2.5 py-1.5 rounded-xl bg-emerald-600 text-white text-[10px] font-extrabold shadow-sm shrink-0">✨ AI推奨メニューをセット</button>
-            </div>
-            <div class="grid grid-cols-2 gap-1.5 pt-1 border-t border-emerald-200/70">
-              <button type="button" id="open-ex-preset-modal-btn" class="py-2 px-2.5 rounded-xl bg-white hover:bg-emerald-100/60 border border-emerald-300 text-emerald-950 text-[11px] font-extrabold shadow-sm">
-                📋 テンプレ・過去履歴 (${tplCount + pastCount})
-              </button>
-              <button type="button" id="save-ex-template-btn" class="py-2 px-2.5 rounded-xl bg-white hover:bg-amber-50 border border-amber-300 text-amber-950 text-[11px] font-extrabold shadow-sm">
-                ⭐ 今の構成をテンプレ保存
-              </button>
-            </div>
+          <section class="p-4 rounded-3xl bg-gradient-to-br from-emerald-600 to-teal-800 text-white shadow-md space-y-1">
+            <p class="text-[10px] font-bold text-emerald-100">🕒 今日の体操・発声枠</p>
+            <p class="text-lg font-extrabold">${esc(plan.exercise_time_range || '時間未指定')}${targetMin ? `（計 ${targetMin}分）` : ''}</p>
           </section>
 
           <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm">
             <div class="flex items-center justify-between gap-2 flex-wrap">
-              <div>
-                <h2 class="text-sm font-extrabold text-slate-900">🤸 今日の発声・体操メニュー作成</h2>
-                <div id="cex-total-badge" class="mt-1">${buildExerciseTotalBadgeHTML(totalMin, targetMin)}</div>
+              <div class="flex items-center gap-1.5">
+                <h2 class="text-sm font-extrabold text-slate-900">🤸 今日の発声・体操を作る</h2>
+                ${statusBadge(ex.status)}
               </div>
-              <button type="button" id="open-cat-edit-btn" class="px-2.5 py-1.5 rounded-xl bg-emerald-50 border border-emerald-300 text-emerald-900 text-[10px] font-extrabold shrink-0">⚙️ 種目・やり方・効果編集</button>
+              <button type="button" id="open-cat-edit-btn" class="px-2.5 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-[10px] font-extrabold">⚙️ 種目編集</button>
             </div>
 
-            <form id="cex-form" class="space-y-3" data-target-min="${targetMin || ''}">
+            <div class="grid grid-cols-2 gap-1.5">
+              <button type="button" id="ai-suggest-ex-btn" class="py-2 px-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white text-[11px] font-extrabold shadow-sm">✨ AI推奨メニューをセット</button>
+              <button type="button" id="open-ex-preset-modal-btn" class="py-2 px-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-extrabold">📋 テンプレ・履歴から呼出</button>
+            </div>
+
+            <form id="cex-form" data-target-min="${targetMin || ''}" class="space-y-3">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <div id="cex-total-badge">${buildExerciseTotalBadgeHTML(totalMin, targetMin)}</div>
+                <button type="button" id="cex-add-row" class="px-2.5 py-1 rounded-xl bg-emerald-700 text-white text-[10px] font-extrabold">＋ 種目追加</button>
+              </div>
+
               <div id="cex-items" class="space-y-2">
                 ${items.map(it => {
                   const cat = db.catalog.find(c => c.id === it.menuId) || db.catalog[0];
@@ -1891,7 +2260,7 @@
                       <div class="flex items-center gap-1.5">
                         <select class="cex-min px-2 py-1.5 rounded-xl bg-white border border-emerald-200 text-xs font-extrabold">${buildMinOptions(it.minNum || 5)}</select>
                         <select class="cex-cat flex-1 min-w-0 px-2 py-1.5 rounded-xl bg-white border border-emerald-200 text-xs font-extrabold">
-                          ${db.catalog.map(c => `<option value="${esc(c.id)}" ${c.id === it.menuId ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}
+                          ${db.catalog.map(x => `<option value="${esc(x.id)}" ${x.id === (cat?.id || it.menuId) ? 'selected' : ''}>${esc(x.label)}</option>`).join('')}
                         </select>
                         <button type="button" class="rm-cex-btn px-2 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-[10px] font-extrabold text-rose-600 shrink-0">削除</button>
                       </div>
@@ -1905,11 +2274,11 @@
                 }).join('')}
               </div>
 
-              <button type="button" id="cex-add-row" class="w-full py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-extrabold">＋ 種目を追加する</button>
+              <button type="button" id="save-ex-template-btn" class="w-full py-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-extrabold">⭐ 今の構成をテンプレ保存</button>
 
               <div class="grid grid-cols-2 gap-2">
-                <button type="submit" data-cex-mode="pending" class="cex-sub-btn py-3 rounded-2xl bg-slate-100 text-slate-800 text-xs font-extrabold">📨 顧問確認待ちで保存</button>
-                <button type="submit" data-cex-mode="approved" class="cex-sub-btn py-3 rounded-2xl bg-emerald-600 text-white text-xs font-extrabold shadow-md">✅ 保存して公開</button>
+                <button type="submit" data-cex-mode="draft" class="cex-sub-btn py-2.5 rounded-2xl bg-slate-100 text-slate-700 text-xs font-extrabold">💾 下書き保存</button>
+                <button type="submit" data-cex-mode="${isAdvisor() ? 'approved' : 'pending'}" class="cex-sub-btn py-2.5 rounded-2xl bg-emerald-600 text-white text-xs font-extrabold shadow-md">${isAdvisor() ? '✅ 保存して公開' : '📨 顧問OK確認へ送る'}</button>
               </div>
             </form>
           </section>
@@ -1918,33 +2287,46 @@
     }
 
     function renderCreatePartView() {
+      if (!canEditPartPlan()) {
+        return `<div class="p-6 rounded-3xl bg-white border border-slate-200 text-center text-xs font-bold text-slate-500">パートリーダー・顧問のみ編集できます</div>`;
+      }
       const plan = getTodayPlan();
       const targetPt = ui.createPartTarget || 'ソプラノ';
-      const issues = db.memos.filter(m => m.kind !== 'exercise' && m.status === 'active' && (m.scope === 'all' || m.target_part.includes(targetPt.slice(0, 2)))).slice(0, 4);
+      const curText = typeof plan.part_plans?.[targetPt] === 'string' ? plan.part_plans[targetPt] : '';
+      const partIssues = db.memos.filter(m => m.kind !== 'exercise' && m.status === 'active' && (m.scope === 'all' || String(m.target_part || '').includes(targetPt.slice(0, 2)))).slice(0, 5);
 
       return `
         <div class="space-y-3.5 animate-fade">
-          <div class="grid grid-cols-4 gap-1.5 bg-white p-2 rounded-2xl border border-slate-200 shadow-sm">
-            ${PARTS.map(pt => `<button type="button" data-cpart-pick="${pt}" class="cpart-pick-btn py-2 rounded-xl text-xs font-extrabold ${targetPt === pt ? 'bg-violet-600 text-white' : 'bg-slate-50 text-slate-700'}">${pt}</button>`).join('')}
-          </div>
-
-          <section class="p-4 rounded-3xl bg-violet-50 border border-violet-200 space-y-2">
+          <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm">
             <div class="flex items-center justify-between gap-2">
-              <p class="text-xs font-extrabold text-violet-950">✨ ${esc(targetPt)}の未解決課題・AI提案</p>
-              <button type="button" id="ai-suggest-part-btn" class="px-2.5 py-1.5 rounded-xl bg-violet-600 text-white text-[10px] font-extrabold">✨ AI推奨プランを反映</button>
+              <div>
+                <h2 class="text-sm font-extrabold text-violet-950">🎵 パート練習メニューを作る</h2>
+                ${plan.part_practice_time_range ? `<p class="text-[10px] font-bold text-violet-700 mt-0.5">🕒 本日の枠：${esc(plan.part_practice_time_range)}</p>` : ''}
+              </div>
+              <button type="button" id="ai-suggest-part-btn" class="px-2.5 py-1.5 rounded-xl bg-violet-600 text-white text-[10px] font-extrabold shadow-sm shrink-0">✨ AI推奨プランを反映</button>
             </div>
-            ${issues.length ? `
-              <div class="flex flex-wrap gap-1.5">
-                ${issues.map(m => `<button type="button" data-quote-part-issue="${esc(`${parseMeasureInfo(m.section).badge} ${m.summary}`)}" class="quote-part-issue-btn px-2.5 py-1 rounded-xl bg-white border border-violet-200 text-[10px] font-bold text-violet-950">＋追加：${esc(parseMeasureInfo(m.section).badge)} ${esc((m.summary || '').slice(0, 18))}</button>`).join('')}
+
+            <div class="grid grid-cols-4 gap-1.5">
+              ${PARTS.map(pt => `
+                <button type="button" data-cpart-pick="${esc(pt)}" class="cpart-pick-btn py-2 rounded-xl text-[11px] font-extrabold border ${
+                  pt === targetPt ? 'bg-violet-600 text-white border-violet-600 shadow-sm' : 'bg-slate-50 text-slate-700 border-slate-200'
+                }">${esc(pt.slice(0, 4))}</button>
+              `).join('')}
+            </div>
+
+            ${partIssues.length ? `
+              <div class="p-2.5 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-1.5">
+                <p class="text-[10px] font-extrabold text-indigo-900">💡 ${esc(targetPt)}関連の未解決課題（タップで追記）</p>
+                <div class="flex flex-wrap gap-1">
+                  ${partIssues.map(m => `<button type="button" data-quote-part-issue="${esc(`${parseMeasureInfo(m.section).badge} ${m.summary}`)}" class="quote-part-issue-btn px-2 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-900 text-[10px] font-bold">＋ ${esc(parseMeasureInfo(m.section).badge)} ${esc((m.summary || '').slice(0, 18))}</button>`).join('')}
+                </div>
               </div>
             ` : ''}
-          </section>
 
-          <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm">
-            <h2 class="text-sm font-extrabold text-slate-900">🎵 ${esc(targetPt)}のパート練習メニュー</h2>
             <form id="cpart-form" class="space-y-3">
-              <textarea id="cpart-text" rows="5" placeholder="${esc(targetPt)}の今日の練習内容・小節数を入力..." class="w-full p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs leading-relaxed">${esc(plan.part_plans?.[targetPt] || '')}</textarea>
-              <button type="submit" class="w-full py-3 rounded-2xl bg-violet-600 text-white text-xs font-extrabold shadow-md">✅ ${esc(targetPt)}のメニューを保存・公開</button>
+              <textarea id="cpart-text" rows="5" placeholder="${esc(targetPt)}の今日のパート練習メニューを入力..."
+                class="w-full p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs leading-relaxed">${esc(curText)}</textarea>
+              <button type="submit" class="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-extrabold shadow-md">✅ ${esc(targetPt)}のパート練習を保存する</button>
             </form>
           </section>
         </div>
@@ -1952,167 +2334,74 @@
     }
 
     function renderAdvisorBoxView() {
+      const allMsgs = db.advisorMessages || [];
       if (isAdvisor()) {
         const f = ui.advisorFilter || 'all';
-        const list = db.advisorMessages.filter(m => f === 'unreplied' ? !m.reply : (f === 'replied' ? Boolean(m.reply) : true));
+        const unrepliedCount = allMsgs.filter(m => !m.reply).length;
+        const shown = allMsgs.filter(m => f === 'unreplied' ? !m.reply : (f === 'replied' ? Boolean(m.reply) : true));
         return `
           <div class="space-y-3.5 animate-fade">
-            <div class="grid grid-cols-3 gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200">
-              <button type="button" data-adv-f="all" class="adv-f-btn py-1.5 rounded-xl text-xs font-extrabold ${f === 'all' ? 'bg-navy-900 text-white' : 'text-slate-600'}">すべて(${db.advisorMessages.length})</button>
-              <button type="button" data-adv-f="unreplied" class="adv-f-btn py-1.5 rounded-xl text-xs font-extrabold ${f === 'unreplied' ? 'bg-amber-500 text-navy-950' : 'text-slate-600'}">未返信</button>
-              <button type="button" data-adv-f="replied" class="adv-f-btn py-1.5 rounded-xl text-xs font-extrabold ${f === 'replied' ? 'bg-emerald-600 text-white' : 'text-slate-600'}">返信済</button>
+            <section class="p-4 rounded-3xl bg-gradient-to-br from-amber-500 to-orange-500 text-navy-950 shadow-md">
+              <p class="text-xs font-extrabold">🏫 顧問BOX（個別相談一覧）</p>
+              <p class="text-[10px] font-bold opacity-90 mt-0.5">未返信 ${unrepliedCount}件 ／ 全 ${allMsgs.length}件</p>
+            </section>
+            <div class="grid grid-cols-3 gap-1 bg-white p-1.5 rounded-2xl border border-slate-200">
+              <button type="button" data-adv-f="all" class="adv-f-btn py-1.5 rounded-xl text-xs font-extrabold ${f === 'all' ? 'bg-navy-900 text-white' : 'text-slate-600'}">すべて(${allMsgs.length})</button>
+              <button type="button" data-adv-f="unreplied" class="adv-f-btn py-1.5 rounded-xl text-xs font-extrabold ${f === 'unreplied' ? 'bg-amber-500 text-navy-950' : 'text-slate-600'}">未返信(${unrepliedCount})</button>
+              <button type="button" data-adv-f="replied" class="adv-f-btn py-1.5 rounded-xl text-xs font-extrabold ${f === 'replied' ? 'bg-emerald-600 text-white' : 'text-slate-600'}">返信済(${allMsgs.length - unrepliedCount})</button>
             </div>
-            ${list.length ? list.map(m => `
-              <article class="p-4 rounded-3xl bg-white border border-slate-200 shadow-sm space-y-2.5">
-                <div class="flex justify-between text-[10px]">
-                  <span class="font-extrabold text-slate-900">${esc(m.author_name)}（${esc(m.category)}）</span>
-                  <span class="text-slate-400">${esc(m.time_label || '')}</span>
-                </div>
-                <p class="text-xs text-slate-800 bg-slate-50 p-3 rounded-2xl">${esc(m.body)}</p>
-                <textarea data-adv-reply-in="${esc(m.id)}" rows="2" placeholder="生徒への返信を入力..." class="w-full p-2.5 rounded-2xl bg-indigo-50/40 border border-indigo-200 text-xs">${esc(m.reply || '')}</textarea>
-                <button type="button" data-adv-reply-save="${esc(m.id)}" class="adv-reply-save-btn w-full py-2 rounded-xl bg-indigo-600 text-white text-xs font-extrabold">📨 返信を保存</button>
-                <div class="flex gap-1.5 pt-1 border-t border-slate-100">
-                  <input type="text" data-adv-int-in="${esc(m.id)}" value="${esc(db.internalMemos[m.id] || '')}" placeholder="🔒 顧問専用メモ（生徒非表示）" class="flex-1 px-2.5 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-xs">
-                  <button type="button" data-adv-int-save="${esc(m.id)}" class="adv-int-save-btn px-3 py-1.5 rounded-xl bg-amber-500 text-navy-950 text-[11px] font-extrabold">保存</button>
-                </div>
-              </article>
-            `).join('') : '<p class="text-center text-xs text-slate-400 py-8 bg-white rounded-3xl border border-slate-200">該当する相談はありません</p>'}
+            <div class="space-y-3">
+              ${shown.length ? shown.map(m => `
+                <article class="p-4 rounded-3xl bg-white border ${m.reply ? 'border-slate-200' : 'border-amber-300 shadow-sm'} space-y-2.5">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-extrabold text-slate-900">${esc(m.author_name)}・<span class="text-indigo-700">${esc(m.category)}</span></span>
+                    <span class="text-[10px] text-slate-400">${esc(m.time_label || '')}</span>
+                  </div>
+                  <p class="text-xs text-slate-800 bg-slate-50 p-3 rounded-2xl leading-relaxed">${esc(m.body)}</p>
+                  <div class="space-y-1.5">
+                    <textarea data-adv-reply-in="${esc(m.id)}" rows="2" placeholder="生徒への返信を入力..." class="w-full p-2.5 rounded-xl bg-indigo-50/40 border border-indigo-200 text-xs">${esc(m.reply || '')}</textarea>
+                    <button type="button" data-adv-reply="${esc(m.id)}" class="adv-reply-btn w-full py-2 rounded-xl bg-indigo-600 text-white text-xs font-extrabold">📨 返信を保存</button>
+                  </div>
+                  <div class="flex gap-1.5 pt-1 border-t border-slate-100">
+                    <input type="text" data-adv-int-in="${esc(m.id)}" value="${esc(db.internalMemos?.[m.id] || '')}" placeholder="🔒 顧問専用メモ（生徒非表示）" class="flex-1 px-2.5 py-1.5 rounded-xl bg-amber-50/60 border border-amber-200 text-xs">
+                    <button type="button" data-adv-int="${esc(m.id)}" class="adv-int-btn px-3 py-1.5 rounded-xl bg-amber-500 text-navy-950 text-[10px] font-extrabold shrink-0">保存</button>
+                  </div>
+                </article>
+              `).join('') : '<p class="text-center text-xs text-slate-400 py-8 bg-white rounded-3xl border border-slate-200">該当する相談はありません</p>'}
+            </div>
           </div>
         `;
       }
 
-      const myMsgs = db.advisorMessages.filter(m => m.author_id === currentUser?.id);
+      const myMsgs = allMsgs.filter(m => m.author_id === currentUser?.id);
       return `
         <div class="space-y-3.5 animate-fade">
           <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm">
             <div>
-              <h2 class="text-sm font-extrabold text-slate-900">💬 顧問BOX（個別相談・連絡）</h2>
-              <p class="text-[10px] text-slate-500">他の部員には見えず、顧問の先生だけに届きます。</p>
+              <h2 class="text-sm font-extrabold text-slate-900">💬 顧問へ個別相談する</h2>
+              <p class="text-[10px] text-slate-500 mt-0.5">他の部員には見えず、顧問の先生だけに届きます</p>
             </div>
-            <form id="adv-send-form" class="space-y-2.5">
+            <form id="adv-form" class="space-y-2.5">
               <select id="adv-cat" class="w-full px-3 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold">
                 <option value="発声・体調の相談">🎤 発声・体調の相談</option>
                 <option value="練習進行・運営">🎼 練習進行・運営の相談</option>
                 <option value="パートの相談">🎵 パート内の相談</option>
                 <option value="その他・個別の連絡">✉️ その他・個別の連絡</option>
               </select>
-              <textarea id="adv-body" rows="4" required placeholder="顧問の先生への相談内容を入力..." class="w-full p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs"></textarea>
+              <textarea id="adv-body" rows="4" required placeholder="顧問の先生へ伝えたいことを入力..." class="w-full p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs leading-relaxed"></textarea>
               <button type="submit" class="w-full py-3 rounded-2xl bg-indigo-600 text-white text-xs font-extrabold shadow-md">📨 顧問へ送信する</button>
             </form>
           </section>
+
           <section class="space-y-2">
-            ${myMsgs.map(m => `
-              <div class="p-3.5 rounded-3xl bg-white border border-slate-200 space-y-2">
-                <div class="flex justify-between text-[10px] text-slate-400"><span>${esc(m.category)}</span><span>${esc(m.time_label || '')}</span></div>
+            <h3 class="px-1 text-xs font-extrabold text-slate-700">📩 あなたの送信履歴（${myMsgs.length}件）</h3>
+            ${myMsgs.length ? myMsgs.map(m => `
+              <article class="p-3.5 rounded-3xl bg-white border border-slate-200 space-y-2">
+                <div class="flex justify-between text-[10px]"><span class="font-extrabold text-slate-700">${esc(m.category)}</span><span class="text-slate-400">${esc(m.time_label || '')}</span></div>
                 <p class="text-xs text-slate-800">${esc(m.body)}</p>
-                ${m.reply ? `<div class="p-2.5 rounded-2xl bg-indigo-50 border border-indigo-200 text-xs font-bold text-indigo-950">🏫 顧問返信：${esc(m.reply)}</div>` : '<p class="text-[10px] text-slate-400">⏳ 返信待ち</p>'}
-              </div>
-            `).join('')}
-          </section>
-        </div>
-      `;
-    }
-
-    function renderAbsenceView() {
-      const today = getTodayISO();
-      const f = ui.absenceFilter || 'upcoming';
-      const allList = [...(db.absences || [])].sort((a, b) => String(a.target_date).localeCompare(String(b.target_date)));
-      const filtered = allList.filter(a => {
-        const dt = String(a.target_date || '').slice(0, 10);
-        if (f === 'today') return dt === today;
-        if (f === 'upcoming') return dt >= today;
-        return true;
-      });
-      const upcomingCount = allList.filter(a => String(a.target_date || '').slice(0, 10) >= today).length;
-      const todayCount = allList.filter(a => String(a.target_date || '').slice(0, 10) === today).length;
-
-      return `
-        <div class="space-y-3.5 animate-fade">
-          <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm">
-            <div>
-              <h2 class="text-sm font-extrabold text-slate-900">🗓️ 欠席・遅刻・早退の連絡</h2>
-              <p class="text-[10px] text-slate-500 mt-0.5">登録内容は部員全員に共有され、当日の練習計画・予定作成画面にも自動表示されます</p>
-            </div>
-            <form id="absence-form" class="space-y-2.5">
-              <div class="grid grid-cols-2 gap-2">
-                <div>
-                  <label for="abs-name" class="block text-[10px] font-extrabold text-slate-600 mb-1">名前</label>
-                  <input id="abs-name" type="text" required maxlength="20" value="${esc(profile?.nickname || '')}" placeholder="例：岡谷茉莉"
-                    class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
-                </div>
-                <div>
-                  <label for="abs-date" class="block text-[10px] font-extrabold text-slate-600 mb-1">日にち</label>
-                  <input id="abs-date" type="date" required value="${esc(today)}"
-                    class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
-                </div>
-              </div>
-              <div class="grid grid-cols-3 gap-2">
-                <div>
-                  <label for="abs-type" class="block text-[10px] font-extrabold text-slate-600 mb-1">種別</label>
-                  <select id="abs-type" class="w-full px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-extrabold">
-                    <option value="欠席">欠席</option>
-                    <option value="遅刻">遅刻</option>
-                    <option value="早退">早退</option>
-                    <option value="途中抜け">途中抜け</option>
-                    <option value="見学">見学</option>
-                  </select>
-                </div>
-                <div class="col-span-2">
-                  <label for="abs-note" class="block text-[10px] font-extrabold text-slate-600 mb-1">備考（理由・時間など）</label>
-                  <input id="abs-note" type="text" maxlength="80" placeholder="例：大学の授業があるため / 16:30早退"
-                    class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-                </div>
-              </div>
-              <button type="submit" id="abs-submit-btn" class="w-full py-3 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-md transition">
-                📨 欠席・遅刻予定を登録する
-              </button>
-            </form>
-          </section>
-
-          <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm">
-            <div class="flex items-center justify-between gap-2 flex-wrap">
-              <h3 class="text-xs font-extrabold text-slate-900">📋 欠席予定一覧</h3>
-              <button type="button" id="abs-csv-btn" class="px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700 text-[10px] font-extrabold">📥 CSV出力</button>
-            </div>
-
-            <div class="grid grid-cols-3 gap-1 bg-slate-100 p-1 rounded-2xl">
-              <button type="button" data-abs-f="upcoming" class="abs-f-btn py-1.5 rounded-xl text-[11px] font-extrabold ${f === 'upcoming' ? 'bg-navy-900 text-white shadow-sm' : 'text-slate-600'}">今日以降 (${upcomingCount})</button>
-              <button type="button" data-abs-f="today" class="abs-f-btn py-1.5 rounded-xl text-[11px] font-extrabold ${f === 'today' ? 'bg-rose-600 text-white shadow-sm' : 'text-slate-600'}">今日のみ (${todayCount})</button>
-              <button type="button" data-abs-f="all" class="abs-f-btn py-1.5 rounded-xl text-[11px] font-extrabold ${f === 'all' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600'}">すべて (${allList.length})</button>
-            </div>
-
-            ${filtered.length ? `
-              <div class="overflow-x-auto -mx-1 px-1">
-                <table class="w-full text-left border-collapse">
-                  <thead>
-                    <tr class="border-b border-slate-200 text-[10px] font-extrabold text-slate-500">
-                      <th class="py-2 pr-2 whitespace-nowrap">日にち</th>
-                      <th class="py-2 pr-2 whitespace-nowrap">名前</th>
-                      <th class="py-2 pr-2 whitespace-nowrap">種別</th>
-                      <th class="py-2 pr-1">備考</th>
-                      <th class="py-2 text-right whitespace-nowrap">操作</th>
-                    </tr>
-                  </thead>
-                  <tbody class="divide-y divide-slate-100 text-xs">
-                    ${filtered.map(a => {
-                      const canDel = a.member_id === currentUser?.id || canEditPlan() || canEditPartPlan();
-                      const dtStr = String(a.target_date || '').slice(0, 10).replace(/-/g, '/');
-                      return `
-                        <tr class="align-middle">
-                          <td class="py-2.5 pr-2 whitespace-nowrap text-[11px] font-bold text-slate-700">${esc(dtStr)}</td>
-                          <td class="py-2.5 pr-2 whitespace-nowrap font-extrabold text-slate-900">${esc(a.member_name)}</td>
-                          <td class="py-2.5 pr-2 whitespace-nowrap">${absenceTypeBadgeHTML(a.absence_type)}</td>
-                          <td class="py-2.5 pr-1 text-[11px] text-slate-600">${esc(a.note || '—')}</td>
-                          <td class="py-2.5 text-right whitespace-nowrap">
-                            ${canDel ? `<button type="button" data-del-abs="${esc(a.id)}" class="del-abs-btn px-2 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-600 text-[10px] font-extrabold">削除</button>` : '<span class="text-slate-300 text-[10px]">—</span>'}
-                          </td>
-                        </tr>
-                      `;
-                    }).join('')}
-                  </tbody>
-                </table>
-              </div>
-            ` : '<p class="text-center text-xs text-slate-400 py-6">該当する欠席・遅刻予定はありません</p>'}
+                ${m.reply ? `<div class="p-2.5 rounded-2xl bg-indigo-50 border border-indigo-200 text-xs font-bold text-indigo-950">🏫 顧問より：${esc(m.reply)}</div>` : '<p class="text-[10px] text-slate-400">⏳ 返信待ち</p>'}
+              </article>
+            `).join('') : '<p class="text-center text-xs text-slate-400 py-5 bg-white rounded-3xl border border-slate-200">送信履歴はありません</p>'}
           </section>
         </div>
       `;
@@ -2129,6 +2418,7 @@
         diary: '📖 練習日誌・過去検索',
         songs: '🎼 曲・目標マイルストーン',
         absence: '🗓️ 欠席・遅刻を連絡する',
+        manageEvents: '🎤 本番・演奏曲を管理する',
         createPlan: '📝 今日の予定を作る',
         createExercise: '🤸 今日の発声を作る',
         createPart: '🎵 パート練習を作る',
@@ -2149,6 +2439,7 @@
         diary: renderDiaryAndSearchView,
         songs: renderSongsView,
         absence: renderAbsenceView,
+        manageEvents: renderManageEventsView,
         createPlan: renderCreatePlanView,
         createExercise: renderCreateExerciseView,
         createPart: renderCreatePartView,
@@ -2179,6 +2470,7 @@
 
       // ③ 運営・作成メニュー（担当・顧問のみ）
       const manageItems = [];
+      if (isAdvisor()) manageItems.push({ tab: 'manageEvents', label: '🎤 本番・演奏曲を管理する' });
       if (canEditPlan()) manageItems.push({ tab: 'createPlan', label: '📝 今日の予定を作る' });
       if (canEditExercise()) manageItems.push({ tab: 'createExercise', label: '🤸 今日の発声を作る' });
       if (canEditPartPlan()) manageItems.push({ tab: 'createPart', label: '🎵 パート練習を作る' });
@@ -2821,6 +3113,13 @@
       document.getElementById('toggle-ex-fb')?.addEventListener('click', () => { ui.exFbOpen = !ui.exFbOpen; renderView(); });
       document.getElementById('jump-record-ex')?.addEventListener('click', () => { ui.recordTargets = ['__exercise__']; ui.tab = 'record'; renderView(); });
       document.querySelectorAll('.jump-tab-btn').forEach(b => b.addEventListener('click', () => { ui.tab = b.dataset.jumpTab; renderView(); }));
+      document.querySelectorAll('.jump-song-btn').forEach(b => b.addEventListener('click', () => {
+        if (b.dataset.jumpEv) ui.selectedEventId = b.dataset.jumpEv;
+        ui.selectedSongId = b.dataset.jumpSong;
+        ui.songIssueFilter = 'all_view';
+        ui.tab = 'songs';
+        renderView();
+      }));
 
       document.getElementById('today-approve-ex-btn')?.addEventListener('click', async () => {
         const ex = getTodayExercise();
@@ -3057,12 +3356,18 @@
       document.getElementById('arch-pin-toggle')?.addEventListener('click', () => { ui.searchPinnedOnly = !ui.searchPinnedOnly; renderView(); });
 
       // 曲・目標タブ
+      document.querySelectorAll('.pick-event-btn').forEach(b => b.addEventListener('click', () => {
+        ui.selectedEventId = b.dataset.pickEvent;
+        ui.songIssueFilter = 'all_view';
+        renderView();
+      }));
       document.querySelectorAll('.pick-song-btn').forEach(b => b.addEventListener('click', () => {
         ui.selectedSongId = b.dataset.pickSong;
         ui.songIssueFilter = 'all_view';
         renderView();
       }));
       document.getElementById('song-add-btn')?.addEventListener('click', () => openSongFormModal(null));
+      document.getElementById('song-add-btn-empty')?.addEventListener('click', () => openSongFormModal(null));
       document.getElementById('song-edit-btn')?.addEventListener('click', () => {
         const song = db.songs.find(s => s.id === ui.selectedSongId);
         if (song) openSongFormModal(song);
@@ -3588,33 +3893,34 @@
         e.preventDefault();
         const today = getTodayISO();
         const targetPt = ui.createPartTarget || 'ソプラノ';
-        const txt = document.getElementById('cpart-text').value.trim();
-        const existing = db.dailyPlans[today] || { date: today, status: 'approved', updated_by: profile?.nickname || 'パーリー' };
+        const txt = document.getElementById('cpart-text')?.value.trim() || '';
+        const existing = db.dailyPlans[today] || getTodayPlan();
         const nextPartPlans = { ...(existing.part_plans || {}), [targetPt]: txt };
-        const row = { ...existing, part_plans: nextPartPlans, updated_at: new Date().toISOString() };
+        const row = { ...existing, date: today, part_plans: nextPartPlans, updated_at: new Date().toISOString() };
         const { error } = await sb.from('daily_plans').upsert(row);
         if (error) { showToast(error.message, 'error'); return; }
         db.dailyPlans[today] = row;
-        ui.tab = 'today';
-        ui.todaySub = 'plan';
-        ui.partPlansOpen = true;
         renderView();
-        showToast(`✅ ${targetPt}のパート練習を保存・公開しました！`, 'success');
+        showToast(`✅ ${targetPt}のパート練習を保存しました！`, 'success');
       });
 
-      // 顧問BOX
-      document.querySelectorAll('.adv-f-btn').forEach(b => b.addEventListener('click', () => { ui.advisorFilter = b.dataset.advF; renderView(); }));
-      document.getElementById('adv-send-form')?.addEventListener('submit', async e => {
+      // 顧問BOXタブ
+      document.querySelectorAll('.adv-f-btn').forEach(b => b.addEventListener('click', () => {
+        ui.advisorFilter = b.dataset.advF;
+        renderView();
+      }));
+
+      document.getElementById('adv-form')?.addEventListener('submit', async e => {
         e.preventDefault();
-        const body = document.getElementById('adv-body').value.trim();
+        const body = document.getElementById('adv-body')?.value.trim();
         if (!body) return;
         const row = {
           id: genId('am'),
-          author_id: currentUser.id,
-          author_email: profile?.email || '',
+          author_id: currentUser?.id || null,
+          author_email: currentUser?.email || '',
           author_role: profile?.role || 'member',
-          author_name: `${profile?.nickname || '部員'}${profile?.cohort ? `（${profile.cohort}期）` : ''}`,
-          category: document.getElementById('adv-cat').value,
+          author_name: profile?.nickname || '部員',
+          category: document.getElementById('adv-cat')?.value || 'その他',
           body,
           time_label: nowTimeStr(),
           reply: '',
@@ -3627,24 +3933,86 @@
         showToast('📨 顧問へ送信しました！', 'success');
       });
 
-      document.querySelectorAll('.adv-reply-save-btn').forEach(b => b.addEventListener('click', async () => {
-        const id = b.dataset.advReplySave;
+      document.querySelectorAll('.adv-reply-btn').forEach(b => b.addEventListener('click', async () => {
+        const id = b.dataset.advReply;
         const reply = document.querySelector(`[data-adv-reply-in="${id}"]`)?.value.trim() || '';
-        const { error } = await sb.from('advisor_messages').update({ reply, reply_time: nowTimeStr() }).eq('id', id);
+        if (!reply) return;
+        const reply_time = nowTimeStr();
+        const { error } = await sb.from('advisor_messages').update({ reply, reply_time }).eq('id', id);
         if (error) { showToast(error.message, 'error'); return; }
-        const target = db.advisorMessages.find(m => m.id === id);
-        if (target) { target.reply = reply; target.reply_time = nowTimeStr(); }
+        const msg = db.advisorMessages.find(m => m.id === id);
+        if (msg) { msg.reply = reply; msg.reply_time = reply_time; }
         renderView();
-        showToast('📨 返信を保存しました', 'success');
+        showToast('✅ 返信を保存しました！', 'success');
       }));
 
-      document.querySelectorAll('.adv-int-save-btn').forEach(b => b.addEventListener('click', async () => {
-        const id = b.dataset.advIntSave;
+      document.querySelectorAll('.adv-int-btn').forEach(b => b.addEventListener('click', async () => {
+        const id = b.dataset.advInt;
         const memo = document.querySelector(`[data-adv-int-in="${id}"]`)?.value.trim() || '';
         const { error } = await sb.from('advisor_internal_memos').upsert({ message_id: id, memo, updated_at: new Date().toISOString() });
         if (error) { showToast(error.message, 'error'); return; }
         db.internalMemos[id] = memo;
-        showToast('🔒 顧問間共有メモを保存しました', 'success');
+        showToast('🔒 顧問専用メモを保存しました', 'success');
+      }));
+
+      // 顧問専用：本番・演奏曲の管理ページ
+      document.getElementById('ev-quick-add-song-btn')?.addEventListener('click', () => openSongFormModal(null));
+      document.getElementById('ev-cancel-edit-btn')?.addEventListener('click', () => {
+        ui.editingEventId = '';
+        renderView();
+      });
+
+      document.getElementById('event-manage-form')?.addEventListener('submit', async e => {
+        e.preventDefault();
+        const btn = document.getElementById('ev-save-btn');
+        const name = document.getElementById('ev-name').value.trim();
+        const date = document.getElementById('ev-date').value;
+        const venue = document.getElementById('ev-venue').value.trim();
+        const note = document.getElementById('ev-note').value.trim();
+        const songIds = Array.from(document.querySelectorAll('.ev-song-chk:checked')).map(el => el.value);
+        if (!name || !date) return;
+
+        if (btn) { btn.disabled = true; btn.textContent = '保存中...'; }
+        try {
+          const current = getEventsList().map(ev => ({ ...ev }));
+          const targetId = ui.editingEventId || genId('ev');
+          const nextItem = { id: targetId, name, date, venue, note, songIds };
+          const idx = current.findIndex(ev => ev.id === targetId);
+          if (idx >= 0) current[idx] = nextItem;
+          else current.push(nextItem);
+
+          await saveEventsToSupabase(current);
+          ui.selectedEventId = targetId;
+          ui.editingEventId = '';
+          renderView();
+          showToast(`🎤 本番「${name}」を保存しました！`, 'success');
+        } catch (err) {
+          showToast(`保存エラー: ${err.message || err}`, 'error');
+          if (btn) { btn.disabled = false; btn.textContent = '保存する'; }
+        }
+      });
+
+      document.querySelectorAll('.edit-ev-btn').forEach(b => b.addEventListener('click', () => {
+        ui.editingEventId = b.dataset.editEv;
+        renderView();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }));
+
+      document.querySelectorAll('.del-ev-btn').forEach(b => b.addEventListener('click', async () => {
+        const id = b.dataset.delEv;
+        const current = getEventsList();
+        const target = current.find(ev => ev.id === id);
+        if (!target) return;
+        const nextList = current.filter(ev => ev.id !== id);
+        try {
+          await saveEventsToSupabase(nextList);
+          if (ui.editingEventId === id) ui.editingEventId = '';
+          if (ui.selectedEventId === id) ui.selectedEventId = '';
+          renderView();
+          showToast(`本番「${target.name}」を削除しました`, 'info');
+        } catch (err) {
+          showToast(`削除エラー: ${err.message || err}`, 'error');
+        }
       }));
 
       // 欠席・遅刻連絡タブ
@@ -3714,7 +4082,7 @@
 
     function openDrawer() {
       const sendTabs = ['record', 'absence', 'advisorBox'];
-      const manageTabs = ['createPlan', 'createExercise', 'createPart'];
+      const manageTabs = ['manageEvents', 'createPlan', 'createExercise', 'createPart'];
       const activeGroup = sendTabs.includes(ui.tab)
         ? 'send'
         : (manageTabs.includes(ui.tab) ? 'manage' : 'view');
