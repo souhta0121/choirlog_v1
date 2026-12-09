@@ -9,9 +9,6 @@ window.ChoirViews = window.ChoirViews || {};
 // 1. パート群判定ヘルパー（群ごとの課題フィルタ・パート割表示用）
 // ----------------------------------------------------------------------------
 
-/**
- * パート名（例：ソプラノ1、メゾソプラノ、バス2 など）が属する大パート群名を返す
- */
 function resolvePartGroupName(partName) {
   const name = String(partName || '').trim();
   for (const [groupLabel, members] of Object.entries(ALL_GROUP_PARTS)) {
@@ -69,7 +66,6 @@ function renderSongsView() {
   const doneMs = msList.filter(m => m.done).length;
   const pct = msList.length ? Math.round((doneMs / msList.length) * 100) : 0;
 
-  // 存在しない群がフィルタに残っていたらリセット
   if (
     ui.songIssueFilter !== 'all_view' &&
     ui.songIssueFilter !== '__all__' &&
@@ -90,7 +86,6 @@ function renderSongsView() {
 
   return `
     <div class="space-y-3.5 animate-fade">
-      <!-- 本番セレクター -->
       <section class="bg-white rounded-3xl border border-slate-200 p-3 space-y-2 shadow-sm">
         <div class="flex items-center justify-between gap-2 px-1">
           <span class="text-[11px] font-extrabold text-slate-700">🎤 本番ステージから選ぶ</span>
@@ -121,7 +116,6 @@ function renderSongsView() {
         </div>
       </section>
 
-      <!-- 選択中本番の必要曲一覧 -->
       <section class="bg-white rounded-3xl border border-slate-200 p-3.5 space-y-2.5 shadow-sm">
         <div class="flex items-center justify-between gap-2">
           <div class="min-w-0">
@@ -147,7 +141,6 @@ function renderSongsView() {
         ` : '<p class="text-xs text-slate-400 py-2">この本番に紐づく曲はまだ登録されていません</p>'}
       </section>
 
-      <!-- 選択中の曲の詳細カード -->
       <section class="p-4 rounded-3xl bg-gradient-to-br from-navy-900 via-navy-800 to-indigo-950 text-white shadow-md space-y-2.5">
         <div class="flex items-start justify-between gap-2">
           <div>
@@ -167,7 +160,6 @@ function renderSongsView() {
         </div>
       </section>
 
-      <!-- この曲での自分の担当パート -->
       <section class="p-3.5 rounded-3xl bg-white border border-violet-200 space-y-2 shadow-sm">
         <div class="flex items-center justify-between">
           <p class="text-xs font-extrabold text-violet-950">🎵 この曲でのあなたの担当パート</p>
@@ -182,7 +174,6 @@ function renderSongsView() {
         </div>
       </section>
 
-      <!-- 中間マイルストーン -->
       <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-2.5 shadow-sm">
         <div class="flex items-center justify-between">
           <h3 class="text-xs font-extrabold text-slate-900">🚩 中間マイルストーン</h3>
@@ -201,7 +192,6 @@ function renderSongsView() {
         </div>
       </section>
 
-      <!-- この曲の課題（小節数順・存在する群のみで絞り込み） -->
       <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-2.5 shadow-sm">
         <h3 class="text-xs font-extrabold text-slate-900">📌 この曲の課題（小節数順・${allIssues.length}件）</h3>
         <div class="flex flex-wrap gap-1">
@@ -244,12 +234,15 @@ function bindSongsEvents() {
     renderView();
   }));
   document.querySelectorAll('.my-song-part-btn').forEach(b => b.addEventListener('click', async () => {
+    if (!sb) return;
     const sid = ui.selectedSongId;
     if (!sid || !profile) return;
     const nextMap = { ...(profile.song_parts || {}), [sid]: b.dataset.mySongPart };
     const { error } = await sb.from('profiles').update({ song_parts: nextMap, updated_at: new Date().toISOString() }).eq('id', currentUser.id);
     if (error) { showToast(error.message, 'error'); return; }
     profile.song_parts = nextMap;
+    const me = (db.members || []).find(m => m.id === currentUser?.id);
+    if (me) me.song_parts = nextMap;
     renderView();
     showToast('担当パートを保存しました', 'success');
   }));
@@ -263,7 +256,7 @@ function bindSongsEvents() {
     if (song) openAddMilestoneModal(song);
   });
   document.querySelectorAll('.toggle-ms-btn').forEach(b => b.addEventListener('click', async () => {
-    if (!canEditPartPlan()) return;
+    if (!sb || !canEditPartPlan()) return;
     const song = (db.songs || []).find(s => s.id === ui.selectedSongId);
     if (!song) return;
     const ms = (song.milestones || []).find(x => x.id === b.dataset.toggleMs);
@@ -437,14 +430,10 @@ function bindManageEventsEvents() {
 // 4. モーダル群（群ごと左右比較パート割・マイルストーン追加・曲編集・曲一覧管理）
 // ----------------------------------------------------------------------------
 
-/**
- * 群ごとにカード化＆中で1・2（・3）を左右に並べて見やすく表示するパート割モーダル
- */
 function openPartRosterModal(song) {
   const parts = getSongParts(song);
   const members = (db.members || []).filter(m => m.role !== 'advisor');
 
-  // 曲のパートを大パート群ごとにまとめる
   const grouped = new Map();
   parts.forEach(pt => {
     const g = resolvePartGroupName(pt);
@@ -509,6 +498,7 @@ function openAddMilestoneModal(song) {
     </div>
   `, root => {
     root.querySelector('#ms-save').addEventListener('click', async () => {
+      if (!sb) return;
       const label = root.querySelector('#ms-lbl').value.trim();
       if (!label) return;
       song.milestones = [...(song.milestones || []), { id: genId('ms'), due: root.querySelector('#ms-due').value || offsetDateISO(7), label, done: false }];
@@ -591,6 +581,7 @@ function openSongFormModal(existingSong, onDone) {
     }));
 
     root.querySelector('#sf-save').addEventListener('click', async () => {
+      if (!sb) return;
       const title = root.querySelector('#sf-title').value.trim();
       if (!title) { showToast('曲名を入力してください', 'warn'); return; }
       if (!workingParts.length) workingParts = ['ソプラノ', 'アルト', 'テノール', 'バス'];
