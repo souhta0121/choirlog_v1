@@ -116,6 +116,7 @@ const ui = {
   songIssueFilter: 'all_view',
   editingEventId: '',
   evDraft: null,
+  createExerciseSubTab: 'edit',
   createPartTarget: 'ソプラノ',
   absenceFilter: 'upcoming',
   advisorFilter: 'all',
