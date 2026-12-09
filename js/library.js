@@ -8,6 +8,158 @@
 window.ChoirViews = window.ChoirViews || {};
 
 // ----------------------------------------------------------------------------
+// 1. カテゴリ・メディア種別マスタ定義
+// ----------------------------------------------------------------------------
+
+const LIBRARY_CATEGORIES = [
+  { id: 'breath',  label: '🌬️ 呼吸・ブレス',     cls: 'bg-sky-50 text-sky-800 border-sky-200' },
+  { id: 'core',    label: '💪 筋トレ・体幹',     cls: 'bg-rose-50 text-rose-800 border-rose-200' },
+  { id: 'stretch', label: '🧘 ストレッチ・姿勢', cls: 'bg-teal-50 text-teal-800 border-teal-200' },
+  { id: 'voice',   label: '🗣️ 発声・共鳴',       cls: 'bg-emerald-50 text-emerald-800 border-emerald-200' },
+  { id: 'solfege', label: '🎹 移動ド・音程',     cls: 'bg-indigo-50 text-indigo-800 border-indigo-200' },
+  { id: 'harmony', label: '✨ ハーモニー',       cls: 'bg-violet-50 text-violet-800 border-violet-200' },
+  { id: 'diction', label: '👄 子音・滑舌',       cls: 'bg-amber-50 text-amber-900 border-amber-200' },
+  { id: 'other',   label: '📚 理論・その他',     cls: 'bg-slate-100 text-slate-700 border-slate-200' }
+];
+
+const LIBRARY_MEDIA_TYPES = [
+  { id: 'all',   label: 'すべて' },
+  { id: 'video', label: '🎬 動画' },
+  { id: 'doc',   label: '📄 資料・Web' },
+  { id: 'note',  label: '📝 ノウハウ' }
+];
+
+/**
+ * カテゴリIDから表示ラベルと配色クラスを取得する
+ */
+function getCategoryMeta(catId) {
+  return LIBRARY_CATEGORIES.find(c => c.id === catId) || LIBRARY_CATEGORIES[LIBRARY_CATEGORIES.length - 1];
+}
+
+// ----------------------------------------------------------------------------
+// 2. URL種別判定 ＆ アプリ内埋め込み再生ボックス
+// ----------------------------------------------------------------------------
+
+/**
+ * 登録URLからメディア種別（video / doc / note）と埋め込み用URLを判定する
+ */
+function parseLibraryMediaUrl(rawUrl) {
+  const u = String(rawUrl || '').trim();
+  if (!u) {
+    return { kind: 'note', provider: 'none', label: '📝 ノウハウメモ', embedUrl: '', openUrl: '' };
+  }
+
+  // YouTube 単体動画（通常URL / 短縮URL / Shorts / Live / Embed）
+  const ytMatch = u.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?.*v=|embed\/|shorts\/|live\/))([A-Za-z0-9_-]{11})/);
+  if (ytMatch) {
+    return {
+      kind: 'video',
+      provider: 'youtube',
+      label: '▶️ YouTube動画',
+      embedUrl: `https://www.youtube.com/embed/${ytMatch[1]}?rel=0`,
+      openUrl: u
+    };
+  }
+
+  // YouTube 再生リスト
+  const ytListMatch = u.match(/youtube\.com\/playlist\?.*list=([A-Za-z0-9_-]+)/);
+  if (ytListMatch) {
+    return {
+      kind: 'video',
+      provider: 'youtube',
+      label: '▶️ YouTube再生リスト',
+      embedUrl: `https://www.youtube.com/embed/videoseries?list=${ytListMatch[1]}`,
+      openUrl: u
+    };
+  }
+
+  // Googleドライブ 個別ファイル（動画・音声・PDFプレビュー対応）
+  const drvFileMatch = u.match(/drive\.google\.com\/file\/d\/([^/?#]+)/) || u.match(/drive\.google\.com\/open\?id=([^&#]+)/);
+  if (drvFileMatch) {
+    const isPdf = /\.pdf(\?|$)/i.test(u);
+    return {
+      kind: isPdf ? 'doc' : 'video',
+      provider: 'drive',
+      label: '📁 Googleドライブ',
+      embedUrl: `https://drive.google.com/file/d/${drvFileMatch[1]}/preview`,
+      openUrl: u
+    };
+  }
+
+  // Googleドキュメント / スライド / スプレッドシート / フォルダ
+  if (/docs\.google\.com\/(document|presentation|spreadsheets)\/d\//i.test(u) || /drive\.google\.com\/drive\/folders\//i.test(u)) {
+    return {
+      kind: 'doc',
+      provider: 'gdocs',
+      label: '📄 Google資料・フォルダ',
+      embedUrl: '',
+      openUrl: u
+    };
+  }
+
+  // 直接の動画・音声ファイルリンク
+  if (/\.(mp4|webm|mov)(\?.*)?$/i.test(u)) {
+    return { kind: 'video', provider: 'direct_video', label: '🎬 動画ファイル', embedUrl: '', openUrl: u };
+  }
+  if (/\.(mp3|m4a|wav|aac|ogg)(\?.*)?$/i.test(u)) {
+    return { kind: 'video', provider: 'direct_audio', label: '🎵 音源ファイル', embedUrl: '', openUrl: u };
+  }
+
+  // その他Webページ・PDF資料リンク
+  return {
+    kind: 'doc',
+    provider: 'web',
+    label: '🔗 参考Web・資料',
+    embedUrl: '',
+    openUrl: u
+  };
+}
+
+/**
+ * 資料カード内の動画プレイヤー／外部リンクバーHTMLを生成する
+ */
+function renderLibraryMediaBoxHTML(item) {
+  if (!item || !item.url) return '';
+  const info = parseLibraryMediaUrl(item.url);
+  if (!info.openUrl) return '';
+  const isPlaying = ui.playingLibId === item.id;
+  const canInlinePlay = Boolean(info.embedUrl) || info.provider === 'direct_video' || info.provider === 'direct_audio';
+
+  return `
+    <div class="p-2.5 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-2">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <span class="text-[11px] font-extrabold text-slate-700 truncate">${esc(info.label)}</span>
+        <div class="flex items-center gap-1.5 shrink-0">
+          ${canInlinePlay ? `
+            <button type="button" data-lib-play="${esc(item.id)}"
+              class="lib-play-btn px-2.5 py-1 rounded-xl ${isPlaying ? 'bg-slate-700 text-white' : 'bg-emerald-600 hover:bg-emerald-700 text-white'} text-[10px] font-extrabold transition">
+              ${isPlaying ? '⏹️ 閉じる' : '▶️ ここで再生'}
+            </button>
+          ` : ''}
+          <a href="${esc(info.openUrl)}" target="_blank" rel="noopener noreferrer"
+            class="px-2.5 py-1 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-indigo-700 text-[10px] font-extrabold">
+            🔗 別タブで開く
+          </a>
+        </div>
+      </div>
+      ${(isPlaying && info.embedUrl) ? `
+        <div class="aspect-video w-full rounded-xl overflow-hidden border border-slate-300 bg-black">
+          <iframe src="${esc(info.embedUrl)}" class="w-full h-full"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            allowfullscreen loading="lazy"></iframe>
+        </div>
+      ` : ''}
+      ${(isPlaying && info.provider === 'direct_video') ? `
+        <video controls class="w-full max-h-64 rounded-xl bg-black" src="${esc(info.openUrl)}"></video>
+      ` : ''}
+      ${(isPlaying && info.provider === 'direct_audio') ? `
+        <audio controls class="w-full" src="${esc(info.openUrl)}"></audio>
+      ` : ''}
+    </div>
+  `;
+}
+
+// ----------------------------------------------------------------------------
 // 3. 画面：📚 発声・参考資料ライブラリ（独立ページ ＆ 発声作成内タブ兼用）
 // ----------------------------------------------------------------------------
 
