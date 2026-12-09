@@ -312,6 +312,7 @@
       createPartTarget: 'ソプラノ',
       absenceFilter: 'upcoming',
       playingAudioIds: {},
+      drawerGroups: { view: true, send: false, manage: false },
       mySongParts: loadMySongPartsLocal()
     };
 
@@ -2170,39 +2171,53 @@
       if (canEditExercise()) manageItems.push({ tab: 'createExercise', label: '🤸 今日の発声を作る' });
       if (canEditPartPlan()) manageItems.push({ tab: 'createPart', label: '🎵 パート練習を作る' });
 
-      const renderGroup = (heading, badgeCls, list, activeCls) => `
-        <div class="space-y-1">
-          <p class="px-2 pt-1 text-[10px] font-extrabold tracking-wide ${badgeCls}">${heading}</p>
-          ${list.map(it => `
-            <button type="button" data-d-tab="${it.tab}" class="d-tab-btn w-full px-3 py-2.5 rounded-2xl text-left text-xs font-extrabold transition ${
-              ui.tab === it.tab ? activeCls : 'hover:bg-slate-50 text-slate-800'
-            }">${it.label}</button>
-          `).join('')}
-        </div>
-      `;
+      const renderAccordionGroup = (groupKey, heading, toneCls, activeCls, list, extraHtml = '') => {
+        const isOpen = Boolean(ui.drawerGroups[groupKey]);
+        const hasActive = list.some(it => it.tab === ui.tab);
+        return `
+          <div class="rounded-2xl border ${hasActive ? 'border-slate-300 bg-slate-50/70' : 'border-slate-200/80 bg-white'} overflow-hidden">
+            <button type="button" data-toggle-dgroup="${groupKey}"
+              class="d-group-toggle w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left transition hover:bg-slate-50">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="text-xs font-extrabold ${toneCls} truncate">${heading}</span>
+                <span class="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500 text-[9px] font-extrabold shrink-0">${list.length + (extraHtml ? 1 : 0)}</span>
+              </div>
+              <span class="text-[10px] font-extrabold text-slate-400 shrink-0">${isOpen ? '▲' : '▼'}</span>
+            </button>
+            ${isOpen ? `
+              <div class="px-2 pb-2 pt-0.5 space-y-1 animate-fade">
+                ${list.map(it => `
+                  <button type="button" data-d-tab="${it.tab}" class="d-tab-btn w-full px-3 py-2 rounded-xl text-left text-xs font-extrabold transition ${
+                    ui.tab === it.tab ? activeCls : 'hover:bg-slate-100/80 text-slate-800'
+                  }">${it.label}</button>
+                `).join('')}
+                ${extraHtml}
+              </div>
+            ` : ''}
+          </div>
+        `;
+      };
+
+      const driveBtnHtml = isAdvisor()
+        ? `<button type="button" id="d-drive-cfg-btn" class="w-full px-3 py-2 rounded-xl text-left text-xs font-extrabold bg-amber-50 text-amber-950 border border-amber-200 mt-1">📁 録音保存先（Drive）設定</button>`
+        : '';
 
       const body = document.getElementById('drawer-body');
       body.innerHTML = `
-        <div class="space-y-3.5">
-          ${renderGroup('👀 確認する', 'text-indigo-700', viewItems, 'bg-indigo-50 text-indigo-900 border border-indigo-200')}
-          <div class="border-t border-slate-100"></div>
-          ${renderGroup('📨 送る・連絡する', 'text-rose-700', sendItems, 'bg-rose-50 text-rose-900 border border-rose-200')}
-          ${(manageItems.length || isAdvisor()) ? `
-            <div class="border-t border-slate-100"></div>
-            <div class="space-y-1">
-              <p class="px-2 pt-1 text-[10px] font-extrabold tracking-wide text-violet-700">🛠️ 運営・作成メニュー</p>
-              ${manageItems.map(it => `
-                <button type="button" data-d-tab="${it.tab}" class="d-tab-btn w-full px-3 py-2.5 rounded-2xl text-left text-xs font-extrabold transition ${
-                  ui.tab === it.tab ? 'bg-violet-50 text-violet-900 border border-violet-200' : 'hover:bg-slate-50 text-slate-800'
-                }">${it.label}</button>
-              `).join('')}
-              ${isAdvisor() ? `
-                <button type="button" id="d-drive-cfg-btn" class="w-full px-3 py-2.5 rounded-2xl text-left text-xs font-extrabold bg-amber-50 text-amber-950 border border-amber-200 mt-1">📁 録音保存先（Drive）設定</button>
-              ` : ''}
-            </div>
-          ` : ''}
+        <div class="space-y-2">
+          ${renderAccordionGroup('view', '👀 確認する', 'text-indigo-700', 'bg-indigo-50 text-indigo-900 border border-indigo-200', viewItems)}
+          ${renderAccordionGroup('send', `📨 送る・連絡する${todayAbsCount ? ` (欠席${todayAbsCount})` : ''}`, 'text-rose-700', 'bg-rose-50 text-rose-900 border border-rose-200', sendItems)}
+          ${(manageItems.length || isAdvisor())
+            ? renderAccordionGroup('manage', '🛠️ 運営・作成メニュー', 'text-violet-700', 'bg-violet-50 text-violet-900 border border-violet-200', manageItems, driveBtnHtml)
+            : ''}
         </div>
       `;
+
+      body.querySelectorAll('.d-group-toggle').forEach(b => b.addEventListener('click', () => {
+        const key = b.dataset.toggleDgroup;
+        ui.drawerGroups[key] = !ui.drawerGroups[key];
+        renderDrawer();
+      }));
       body.querySelectorAll('.d-tab-btn').forEach(b => b.addEventListener('click', () => {
         ui.tab = b.dataset.dTab;
         closeDrawer();
@@ -3658,6 +3673,16 @@
     }
 
     function openDrawer() {
+      const sendTabs = ['record', 'absence', 'advisorBox'];
+      const manageTabs = ['createPlan', 'createExercise', 'createPart'];
+      const activeGroup = sendTabs.includes(ui.tab)
+        ? 'send'
+        : (manageTabs.includes(ui.tab) ? 'manage' : 'view');
+      ui.drawerGroups = {
+        view: activeGroup === 'view',
+        send: activeGroup === 'send',
+        manage: activeGroup === 'manage'
+      };
       renderDrawer();
       document.getElementById('drawer-overlay').classList.remove('hidden');
     }
