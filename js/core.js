@@ -8,8 +8,8 @@
 // ----------------------------------------------------------------------------
 const CFG_URL_KEY = 'choirlog_sb_url';
 const CFG_ANON_KEY = 'choirlog_sb_anon_key';
-const DEFAULT_SUPABASE_URL = '';
-const DEFAULT_SUPABASE_KEY = '';
+const DEFAULT_SUPABASE_URL = 'https://vwjwrdavreykrfazbpsr.supabase.co';
+const DEFAULT_SUPABASE_KEY = 'sb_publishable_IFuMIHrWlZs7UivVAypQhA_-UjJhnoo';
 const SCHOOL_EMAIL_DOMAIN = '@gl.pen-kanagawa.ed.jp';
 
 const PARTS = ['ソプラノ', 'アルト', 'テノール', 'バス'];
@@ -123,9 +123,14 @@ const ui = {
 // ----------------------------------------------------------------------------
 function getStoredConfig() {
   try {
+    const savedUrl = (localStorage.getItem(CFG_URL_KEY) || '').trim();
+    const savedKey = (localStorage.getItem(CFG_ANON_KEY) || '').trim();
+    const validSavedUrl = /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(savedUrl)
+      ? savedUrl.replace(/\/$/, '')
+      : '';
     return {
-      url: localStorage.getItem(CFG_URL_KEY) || DEFAULT_SUPABASE_URL,
-      key: localStorage.getItem(CFG_ANON_KEY) || DEFAULT_SUPABASE_KEY
+      url: validSavedUrl || DEFAULT_SUPABASE_URL,
+      key: (validSavedUrl && savedKey) ? savedKey : DEFAULT_SUPABASE_KEY
     };
   } catch (e) {
     return { url: DEFAULT_SUPABASE_URL, key: DEFAULT_SUPABASE_KEY };
