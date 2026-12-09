@@ -1,76 +1,19 @@
-// ============================================================================
-// ChoirLog 機能モジュール②：本番管理・曲＆マイルストーン・パート割
-// 配置先：js/songs_events.js
-// ============================================================================
-
-window.ChoirViews = window.ChoirViews || {};
-
-// ----------------------------------------------------------------------------
-// 1. パート群判定ヘルパー（群ごとの課題フィルタ・パート割表示用）
-// ----------------------------------------------------------------------------
-
-function resolvePartGroupName(partName) {
-  const name = String(partName || '').trim();
-  for (const [groupLabel, members] of Object.entries(ALL_GROUP_PARTS)) {
-    if (members.includes(name)) return groupLabel.replace('群', '');
-  }
-  if (name.includes('ソプラノ') || /^S\d*$/i.test(name)) return 'ソプラノ';
-  if (name.includes('メゾ') || /^M\d*$/i.test(name)) return 'メゾ';
-  if (name.includes('アルト') || /^A\d*$/i.test(name)) return 'アルト';
-  if (name.includes('テノール') || name.includes('テナー') || /^T\d*$/i.test(name)) return 'テノール';
-  if (name.includes('バリトン') || /^Bar/i.test(name)) return 'バリトン';
-  if (name.includes('バス') || /^B\d*$/i.test(name)) return 'バス';
-  return name || 'その他';
-}
-
-function getEventsForSong(songId) {
-  return getEventsList().filter(ev => Array.isArray(ev.songIds) && ev.songIds.includes(songId));
-}
-
-// ----------------------------------------------------------------------------
-// 2. 画面①：🎤 本番・ステージ予定（生徒・部員向け 本番一覧＆必要曲）
-// ----------------------------------------------------------------------------
-
-function renderEventsView() {
-  const events = getEventsList();
-  const upcomingEvents = events.filter(ev => daysUntil(ev.date) >= 0);
-  const pastEvents = events.filter(ev => daysUntil(ev.date) < 0).reverse();
-
-  const renderEventCard = (ev, isPast = false) => {
-    const cd = countdownBadge(daysUntil(ev.date));
-    const evSongs = getEventSongs(ev);
-    return `
-      <article class="rounded-3xl border ${isPast ? 'bg-slate-50 border-slate-200 opacity-80' : 'bg-white border-slate-200 shadow-sm'} overflow-hidden">
-        <div class="p-4 ${isPast ? 'bg-slate-200/70 text-slate-800' : 'bg-gradient-to-br from-navy-900 via-navy-800 to-indigo-950 text-white'} space-y-1.5">
-          <div class="flex items-start justify-between gap-2">
-            <div class="min-w-0">
-              <p class="text-[10px] font-bold ${isPast ? 'text-slate-600' : 'text-indigo-200'}">📅 ${esc(formatJPDate(ev.date))}</p>
-              <h3 class="text-base font-extrabold leading-snug mt-0.5">${esc(ev.name)}</h3>
-            </div>
-            <span class="px-2.5 py-1 rounded-xl text-[10px] font-extrabold shrink-0 ${cd.cls}">${cd.text}</span>
-          </div>
-          ${ev.venue ? `<p class="text-[11px] font-bold ${isPast ? 'text-slate-600' : 'text-indigo-100'}">📍 ${esc(ev.venue)}</p>` : ''}
-          ${ev.note ? `<p class="text-[11px] ${isPast ? 'text-slate-500' : 'text-indigo-200/90'}">📝 ${esc(ev.note)}</p>` : ''}
-        </div>
-
-        <div class="p-3.5 space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="text-[11px] font-extrabold text-slate-700">🎼 この本番で演奏する曲（${evSongs.length}曲）</span>
-            <span class="text-[10px] text-slate-400">タップで曲ページへ</span>
-          </div>
-          ${evSongs.length ? `
-            <div class="space-y-1.5">
-              ${evSongs.map((s, idx) => {
-                const msList = Array.isArray(s.milestones) ? s.milestones : [];
-                const doneMs = msList.filter(m => m.done).length;
+// ... existing code ...
                 const myPart = (profile?.song_parts || {})[s.id] || '';
                 const partLabel = myPart === '__none__' ? '🚫 不参加' : (myPart ? `🎵 ${myPart}` : 'パート未選択');
+                const attrs = getSongAttrs(s.id);
+                const accLabel = formatAccompanimentLabel(attrs.accompaniment);
                 return `
                   <button type="button" data-open-song-from-ev="${esc(s.id)}"
                     class="open-song-from-ev-btn w-full p-2.5 rounded-2xl bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 text-left flex items-center justify-between gap-2 transition">
                     <div class="min-w-0 flex-1">
-                      <p class="text-xs font-extrabold text-slate-900 truncate">${idx + 1}. ${esc(s.title)}</p>
-                      <div class="flex items-center gap-1.5 flex-wrap mt-1">
+                      <div class="flex items-center gap-1.5">
+                        <span class="w-5 h-5 rounded-lg bg-navy-900 text-white text-[10px] font-extrabold flex items-center justify-center shrink-0">${idx + 1}</span>
+                        <p class="text-xs font-extrabold text-slate-900 truncate">${esc(s.title)}</p>
+                      </div>
+                      <div class="flex items-center gap-1 flex-wrap mt-1 pl-6">
+                        ${attrs.suiteName ? `<span class="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-900 text-[9px] font-extrabold">📚 ${esc(attrs.suiteName)}${attrs.suiteOrder ? ` #${attrs.suiteOrder}` : ''}</span>` : ''}
+                        ${accLabel ? `<span class="px-1.5 py-0.5 rounded-md bg-slate-200/80 text-slate-700 text-[9px] font-extrabold">${esc(accLabel)}</span>` : ''}
                         <span class="px-1.5 py-0.5 rounded-md ${myPart === '__none__' ? 'bg-slate-200 text-slate-600' : (myPart ? 'bg-violet-100 text-violet-900' : 'bg-amber-50 text-amber-800')} text-[9px] font-extrabold">${esc(partLabel)}</span>
                         ${msList.length ? `<span class="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-800 text-[9px] font-extrabold">🚩 目標 ${doneMs}/${msList.length}</span>` : ''}
                       </div>
@@ -79,330 +22,315 @@ function renderEventsView() {
                   </button>
                 `;
               }).join('')}
-            </div>
-          ` : '<p class="text-[11px] text-slate-400 py-2">演奏曲はまだ登録されていません</p>'}
-        </div>
-      </article>
-    `;
-  };
-
-  return `
-    <div class="space-y-3.5 animate-fade">
-      <section class="bg-white rounded-3xl border border-slate-200 p-3.5 flex items-center justify-between gap-2 shadow-sm">
-        <div>
-          <h2 class="text-sm font-extrabold text-slate-900">🎤 本番・ステージ予定</h2>
-          <p class="text-[10px] text-slate-500 mt-0.5">各本番の日程と必要な曲を確認できます（全${events.length}件）</p>
-        </div>
-        <div class="flex items-center gap-1.5 shrink-0">
-          ${isAdvisor() ? `<button type="button" data-jump-tab="manageEvents" class="jump-tab-btn px-2.5 py-1.5 rounded-xl bg-amber-500 text-navy-950 text-[10px] font-extrabold shadow-sm">⚙️ 本番管理</button>` : ''}
-          <button type="button" data-jump-tab="songs" class="jump-tab-btn px-2.5 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-extrabold">🎼 曲一覧へ</button>
-        </div>
-      </section>
-
-      ${upcomingEvents.length ? `
-        <div class="space-y-3">
-          ${upcomingEvents.map(ev => renderEventCard(ev, false)).join('')}
-        </div>
-      ` : `
-        <div class="p-6 rounded-3xl bg-white border border-slate-200 text-center space-y-2">
-          <p class="text-xs font-extrabold text-slate-600">予定されている本番はまだ登録されていません</p>
-          ${isAdvisor() ? `<button type="button" data-jump-tab="manageEvents" class="jump-tab-btn px-4 py-2 rounded-2xl bg-amber-500 text-navy-950 text-xs font-extrabold">🎤 本番を追加する</button>` : ''}
-        </div>
-      `}
-
-      ${pastEvents.length ? `
-        <section class="space-y-2 pt-1">
-          <h3 class="px-1 text-xs font-extrabold text-slate-500">📁 終了した本番（${pastEvents.length}件）</h3>
-          <div class="space-y-2.5">
-            ${pastEvents.map(ev => renderEventCard(ev, true)).join('')}
-          </div>
-        </section>
-      ` : ''}
-    </div>
-  `;
-}
-
-function bindEventsViewEvents() {
-  document.querySelectorAll('.open-song-from-ev-btn').forEach(btn => btn.addEventListener('click', () => {
-    ui.selectedSongId = btn.dataset.openSongFromEv;
-    ui.songIssueFilter = 'all_view';
-    ui.tab = 'songs';
-    renderView();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }));
-}
-
-// ----------------------------------------------------------------------------
-// 3. 画面②：🎼 曲・マイルストーン（曲ごとのパート割・目標・課題）
-// ----------------------------------------------------------------------------
-
+// ... existing code ...
 function renderSongsView() {
   const allActiveSongs = getActiveSongs();
-  let song = allActiveSongs.find(s => s.id === ui.selectedSongId) || allActiveSongs[0] || null;
+  const sortMode = ui.songSortMode || 'suite';
+  const orderedSongs = sortMode === 'suite' ? sortSongsBySuite(allActiveSongs) : allActiveSongs;
+  let song = orderedSongs.find(s => s.id === ui.selectedSongId) || orderedSongs[0] || null;
   if (song) ui.selectedSongId = song.id;
 
   if (!song) {
-    return `
-      <div class="space-y-3.5 animate-fade">
-        <div class="p-6 rounded-3xl bg-white border border-slate-200 text-center space-y-3">
-          <p class="text-sm font-extrabold text-slate-900">🎼 表示できる曲がまだありません</p>
-          <div class="flex justify-center gap-2 flex-wrap">
-            <button type="button" data-jump-tab="events" class="jump-tab-btn px-4 py-2.5 rounded-2xl bg-slate-100 text-slate-700 text-xs font-extrabold">🎤 本番予定を見る</button>
-            ${canEditPartPlan() ? `<button type="button" id="open-song-mgr-btn" class="px-4 py-2.5 rounded-2xl bg-indigo-600 text-white text-xs font-extrabold">🎼 曲を追加する</button>` : ''}
-          </div>
-        </div>
-      </div>
-    `;
-  }
-
+// ... existing code ...
   const songEvents = getEventsForSong(song.id);
+  const songAttrs = getSongAttrs(song.id);
+  const accLabel = formatAccompanimentLabel(songAttrs.accompaniment);
+  const sameSuiteSongs = songAttrs.suiteName
+    ? sortSongsBySuite(allActiveSongs.filter(s => getSongAttrs(s.id).suiteName === songAttrs.suiteName))
+    : [];
+
   const songParts = getSongParts(song);
   const existingGroups = getMajorPartGroupsForSong(song);
-  const savedPart = (profile?.song_parts || {})[song.id] || '';
-  const isNotPart = savedPart === '__none__';
-  const msList = Array.isArray(song.milestones) ? song.milestones : [];
-  const doneMs = msList.filter(m => m.done).length;
-  const pct = msList.length ? Math.round((doneMs / msList.length) * 100) : 0;
-
-  if (
-    ui.songIssueFilter !== 'all_view' &&
-    ui.songIssueFilter !== '__all__' &&
-    !existingGroups.includes(ui.songIssueFilter)
-  ) {
-    ui.songIssueFilter = 'all_view';
-  }
-
-  const allIssues = (db.memos || [])
-    .filter(m => m.kind !== 'exercise' && m.song_id === song.id && m.scope !== 'personal')
-    .sort((a, b) => (a.status !== b.status ? (a.status === 'cleared' ? 1 : -1) : (a.measure_num || 9999) - (b.measure_num || 9999)));
-
+// ... existing code ...
   const shownIssues = allIssues.filter(m => {
     if (ui.songIssueFilter === 'all_view') return true;
     if (ui.songIssueFilter === '__all__') return m.scope === 'all';
     return m.scope === 'part' && resolvePartGroupName(m.target_part) === ui.songIssueFilter;
   });
 
-  return `
-    <div class="space-y-3.5 animate-fade">
-      <section class="bg-white rounded-3xl border border-slate-200 p-3.5 space-y-2.5 shadow-sm">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-extrabold text-slate-800">🎼 曲を選ぶ（全${allActiveSongs.length}曲）</span>
-          <div class="flex items-center gap-1.5">
-            <button type="button" data-jump-tab="events" class="jump-tab-btn px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-extrabold">🎤 本番予定へ</button>
-            ${canEditPartPlan() ? `<button type="button" id="open-song-mgr-btn" class="px-2.5 py-1 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-extrabold">⚙️ 曲管理</button>` : ''}
-          </div>
-        </div>
+  // 組曲ごとのグループ構築
+  const suiteGroups = new Map();
+  const standaloneSongs = [];
+  orderedSongs.forEach(s => {
+    const sn = getSongAttrs(s.id).suiteName;
+    if (sn) {
+      if (!suiteGroups.has(sn)) suiteGroups.set(sn, []);
+      suiteGroups.get(sn).push(s);
+    } else {
+      standaloneSongs.push(s);
+    }
+  });
 
+  const renderSongSelectorHTML = () => {
+    if (sortMode !== 'suite' || suiteGroups.size === 0) {
+      return `
         <div class="flex flex-wrap gap-1.5">
-          ${allActiveSongs.map(s => {
+          ${orderedSongs.map(s => {
             const picked = s.id === song.id;
+            const at = getSongAttrs(s.id);
             return `
               <button type="button" data-pick-song="${esc(s.id)}" class="pick-song-btn px-3 py-1.5 rounded-2xl border text-xs font-extrabold transition ${picked ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm' : 'bg-slate-50 hover:bg-indigo-50 text-slate-800 border-slate-200'}">
-                🎼 ${esc(s.title)}
+                🎼 ${esc(s.title)}${at.suiteName ? ` <span class="text-[10px] opacity-80">(${esc(at.suiteName)})</span>` : ''}
               </button>
             `;
           }).join('')}
         </div>
+      `;
+    }
+    return `
+      <div class="space-y-2">
+        ${[...suiteGroups.entries()].map(([suiteName, list]) => `
+          <div class="p-2.5 rounded-2xl bg-indigo-50/50 border border-indigo-200/80 space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-extrabold text-indigo-950">📚 組曲『${esc(suiteName)}』</span>
+              <span class="text-[10px] font-bold text-indigo-600">${list.length}曲</span>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              ${list.map(s => {
+                const picked = s.id === song.id;
+                const at = getSongAttrs(s.id);
+                return `
+                  <button type="button" data-pick-song="${esc(s.id)}" class="pick-song-btn px-2.5 py-1.5 rounded-xl border text-xs font-extrabold transition ${picked ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm' : 'bg-white hover:bg-indigo-50 text-slate-800 border-indigo-200'}">
+                    ${at.suiteOrder ? `<span class="opacity-75 mr-0.5">${at.suiteOrder}.</span>` : ''}${esc(s.title)}
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `).join('')}
+        ${standaloneSongs.length ? `
+          <div class="p-2.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5">
+            <span class="text-[10px] font-extrabold text-slate-600">🎵 単独曲・その他</span>
+            <div class="flex flex-wrap gap-1.5">
+              ${standaloneSongs.map(s => {
+                const picked = s.id === song.id;
+                return `
+                  <button type="button" data-pick-song="${esc(s.id)}" class="pick-song-btn px-2.5 py-1.5 rounded-xl border text-xs font-extrabold transition ${picked ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm' : 'bg-white hover:bg-indigo-50 text-slate-800 border-slate-200'}">
+                    🎼 ${esc(s.title)}
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  };
+
+  return `
+    <div class="space-y-3.5 animate-fade">
+      <section class="bg-white rounded-3xl border border-slate-200 p-3.5 space-y-2.5 shadow-sm">
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <span class="text-xs font-extrabold text-slate-800">🎼 曲を選ぶ（全${allActiveSongs.length}曲）</span>
+          <div class="flex items-center gap-1.5">
+            <div class="inline-flex bg-slate-100 p-0.5 rounded-xl">
+              <button type="button" data-song-sort="suite" class="song-sort-btn px-2 py-1 rounded-lg text-[10px] font-extrabold ${sortMode === 'suite' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500'}">📚 組曲順</button>
+              <button type="button" data-song-sort="flat" class="song-sort-btn px-2 py-1 rounded-lg text-[10px] font-extrabold ${sortMode === 'flat' ? 'bg-white text-navy-900 shadow-sm' : 'text-slate-500'}">📋 一覧</button>
+            </div>
+            ${canEditPartPlan() ? `<button type="button" id="open-song-mgr-btn" class="px-2.5 py-1 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-extrabold">⚙️ 曲管理</button>` : ''}
+          </div>
+        </div>
+
+        ${renderSongSelectorHTML()}
       </section>
 
       <section class="p-4 rounded-3xl bg-gradient-to-br from-navy-900 via-navy-800 to-indigo-950 text-white shadow-md space-y-2.5">
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0">
+            ${(songAttrs.suiteName || accLabel) ? `
+              <div class="flex items-center gap-1.5 flex-wrap mb-1">
+                ${songAttrs.suiteName ? `<span class="px-2 py-0.5 rounded-lg bg-indigo-500/40 border border-indigo-300/40 text-indigo-100 text-[10px] font-extrabold">📚 組曲『${esc(songAttrs.suiteName)}』${songAttrs.suiteOrder ? ` 第${songAttrs.suiteOrder}曲` : ''}</span>` : ''}
+                ${accLabel ? `<span class="px-2 py-0.5 rounded-lg bg-white/15 text-slate-100 text-[10px] font-extrabold">${esc(accLabel)}</span>` : ''}
+              </div>
+            ` : ''}
             <h2 class="text-base font-extrabold">${esc(song.title)}</h2>
-            <p class="text-[11px] text-indigo-200 mt-0.5">作曲：${esc(song.composer || '未設定')}</p>
+            <p class="text-[11px] text-indigo-200 mt-0.5">
+              ${songAttrs.lyricist ? `作詩：${esc(songAttrs.lyricist)} ／ ` : ''}作曲：${esc(song.composer || '未設定')}
+            </p>
           </div>
-          <button type="button" id="open-part-roster-btn" class="px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[10px] font-extrabold shrink-0">👥 パート割を確認する</button>
+          <div class="flex flex-col items-end gap-1 shrink-0">
+            <button type="button" id="open-part-roster-btn" class="px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[10px] font-extrabold">👥 パート割を見る</button>
+            ${canEditPartPlan() ? `<button type="button" id="edit-cur-song-btn" class="text-[10px] font-bold text-indigo-200 hover:text-white underline">✏️ 曲・組曲属性を編集</button>` : ''}
+          </div>
         </div>
 
-        ${songEvents.length ? `
-          <div class="flex flex-wrap gap-1.5 pt-0.5">
-            ${songEvents.map(ev => {
-              const b = countdownBadge(daysUntil(ev.date));
-              return `
-                <button type="button" data-jump-tab="events" class="jump-tab-btn px-2 py-1 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-[10px] font-extrabold text-white flex items-center gap-1 transition">
-                  <span>🎤 ${esc(ev.name)}（${formatShortDate(ev.date)}）</span>
-                  <span class="px-1.5 py-0.5 rounded text-[9px] ${b.cls}">${b.text}</span>
-                </button>
-              `;
-            }).join('')}
+        ${sameSuiteSongs.length > 1 ? `
+          <div class="pt-1 border-t border-white/10 space-y-1">
+            <p class="text-[9px] font-bold text-indigo-300">📚 同じ組曲の曲へ移動</p>
+            <div class="flex flex-wrap gap-1">
+              ${sameSuiteSongs.map(ss => {
+                const a = getSongAttrs(ss.id);
+                const cur = ss.id === song.id;
+                return `<button type="button" data-pick-song="${esc(ss.id)}" class="pick-song-btn px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${cur ? 'bg-amber-400 text-navy-950' : 'bg-white/10 hover:bg-white/20 text-indigo-100'}">${a.suiteOrder ? `${a.suiteOrder}. ` : ''}${esc(ss.title)}</button>`;
+              }).join('')}
+            </div>
           </div>
         ` : ''}
 
-        <div class="space-y-1">
-          <div class="flex justify-between text-[10px] font-bold text-indigo-200">
-            <span>マイルストーン達成率</span>
-            <span>${doneMs} / ${msList.length}（${pct}%）</span>
-          </div>
-          <div class="w-full h-2 rounded-full bg-white/15 overflow-hidden">
-            <div class="h-full rounded-full bg-gradient-to-r from-emerald-400 to-cyan-300" style="width:${pct}%"></div>
-          </div>
-        </div>
-      </section>
-
-      <section class="p-3.5 rounded-3xl bg-white border border-violet-200 space-y-2 shadow-sm">
-        <div class="flex items-center justify-between">
-          <p class="text-xs font-extrabold text-violet-950">🎵 この曲でのあなたの担当パート</p>
-          <span class="text-[10px] font-bold text-violet-600">${isNotPart ? '🚫 不参加' : (savedPart ? `★ ${esc(savedPart)}` : '未選択')}</span>
-        </div>
-        <div class="flex flex-wrap gap-1.5">
-          ${songParts.map(pt => {
-            const picked = !isNotPart && savedPart === pt;
-            return `<button type="button" data-my-song-part="${esc(pt)}" class="my-song-part-btn px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border ${picked ? 'bg-violet-600 text-white border-violet-600' : 'bg-violet-50 text-violet-900 border-violet-200'}">${picked ? '★ ' : ''}${esc(pt)}</button>`;
-          }).join('')}
-          <button type="button" data-my-song-part="__none__" class="my-song-part-btn px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border ${isNotPart ? 'bg-slate-700 text-white border-slate-700' : 'bg-slate-50 text-slate-500 border-slate-200'}">🚫 不参加</button>
-        </div>
-      </section>
-
-      <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-2.5 shadow-sm">
-        <div class="flex items-center justify-between">
-          <h3 class="text-xs font-extrabold text-slate-900">🚩 中間マイルストーン</h3>
-          ${canEditPartPlan() ? `<button type="button" id="add-ms-btn" class="px-2.5 py-1 rounded-xl bg-indigo-50 text-indigo-700 text-[10px] font-extrabold">＋ 目標追加</button>` : ''}
-        </div>
-        <div class="space-y-2">
-          ${msList.length ? msList.map(ms => `
-            <div class="p-3 rounded-2xl border ${ms.done ? 'bg-emerald-50/50 border-emerald-200' : 'bg-slate-50 border-slate-200'} flex items-center justify-between gap-2">
-              <button type="button" data-toggle-ms="${esc(ms.id)}" class="toggle-ms-btn flex items-center gap-2 text-left flex-1">
-                <span>${ms.done ? '✅' : '⬜'}</span>
-                <span class="text-xs font-extrabold ${ms.done ? 'line-through text-slate-500' : 'text-slate-900'}">${esc(ms.label)}</span>
-              </button>
-              <span class="px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-[10px] font-extrabold text-slate-600 shrink-0">${formatShortDate(ms.due)}迄</span>
-            </div>
-          `).join('') : '<p class="text-center text-xs text-slate-400 py-3">マイルストーンはまだ設定されていません</p>'}
-        </div>
-      </section>
-
-      <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-2.5 shadow-sm">
-        <h3 class="text-xs font-extrabold text-slate-900">📌 この曲の課題（小節数順・${allIssues.length}件）</h3>
-        <div class="flex flex-wrap gap-1">
-          <button type="button" data-sfilter="all_view" class="sfilter-btn px-2.5 py-1 rounded-xl text-[10px] font-extrabold border ${ui.songIssueFilter === 'all_view' ? 'bg-navy-900 text-white border-navy-900' : 'bg-slate-50 text-slate-600 border-slate-200'}">すべて</button>
-          <button type="button" data-sfilter="__all__" class="sfilter-btn px-2.5 py-1 rounded-xl text-[10px] font-extrabold border ${ui.songIssueFilter === '__all__' ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 text-slate-600 border-slate-200'}">🏫 全体</button>
-          ${existingGroups.map(grp => `<button type="button" data-sfilter="${esc(grp)}" class="sfilter-btn px-2.5 py-1 rounded-xl text-[10px] font-extrabold border ${ui.songIssueFilter === grp ? 'bg-violet-600 text-white border-violet-600' : 'bg-slate-50 text-slate-700 border-slate-200'}">${esc(grp)}</button>`).join('')}
-        </div>
-        <div class="space-y-2">
-          ${shownIssues.length ? shownIssues.map(m => `
-            <div class="p-3 rounded-2xl border ${m.status === 'cleared' ? 'bg-slate-50 border-slate-200 opacity-65' : 'bg-white border-slate-200'} space-y-1">
-              <div class="flex items-center justify-between text-[10px]">
-                <div class="flex items-center gap-1.5">
-                  <span class="px-2 py-0.5 rounded bg-navy-900 text-amber-300 font-extrabold">${esc(parseMeasureInfo(m.section).badge)}</span>
-                  <span class="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-extrabold">${m.scope === 'all' ? '🏫 全体' : `🎵 ${esc(m.target_part)}`}</span>
-                </div>
-                <span class="text-slate-400">${esc(m.author_name)}</span>
-              </div>
-              <p class="text-xs font-bold text-slate-900">${esc(m.summary || m.raw_text)}</p>
-            </div>
-          `).join('') : '<p class="text-center text-xs text-slate-400 py-4">該当する課題はまだありません</p>'}
-        </div>
-      </section>
-    </div>
-  `;
-}
-
+        ${songEvents.length ? `
+// ... existing code ...
 function bindSongsEvents() {
+  document.querySelectorAll('.song-sort-btn').forEach(b => b.addEventListener('click', () => {
+    ui.songSortMode = b.dataset.songSort;
+    renderView();
+  }));
   document.querySelectorAll('.pick-song-btn').forEach(b => b.addEventListener('click', () => {
     ui.selectedSongId = b.dataset.pickSong;
     ui.songIssueFilter = 'all_view';
     renderView();
   }));
+  document.getElementById('edit-cur-song-btn')?.addEventListener('click', () => {
+    const song = (db.songs || []).find(s => s.id === ui.selectedSongId);
+    if (song) openSongFormModal(song);
+  });
   document.querySelectorAll('.sfilter-btn').forEach(b => b.addEventListener('click', () => {
-    ui.songIssueFilter = b.dataset.sfilter;
-    renderView();
-  }));
-  document.querySelectorAll('.my-song-part-btn').forEach(b => b.addEventListener('click', async () => {
-    if (!sb) return;
-    const sid = ui.selectedSongId;
-    if (!sid || !profile) return;
-    const nextMap = { ...(profile.song_parts || {}), [sid]: b.dataset.mySongPart };
-    const { error } = await sb.from('profiles').update({ song_parts: nextMap, updated_at: new Date().toISOString() }).eq('id', currentUser.id);
-    if (error) { showToast(error.message, 'error'); return; }
-    profile.song_parts = nextMap;
-    const me = (db.members || []).find(m => m.id === currentUser?.id);
-    if (me) me.song_parts = nextMap;
-    renderView();
-    showToast('担当パートを保存しました', 'success');
-  }));
-  document.getElementById('open-part-roster-btn')?.addEventListener('click', () => {
-    const song = (db.songs || []).find(s => s.id === ui.selectedSongId);
-    if (song) openPartRosterModal(song);
-  });
-  document.getElementById('open-song-mgr-btn')?.addEventListener('click', openSongManagerModal);
-  document.getElementById('add-ms-btn')?.addEventListener('click', () => {
-    const song = (db.songs || []).find(s => s.id === ui.selectedSongId);
-    if (song) openAddMilestoneModal(song);
-  });
-  document.querySelectorAll('.toggle-ms-btn').forEach(b => b.addEventListener('click', async () => {
-    if (!sb || !canEditPartPlan()) return;
-    const song = (db.songs || []).find(s => s.id === ui.selectedSongId);
-    if (!song) return;
-    const ms = (song.milestones || []).find(x => x.id === b.dataset.toggleMs);
-    if (!ms) return;
-    ms.done = !ms.done;
-    const { error } = await sb.from('songs').update({ milestones: song.milestones, updated_at: new Date().toISOString() }).eq('id', song.id);
-    if (error) { showToast(error.message, 'error'); return; }
-    renderView();
-  }));
+// ... existing code ...
+// ----------------------------------------------------------------------------
+// 4. 画面③：🎤 本番・演奏曲を管理する（顧問専用・曲順並べ替え対応）
+// ----------------------------------------------------------------------------
+
+function ensureEventDraft() {
+  const events = getEventsList();
+  const key = ui.editingEventId || '__new__';
+  if (!ui.evDraft || ui.evDraft.loadedKey !== key) {
+    const editingEv = ui.editingEventId ? events.find(e => e.id === ui.editingEventId) : null;
+    ui.evDraft = {
+      loadedKey: key,
+      name: editingEv?.name || '',
+      date: editingEv?.date || offsetDateISO(30),
+      venue: editingEv?.venue || '',
+      note: editingEv?.note || '',
+      songIds: editingEv && Array.isArray(editingEv.songIds) ? [...editingEv.songIds] : []
+    };
+  }
+  return ui.evDraft;
 }
 
-// ----------------------------------------------------------------------------
-// 3. 画面②：🎤 本番・演奏曲を管理する（顧問専用）
-// ----------------------------------------------------------------------------
+function syncEventDraftInputs() {
+  const draft = ensureEventDraft();
+  const nameEl = document.getElementById('ev-name');
+  const dateEl = document.getElementById('ev-date');
+  const venueEl = document.getElementById('ev-venue');
+  const noteEl = document.getElementById('ev-note');
+  if (nameEl) draft.name = nameEl.value;
+  if (dateEl) draft.date = dateEl.value;
+  if (venueEl) draft.venue = venueEl.value;
+  if (noteEl) draft.note = noteEl.value;
+  return draft;
+}
 
 function renderManageEventsView() {
   const events = getEventsList();
-  const allSongs = db.songs || [];
+  const allSongs = sortSongsBySuite(db.songs || []);
   const editingEv = ui.editingEventId ? events.find(e => e.id === ui.editingEventId) : null;
-  const checkedIds = new Set(editingEv ? (editingEv.songIds || []) : []);
+  const draft = ensureEventDraft();
+  const selectedIds = draft.songIds.filter(id => allSongs.some(s => s.id === id));
+  draft.songIds = selectedIds;
+  const selectedSet = new Set(selectedIds);
+  const selectedSongs = selectedIds.map(id => allSongs.find(s => s.id === id)).filter(Boolean);
+  const unselectedSongs = allSongs.filter(s => !selectedSet.has(s.id));
+  const suites = getAllSuiteNames();
 
   return `
     <div class="space-y-3.5 animate-fade">
       <section class="bg-white rounded-3xl border border-amber-300 p-4 space-y-3 shadow-sm">
         <div class="flex items-center justify-between gap-2">
           <div>
-            <h2 class="text-sm font-extrabold text-slate-900">${editingEv ? '✏️ 本番ステージを編集' : '🎤 新しい本番ステージを追加'}</h2>
-            <p class="text-[10px] text-slate-500 mt-0.5">本番ごとに「どの曲を演奏するか」をチェックして紐づけられます</p>
+            <h2 class="text-sm font-extrabold text-slate-900">${editingEv ? '✏️ 本番ステージ・曲順を編集' : '🎤 新しい本番ステージを追加'}</h2>
+            <p class="text-[10px] text-slate-500 mt-0.5">演奏する曲を選び、演奏会ごとのプログラム順（曲順）を自由に並び替えられます</p>
           </div>
           ${editingEv ? `<button type="button" id="cancel-edit-ev-btn" class="px-2.5 py-1 rounded-xl bg-slate-100 text-slate-600 text-[10px] font-extrabold">新規作成に戻る</button>` : ''}
         </div>
 
-        <form id="event-form" class="space-y-2.5">
+        <form id="event-form" class="space-y-3">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
               <label for="ev-name" class="block text-[10px] font-extrabold text-slate-600 mb-1">本番名（大会・演奏会など）</label>
-              <input id="ev-name" type="text" required value="${esc(editingEv?.name || '')}" placeholder="例：高文連 専門部大会 / 定期演奏会"
+              <input id="ev-name" type="text" required value="${esc(draft.name)}" placeholder="例：高文連 専門部大会 / 定期演奏会"
                 class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
             </div>
             <div>
               <label for="ev-date" class="block text-[10px] font-extrabold text-slate-600 mb-1">本番日</label>
-              <input id="ev-date" type="date" required value="${esc(editingEv?.date || offsetDateISO(30))}"
+              <input id="ev-date" type="date" required value="${esc(draft.date)}"
                 class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
             </div>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            <input id="ev-venue" type="text" value="${esc(editingEv?.venue || '')}" placeholder="会場（例：〇〇市民会館・任意）"
+            <input id="ev-venue" type="text" value="${esc(draft.venue)}" placeholder="会場（例：〇〇市民会館・任意）"
               class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-            <input id="ev-note" type="text" value="${esc(editingEv?.note || '')}" placeholder="メモ（集合時間・持ち物など・任意）"
+            <input id="ev-note" type="text" value="${esc(draft.note)}" placeholder="メモ（集合時間・持ち物など・任意）"
               class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
           </div>
 
+          <!-- 1. 選択済み演奏曲（曲順並べ替え） -->
           <div class="p-3 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-2">
-            <div class="flex items-center justify-between">
-              <p class="text-[11px] font-extrabold text-indigo-950">🎼 この本番で演奏する曲を選択</p>
-              <button type="button" id="ev-quick-add-song-btn" class="px-2 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-700 text-[10px] font-extrabold">＋ 新しい曲を追加</button>
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <p class="text-[11px] font-extrabold text-indigo-950">🔢 演奏順・プログラム（${selectedSongs.length}曲）</p>
+              ${selectedSongs.length >= 2 ? `<button type="button" id="ev-sort-suite-btn" class="px-2 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-700 text-[10px] font-extrabold">📚 組曲の順にそろえる</button>` : ''}
             </div>
-            ${allSongs.length ? `
-              <div class="grid grid-cols-1 gap-1.5 max-h-48 overflow-y-auto">
-                ${allSongs.map(s => `
-                  <label class="p-2 rounded-xl bg-white border border-indigo-200/80 flex items-center gap-2 cursor-pointer">
-                    <input type="checkbox" class="ev-song-chk w-4 h-4 accent-indigo-600" value="${esc(s.id)}" ${checkedIds.has(s.id) ? 'checked' : ''}>
-                    <span class="text-xs font-extrabold text-slate-900 flex-1 truncate">${esc(s.title)}</span>
-                    <span class="text-[10px] text-slate-400 shrink-0">${esc(s.composer || '')}</span>
-                  </label>
-                `).join('')}
+            ${selectedSongs.length ? `
+              <div class="space-y-1.5">
+                ${selectedSongs.map((s, idx) => {
+                  const at = getSongAttrs(s.id);
+                  return `
+                    <div class="p-2 rounded-xl bg-white border border-indigo-200 flex items-center justify-between gap-2 shadow-xs">
+                      <div class="flex items-center gap-2 min-w-0 flex-1">
+                        <span class="w-6 h-6 rounded-lg bg-navy-900 text-white text-[11px] font-extrabold flex items-center justify-center shrink-0">${idx + 1}</span>
+                        <div class="min-w-0">
+                          <p class="text-xs font-extrabold text-slate-900 truncate">${esc(s.title)}</p>
+                          ${at.suiteName ? `<p class="text-[10px] font-bold text-indigo-700 truncate">📚 ${esc(at.suiteName)}${at.suiteOrder ? ` 第${at.suiteOrder}曲` : ''}</p>` : ''}
+                        </div>
+                      </div>
+                      <div class="flex items-center gap-1 shrink-0">
+                        <button type="button" data-ev-up="${idx}" ${idx === 0 ? 'disabled' : ''} class="ev-up-btn w-7 h-7 rounded-lg border text-xs font-extrabold ${idx === 0 ? 'bg-slate-50 border-slate-100 text-slate-300' : 'bg-slate-100 hover:bg-indigo-100 border-slate-200 text-slate-700'}">▲</button>
+                        <button type="button" data-ev-down="${idx}" ${idx === selectedSongs.length - 1 ? 'disabled' : ''} class="ev-down-btn w-7 h-7 rounded-lg border text-xs font-extrabold ${idx === selectedSongs.length - 1 ? 'bg-slate-50 border-slate-100 text-slate-300' : 'bg-slate-100 hover:bg-indigo-100 border-slate-200 text-slate-700'}">▼</button>
+                        <button type="button" data-ev-rm="${esc(s.id)}" class="ev-rm-btn w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 text-xs font-extrabold">×</button>
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
               </div>
-            ` : '<p class="text-[11px] text-slate-500">まだ曲が登録されていません。上の「＋ 新しい曲を追加」から作成してください。</p>'}
+            ` : '<p class="text-[11px] text-indigo-700/70 py-2 text-center">下の一覧からこの本番で歌う曲を追加してください</p>'}
+          </div>
+
+          <!-- 2. 曲を追加するエリア（組曲まるごと追加対応） -->
+          <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <p class="text-[11px] font-extrabold text-slate-700">＋ 曲を追加する</p>
+              <button type="button" id="ev-quick-add-song-btn" class="px-2 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-700 text-[10px] font-extrabold">🎼 新しい曲を登録</button>
+            </div>
+
+            ${suites.length ? `
+              <div class="flex flex-wrap gap-1">
+                ${suites.map(sn => {
+                  const suiteSongIds = allSongs.filter(s => getSongAttrs(s.id).suiteName === sn).map(s => s.id);
+                  const allAdded = suiteSongIds.every(id => selectedSet.has(id));
+                  if (allAdded) return '';
+                  return `<button type="button" data-add-suite="${esc(sn)}" class="ev-add-suite-btn px-2 py-1 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-900 text-[10px] font-extrabold">＋ 📚 組曲『${esc(sn)}』をまとめて追加</button>`;
+                }).join('')}
+              </div>
+            ` : ''}
+
+            ${unselectedSongs.length ? `
+              <div class="grid grid-cols-1 gap-1 max-h-44 overflow-y-auto">
+                ${unselectedSongs.map(s => {
+                  const at = getSongAttrs(s.id);
+                  return `
+                    <button type="button" data-ev-add="${esc(s.id)}" class="ev-add-btn p-2 rounded-xl bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 flex items-center justify-between gap-2 text-left transition">
+                      <div class="min-w-0 flex-1">
+                        <p class="text-xs font-extrabold text-slate-900 truncate">＋ ${esc(s.title)}</p>
+                        ${at.suiteName ? `<p class="text-[10px] font-bold text-indigo-600 truncate">📚 ${esc(at.suiteName)}${at.suiteOrder ? ` #${at.suiteOrder}` : ''}</p>` : ''}
+                      </div>
+                      <span class="text-[10px] text-slate-400 shrink-0">${esc(s.composer || '')}</span>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            ` : `<p class="text-[10px] text-slate-400 text-center py-1">${allSongs.length ? '登録済みの曲はすべて追加済みです' : 'まだ曲が登録されていません'}</p>`}
           </div>
 
           <button type="submit" class="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-navy-950 text-xs font-extrabold shadow-md">
-            ${editingEv ? '✅ 本番の変更を保存する' : '🎤 この本番を登録する'}
+            ${editingEv ? '✅ 本番・曲順の変更を保存する' : '🎤 この本番を登録する'}
           </button>
         </form>
       </section>
@@ -426,7 +354,7 @@ function renderManageEventsView() {
                     ${ev.note ? `<p class="text-[10px] text-slate-500">📝 ${esc(ev.note)}</p>` : ''}
                   </div>
                   <div class="flex items-center gap-1 shrink-0">
-                    <button type="button" data-edit-ev="${esc(ev.id)}" class="edit-ev-btn px-2.5 py-1 rounded-xl bg-white border border-slate-300 text-slate-800 text-[10px] font-extrabold">編集</button>
+                    <button type="button" data-edit-ev="${esc(ev.id)}" class="edit-ev-btn px-2.5 py-1 rounded-xl bg-white border border-slate-300 text-slate-800 text-[10px] font-extrabold">編集・曲順</button>
                     <button type="button" data-del-ev="${esc(ev.id)}" class="del-ev-btn px-2.5 py-1 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-[10px] font-extrabold">削除</button>
                   </div>
                 </div>
@@ -447,19 +375,98 @@ function renderManageEventsView() {
 function bindManageEventsEvents() {
   document.getElementById('cancel-edit-ev-btn')?.addEventListener('click', () => {
     ui.editingEventId = '';
+    ui.evDraft = null;
     renderView();
   });
+
   document.getElementById('ev-quick-add-song-btn')?.addEventListener('click', () => {
-    openSongFormModal(null, () => renderView());
+    syncEventDraftInputs();
+    openSongFormModal(null, newSong => {
+      if (newSong && ui.evDraft && !ui.evDraft.songIds.includes(newSong.id)) {
+        ui.evDraft.songIds.push(newSong.id);
+        renderView();
+      }
+    });
   });
+
+  // 曲をプログラムへ追加
+  document.querySelectorAll('.ev-add-btn').forEach(b => b.addEventListener('click', () => {
+    const draft = syncEventDraftInputs();
+    const sid = b.dataset.evAdd;
+    if (sid && !draft.songIds.includes(sid)) draft.songIds.push(sid);
+    renderView();
+  }));
+
+  // 組曲をまるごと順番通りに追加
+  document.querySelectorAll('.ev-add-suite-btn').forEach(b => b.addEventListener('click', () => {
+    const draft = syncEventDraftInputs();
+    const suiteName = b.dataset.addSuite;
+    const suiteSongs = sortSongsBySuite((db.songs || []).filter(s => getSongAttrs(s.id).suiteName === suiteName));
+    suiteSongs.forEach(s => {
+      if (!draft.songIds.includes(s.id)) draft.songIds.push(s.id);
+    });
+    renderView();
+    showToast(`📚 組曲『${suiteName}』を追加しました`, 'success');
+  }));
+
+  // 曲順を1つ上へ
+  document.querySelectorAll('.ev-up-btn').forEach(b => b.addEventListener('click', () => {
+    const draft = syncEventDraftInputs();
+    const idx = Number(b.dataset.evUp);
+    if (idx > 0 && idx < draft.songIds.length) {
+      [draft.songIds[idx - 1], draft.songIds[idx]] = [draft.songIds[idx], draft.songIds[idx - 1]];
+      renderView();
+    }
+  }));
+
+  // 曲順を1つ下へ
+  document.querySelectorAll('.ev-down-btn').forEach(b => b.addEventListener('click', () => {
+    const draft = syncEventDraftInputs();
+    const idx = Number(b.dataset.evDown);
+    if (idx >= 0 && idx < draft.songIds.length - 1) {
+      [draft.songIds[idx], draft.songIds[idx + 1]] = [draft.songIds[idx + 1], draft.songIds[idx]];
+      renderView();
+    }
+  }));
+
+  // 曲をプログラムから外す
+  document.querySelectorAll('.ev-rm-btn').forEach(b => b.addEventListener('click', () => {
+    const draft = syncEventDraftInputs();
+    const sid = b.dataset.evRm;
+    draft.songIds = draft.songIds.filter(id => id !== sid);
+    renderView();
+  }));
+
+  // 選択中の曲を組曲単位で1→2→3…の順に整列（初出位置を保つ）
+  document.getElementById('ev-sort-suite-btn')?.addEventListener('click', () => {
+    const draft = syncEventDraftInputs();
+    const result = [];
+    const placedSuites = new Set();
+    draft.songIds.forEach(sid => {
+      const sn = getSongAttrs(sid).suiteName;
+      if (!sn) {
+        result.push(sid);
+      } else if (!placedSuites.has(sn)) {
+        placedSuites.add(sn);
+        const sameIds = draft.songIds.filter(id => getSongAttrs(id).suiteName === sn);
+        sameIds.sort((a, b) => (getSongAttrs(a).suiteOrder ?? 9999) - (getSongAttrs(b).suiteOrder ?? 9999));
+        result.push(...sameIds);
+      }
+    });
+    draft.songIds = result;
+    renderView();
+    showToast('📚 同じ組曲の曲を曲順どおりに整列しました', 'info');
+  });
+
   document.getElementById('event-form')?.addEventListener('submit', async e => {
     e.preventDefault();
-    const name = document.getElementById('ev-name')?.value.trim() || '';
-    const date = document.getElementById('ev-date')?.value || offsetDateISO(30);
-    const venue = document.getElementById('ev-venue')?.value.trim() || '';
-    const note = document.getElementById('ev-note')?.value.trim() || '';
+    const draft = syncEventDraftInputs();
+    const name = draft.name.trim();
+    const date = draft.date || offsetDateISO(30);
+    const venue = draft.venue.trim();
+    const note = draft.note.trim();
     if (!name) return;
-    const songIds = Array.from(document.querySelectorAll('.ev-song-chk:checked')).map(c => c.value);
+    const songIds = [...draft.songIds];
     const current = getEventsList();
     const isEdit = Boolean(ui.editingEventId);
     const targetId = isEdit ? ui.editingEventId : genId('ev');
@@ -470,18 +477,22 @@ function bindManageEventsEvents() {
     try {
       await saveEventsToSupabase(nextList);
       ui.editingEventId = '';
+      ui.evDraft = null;
       ui.selectedEventId = targetId;
       renderView();
-      showToast(isEdit ? `✅ 本番「${name}」を更新しました` : `🎤 本番「${name}」を追加しました`, 'success');
+      showToast(isEdit ? `✅ 本番「${name}」と曲順を更新しました` : `🎤 本番「${name}」を登録しました`, 'success');
     } catch (err) {
       showToast(`保存エラー: ${err.message || err}`, 'error');
     }
   });
+
   document.querySelectorAll('.edit-ev-btn').forEach(b => b.addEventListener('click', () => {
     ui.editingEventId = b.dataset.editEv;
+    ui.evDraft = null;
     renderView();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }));
+
   document.querySelectorAll('.del-ev-btn').forEach(b => b.addEventListener('click', async () => {
     const id = b.dataset.delEv;
     const current = getEventsList();
@@ -490,7 +501,10 @@ function bindManageEventsEvents() {
     const nextList = current.filter(ev => ev.id !== id);
     try {
       await saveEventsToSupabase(nextList);
-      if (ui.editingEventId === id) ui.editingEventId = '';
+      if (ui.editingEventId === id) {
+        ui.editingEventId = '';
+        ui.evDraft = null;
+      }
       if (ui.selectedEventId === id) ui.selectedEventId = '';
       renderView();
       showToast(`本番「${target.name}」を削除しました`, 'info');
@@ -501,181 +515,89 @@ function bindManageEventsEvents() {
 }
 
 // ----------------------------------------------------------------------------
-// 4. モーダル群（群ごと左右比較パート割・マイルストーン追加・曲編集・曲一覧管理）
-// ----------------------------------------------------------------------------
-
-function openPartRosterModal(song) {
-  const parts = getSongParts(song);
-  const members = (db.members || []).filter(m => m.role !== 'advisor');
-
-  const grouped = new Map();
-  parts.forEach(pt => {
-    const g = resolvePartGroupName(pt);
-    if (!grouped.has(g)) grouped.set(g, []);
-    grouped.get(g).push(pt);
-  });
-
-  const groupCardsHTML = [...grouped.entries()].map(([groupName, subParts]) => {
-    const subData = subParts.map(pt => {
-      const list = members.filter(m => ((m.song_parts || {})[song.id] || m.part) === pt);
-      return { pt, list };
-    });
-    const totalInGroup = subData.reduce((sum, x) => sum + x.list.length, 0);
-    const gridCols = subParts.length >= 3 ? 'grid-cols-3' : (subParts.length === 2 ? 'grid-cols-2' : 'grid-cols-1');
-
-    return `
-      <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-extrabold text-violet-950">🎵 ${esc(groupName)}群</span>
-          <span class="px-2 py-0.5 rounded-lg bg-violet-100 text-violet-900 text-[10px] font-extrabold">計 ${totalInGroup}名</span>
-        </div>
-        <div class="grid ${gridCols} gap-2">
-          ${subData.map(({ pt, list }) => `
-            <div class="p-2.5 rounded-xl bg-white border border-violet-200/80 space-y-1">
-              <div class="flex items-center justify-between gap-1 border-b border-slate-100 pb-1">
-                <span class="text-[11px] font-extrabold text-slate-900 truncate">${esc(pt)}</span>
-                <span class="text-[10px] font-extrabold text-indigo-700 shrink-0">${list.length}名</span>
-              </div>
-              <div class="flex flex-wrap gap-1 pt-0.5">
-                ${list.length
-                  ? list.map(m => `<span class="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-800 text-[10px] font-bold">${esc(m.nickname)}</span>`).join('')
-                  : '<span class="text-[10px] text-slate-400">未登録</span>'}
-              </div>
-            </div>
-          `).join('')}
-        </div>
-      </div>
-    `;
-  }).join('');
-
-  openModal(`
-    <div class="space-y-3">
-      <div class="flex items-center justify-between">
-        <h2 class="text-sm font-extrabold text-slate-900">👥 『${esc(song.title)}』パート割一覧</h2>
-        <button type="button" data-close-modal="1" class="w-8 h-8 rounded-full bg-slate-100 font-bold">×</button>
-      </div>
-      <div class="space-y-2.5">${groupCardsHTML}</div>
-    </div>
-  `);
-}
-
-function openAddMilestoneModal(song) {
-  openModal(`
-    <div class="space-y-3">
-      <h2 class="text-sm font-extrabold text-slate-900">🚩 マイルストーン追加（『${esc(song.title)}』）</h2>
-      <input id="ms-lbl" type="text" placeholder="目標内容（例：m.1〜48 暗譜完了）" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
-      <input id="ms-due" type="date" value="${offsetDateISO(7)}" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
-      <div class="flex gap-2">
-        <button type="button" data-close-modal="1" class="flex-1 py-2.5 rounded-2xl bg-slate-100 text-xs font-bold">キャンセル</button>
-        <button type="button" id="ms-save" class="flex-1 py-2.5 rounded-2xl bg-indigo-600 text-white text-xs font-extrabold">追加</button>
-      </div>
-    </div>
-  `, root => {
-    root.querySelector('#ms-save').addEventListener('click', async () => {
-      if (!sb) return;
-      const label = root.querySelector('#ms-lbl').value.trim();
-      if (!label) return;
-      song.milestones = [...(song.milestones || []), { id: genId('ms'), due: root.querySelector('#ms-due').value || offsetDateISO(7), label, done: false }];
-      const { error } = await sb.from('songs').update({ milestones: song.milestones, updated_at: new Date().toISOString() }).eq('id', song.id);
-      if (error) { showToast(error.message, 'error'); return; }
-      closeModal();
-      renderView();
-      showToast('マイルストーンを追加しました', 'success');
-    });
-  });
-}
-
+// 5. モーダル群（群ごと左右比較パート割・マイルストーン追加・曲編集・曲一覧管理）
+// ... existing code ...
 function openSongFormModal(existingSong, onDone) {
   let workingParts = existingSong ? [...getSongParts(existingSong)] : ['ソプラノ', 'アルト', 'テノール', 'バス'];
   let showExtraGroups = workingParts.some(p => p.includes('メゾ') || p.includes('バリトン'));
+  const curAttrs = existingSong ? getSongAttrs(existingSong.id) : { suiteName: '', suiteOrder: null, lyricist: '', accompaniment: '' };
+  const existingSuites = getAllSuiteNames();
 
   openModal(`
     <div class="space-y-3">
-      <h2 class="text-sm font-extrabold text-slate-900">${existingSong ? '✏️ 曲・パート編成の編集' : '🎼 新しい曲を追加'}</h2>
-      <input id="sf-title" type="text" value="${esc(existingSong?.title || '')}" placeholder="曲名（例：信じる）" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
-      <input id="sf-comp" type="text" value="${esc(existingSong?.composer || '')}" placeholder="作曲者（例：松下耕）" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+      <h2 class="text-sm font-extrabold text-slate-900">${existingSong ? '✏️ 曲・組曲属性・パート編成の編集' : '🎼 新しい曲を追加'}</h2>
+      <input id="sf-title" type="text" value="${esc(existingSong?.title || '')}" placeholder="曲名（例：雨 / 信じる）" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
+      <div class="grid grid-cols-2 gap-1.5">
+        <input id="sf-lyricist" type="text" value="${esc(curAttrs.lyricist || '')}" placeholder="作詩（任意）" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+        <input id="sf-comp" type="text" value="${esc(existingSong?.composer || '')}" placeholder="作曲（例：髙田三郎）" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+      </div>
+
+      <!-- 組曲・伴奏などの楽曲属性 -->
+      <div class="p-3 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-2">
+        <p class="text-[11px] font-extrabold text-indigo-950">📚 組曲・伴奏などの属性（任意）</p>
+        <div class="grid grid-cols-[1fr_84px] gap-1.5">
+          <input id="sf-suite" type="text" value="${esc(curAttrs.suiteName || '')}" placeholder="組曲名（例：水のいのち）" class="w-full px-3 py-2 rounded-xl bg-white border border-indigo-200 text-xs font-bold">
+          <input id="sf-suite-order" type="number" min="1" max="99" value="${curAttrs.suiteOrder || ''}" placeholder="何曲目" class="w-full px-2.5 py-2 rounded-xl bg-white border border-indigo-200 text-xs font-bold">
+        </div>
+        ${existingSuites.length ? `
+          <div class="flex flex-wrap gap-1 items-center">
+            <span class="text-[9px] font-bold text-indigo-700">登録済みの組曲：</span>
+            ${existingSuites.map(sn => `<button type="button" data-pick-suite="${esc(sn)}" class="sf-pick-suite px-2 py-0.5 rounded-lg bg-white border border-indigo-200 text-indigo-800 text-[10px] font-extrabold">${esc(sn)}</button>`).join('')}
+          </div>
+        ` : ''}
+        <select id="sf-acc" class="w-full px-3 py-2 rounded-xl bg-white border border-indigo-200 text-xs font-bold">
+          <option value="" ${!curAttrs.accompaniment ? 'selected' : ''}>伴奏形態（未設定）</option>
+          <option value="piano" ${curAttrs.accompaniment === 'piano' ? 'selected' : ''}>🎹 ピアノ伴奏</option>
+          <option value="acapella" ${curAttrs.accompaniment === 'acapella' ? 'selected' : ''}>🎤 無伴奏（ア・カペラ）</option>
+          <option value="other" ${curAttrs.accompaniment === 'other' ? 'selected' : ''}>🎻 連弾・その他伴奏</option>
+        </select>
+      </div>
+
       <div class="p-3 rounded-2xl bg-violet-50/70 border border-violet-200 space-y-2">
         <p class="text-[11px] font-extrabold text-violet-950">🎵 使用パート選択</p>
-        <div class="flex flex-wrap gap-1">
-          ${PART_PRESETS.map(pr => `<button type="button" data-sfpr="${pr.id}" class="sfpr-btn px-2 py-1 rounded-lg bg-white border border-violet-200 text-violet-800 text-[10px] font-extrabold">${esc(pr.label)}</button>`).join('')}
-        </div>
-        <div id="sf-groups-wrap" class="space-y-2"></div>
-      </div>
-      <div class="flex gap-2">
-        <button type="button" data-close-modal="1" class="flex-1 py-2.5 rounded-2xl bg-slate-100 text-xs font-bold">キャンセル</button>
-        <button type="button" id="sf-save" class="flex-1 py-2.5 rounded-2xl bg-indigo-600 text-white text-xs font-extrabold">保存する</button>
-      </div>
-    </div>
-  `, root => {
-    const wrap = root.querySelector('#sf-groups-wrap');
-    const mainGroups = ['ソプラノ群', 'アルト群', 'テノール群', 'バス群'];
-    const extraGroups = ['メゾ群', 'バリトン群'];
-
-    const renderGroupBoxes = () => {
-      const renderBox = (gName) => `
-        <div class="p-2 rounded-xl bg-white border border-violet-200/80 space-y-1">
-          <p class="text-[10px] font-extrabold text-slate-600">${gName}</p>
-          <div class="flex flex-wrap gap-1">
-            ${ALL_GROUP_PARTS[gName].map(pt => {
-              const on = workingParts.includes(pt);
-              return `<button type="button" data-sfpt="${pt}" class="sfpt-btn px-2 py-1 rounded-lg text-[10px] font-extrabold border ${on ? 'bg-violet-600 text-white border-violet-600' : 'bg-slate-50 text-slate-700 border-slate-200'}">${pt}</button>`;
-            }).join('')}
-          </div>
-        </div>
-      `;
-      wrap.innerHTML = `
-        ${mainGroups.map(renderBox).join('')}
-        <button type="button" id="sf-toggle-extra" class="w-full py-1.5 px-2.5 rounded-xl bg-white border border-violet-200 text-[10px] font-extrabold text-violet-800 flex justify-between">
-          <span>🎭 女声・男声用パート（メゾ群・バリトン群）</span>
-          <span>${showExtraGroups ? '▲ 閉じる' : '▼ 開く'}</span>
-        </button>
-        ${showExtraGroups ? extraGroups.map(renderBox).join('') : ''}
-      `;
-      wrap.querySelector('#sf-toggle-extra').addEventListener('click', () => {
-        showExtraGroups = !showExtraGroups;
-        renderGroupBoxes();
-      });
-      wrap.querySelectorAll('.sfpt-btn').forEach(b => b.addEventListener('click', () => {
-        const pt = b.dataset.sfpt;
-        const i = workingParts.indexOf(pt);
-        if (i >= 0) workingParts.splice(i, 1);
-        else workingParts.push(pt);
-        renderGroupBoxes();
-      }));
-    };
+// ... existing code ...
     renderGroupBoxes();
 
-    root.querySelectorAll('.sfpr-btn').forEach(b => b.addEventListener('click', () => {
-      const found = PART_PRESETS.find(p => p.id === b.dataset.sfpr);
-      if (found) {
-        workingParts = [...found.parts];
-        if (workingParts.some(p => p.includes('メゾ') || p.includes('バリトン'))) showExtraGroups = true;
-        renderGroupBoxes();
-      }
+    root.querySelectorAll('.sf-pick-suite').forEach(b => b.addEventListener('click', () => {
+      const inp = root.querySelector('#sf-suite');
+      if (inp) inp.value = b.dataset.pickSuite;
     }));
 
-    root.querySelector('#sf-save').addEventListener('click', async () => {
-      if (!sb) return;
-      const title = root.querySelector('#sf-title').value.trim();
-      if (!title) { showToast('曲名を入力してください', 'warn'); return; }
-      if (!workingParts.length) workingParts = ['ソプラノ', 'アルト', 'テノール', 'バス'];
-      const row = existingSong
-        ? { ...existingSong, title, composer: root.querySelector('#sf-comp').value.trim() || '未設定', parts: workingParts, updated_at: new Date().toISOString() }
-        : { id: genId('song'), title, composer: root.querySelector('#sf-comp').value.trim() || '未設定', event_name: '本番ステージ', target_date: offsetDateISO(30), active: true, parts: workingParts, milestones: [] };
+    root.querySelectorAll('.sfpr-btn').forEach(b => b.addEventListener('click', () => {
+// ... existing code ...
       const { error } = await sb.from('songs').upsert(row);
       if (error) { showToast(error.message, 'error'); return; }
       const idx = db.songs.findIndex(s => s.id === row.id);
       if (idx >= 0) db.songs[idx] = row;
       else db.songs.push(row);
+
+      // 組曲・作詩・伴奏の追加属性を保存
+      const nextAttrs = {
+        ...(db.songAttrs || {}),
+        [row.id]: {
+          suiteName: root.querySelector('#sf-suite')?.value.trim() || '',
+          suiteOrder: parseInt(root.querySelector('#sf-suite-order')?.value || '', 10) || null,
+          lyricist: root.querySelector('#sf-lyricist')?.value.trim() || '',
+          accompaniment: root.querySelector('#sf-acc')?.value || ''
+        }
+      };
+      let attrWarn = false;
+      try {
+        await saveSongAttrsToSupabase(nextAttrs);
+      } catch (attrErr) {
+        attrWarn = true;
+      }
+
       closeModal();
       renderView();
-      showToast(`『${title}』を保存しました`, 'success');
+      showToast(attrWarn ? `『${title}』を保存しました（※組曲属性の保存は顧問権限またはSQL反映後に有効）` : `『${title}』を保存しました`, attrWarn ? 'warn' : 'success');
       if (typeof onDone === 'function') onDone(row);
     });
   });
 }
 
 function openSongManagerModal() {
+  const sortedSongs = sortSongsBySuite(db.songs || []);
   openModal(`
     <div class="space-y-3">
       <div class="flex items-center justify-between">
@@ -684,43 +606,24 @@ function openSongManagerModal() {
       </div>
       <button type="button" id="sm-new-btn" class="w-full py-2.5 rounded-2xl bg-indigo-600 text-white text-xs font-extrabold">＋ 新しい曲を追加する</button>
       <div class="space-y-2">
-        ${(db.songs || []).map(s => `
-          <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
-            <div class="min-w-0">
-              <p class="text-xs font-extrabold text-slate-900 truncate">${esc(s.title)}</p>
-              <p class="text-[10px] text-slate-500">${getSongParts(s).join('・')}</p>
+        ${sortedSongs.map(s => {
+          const at = getSongAttrs(s.id);
+          const acc = formatAccompanimentLabel(at.accompaniment);
+          return `
+            <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex items-center gap-1 flex-wrap">
+                  ${at.suiteName ? `<span class="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-900 text-[9px] font-extrabold">📚 ${esc(at.suiteName)}${at.suiteOrder ? ` #${at.suiteOrder}` : ''}</span>` : ''}
+                  ${acc ? `<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[9px] font-extrabold">${esc(acc)}</span>` : ''}
+                </div>
+                <p class="text-xs font-extrabold text-slate-900 truncate mt-0.5">${esc(s.title)}</p>
+                <p class="text-[10px] text-slate-500">${getSongParts(s).join('・')}</p>
+              </div>
+              <button type="button" data-sm-ed="${esc(s.id)}" class="sm-ed-btn px-2.5 py-1 rounded-xl bg-white border border-slate-300 text-[10px] font-extrabold shrink-0">編集</button>
             </div>
-            <button type="button" data-sm-ed="${esc(s.id)}" class="sm-ed-btn px-2.5 py-1 rounded-xl bg-white border border-slate-300 text-[10px] font-extrabold shrink-0">編集</button>
-          </div>
-        `).join('')}
+          `;
+        }).join('')}
       </div>
     </div>
   `, root => {
-    root.querySelector('#sm-new-btn').addEventListener('click', () => openSongFormModal(null));
-    root.querySelectorAll('.sm-ed-btn').forEach(b => b.addEventListener('click', () => {
-      const s = (db.songs || []).find(x => x.id === b.dataset.smEd);
-      if (s) openSongFormModal(s);
-    }));
-  });
-}
-
-// ----------------------------------------------------------------------------
-// 5. 画面レジストリへ登録
-// ----------------------------------------------------------------------------
-window.ChoirViews.events = {
-  title: '🎤 本番・ステージ予定',
-  render: renderEventsView,
-  bind: bindEventsViewEvents
-};
-
-window.ChoirViews.songs = {
-  title: '🎼 曲・マイルストーン',
-  render: renderSongsView,
-  bind: bindSongsEvents
-};
-
-window.ChoirViews.manageEvents = {
-  title: '🎤 本番・演奏曲を管理する',
-  render: renderManageEventsView,
-  bind: bindManageEventsEvents
-};
+// ... existing code ...
