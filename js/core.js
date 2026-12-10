@@ -1,6 +1,6 @@
 /** ChoirLog Core Engine Module */
 // ============================================================================
-// ChoirLog 共通エンジン：設定・Supabase接続・共通状態・ユーティリティ [v17]
+// ChoirLog 共通エンジン：設定・Supabase接続・共通状態・ユーティリティ [v18]
 // ============================================================================
 // 配置先：js/core.js
 // ============================================================================
@@ -137,9 +137,14 @@ const ui = {
 };
 
 /**
- * ログアウト・アカウント切替時に前ユーザーの編集ドラフトや管理タブ状態をリセットする
+ * ログアウト・アカウント切替時に前ユーザーの編集ドラフトや録音状態を安全にリセットする
  */
 function resetSessionState() {
+  if (ui.isRecording) {
+    try { ui.mediaRecorder?.stop(); } catch (_) {}
+    clearInterval(ui.recTimer);
+    ui.isRecording = false;
+  }
   db.internalMemos = {};
   ui.tab = 'today';
   ui.todaySubTab = 'plan';
@@ -160,15 +165,43 @@ function resetSessionState() {
   ui.playingLibId = '';
   ui.drawerOpenGroup = '';
 }
+
+// ----------------------------------------------------------------------------
+// 3. Supabase 接続・データ一括ロード・共通メタ保存
+// ----------------------------------------------------------------------------
+
+/**
+ * 保存済みのSupabase接続先を取得する（未設定・不正値の場合はデフォルト接続先にフォールバック）
+ */
+function getStoredConfig() {
+  try {
+    const savedUrl = (localStorage.getItem(CFG_URL_KEY) || '').trim();
+    const savedKey = (localStorage.getItem(CFG_ANON_KEY) || '').trim();
+    const url = /^https?:\/\//i.test(savedUrl) ? savedUrl : DEFAULT_SUPABASE_URL;
+    const key = savedKey || DEFAULT_SUPABASE_KEY;
+    return { url, key };
+  } catch (_) {
+    return { url: DEFAULT_SUPABASE_URL, key: DEFAULT_SUPABASE_KEY };
+  }
 }
 
+/**
+ * Supabase接続先をローカルストレージへ保存する
+ */
 function saveStoredConfig(url, key) {
   try {
-    localStorage.setItem(CFG_URL_KEY, String(url || '').trim());
-    localStorage.setItem(CFG_ANON_KEY, String(key || '').trim());
-  } catch (e) {}
+    const cleanUrl = String(url || '').trim();
+    const cleanKey = String(key || '').trim();
+    if (cleanUrl) localStorage.setItem(CFG_URL_KEY, cleanUrl);
+    else localStorage.removeItem(CFG_URL_KEY);
+    if (cleanKey) localStorage.setItem(CFG_ANON_KEY, cleanKey);
+    else localStorage.removeItem(CFG_ANON_KEY);
+  } catch (_) {}
 }
 
+/**
+ * Supabaseクライアントを初期化する
+ */
 function initSupabaseClient() {
   const cfg = getStoredConfig();
   if (!cfg.url || !cfg.key) {
@@ -190,6 +223,9 @@ function initSupabaseClient() {
   }
 }
 
+/**
+ * アプリ起動時・手動同期時に全テーブルの最新データを並列取得する
+ */
 async function loadAllData() {
   if (!sb) return;
   const syncEl = document.getElementById('hdr-sync');
@@ -214,13 +250,20 @@ async function loadAllData() {
       sb.from('exercise_catalog').select('*').order('sort_order', { ascending: true }),
       sb.from('memos').select('*').order('created_at', { ascending: false }).limit(300),
       sb.from('advisor_messages').select('*').order('created_at', { ascending: false }).limit(150),
-      isAdvisor() ? sb.from('advisor_internal_memos').select('*') : Promise.resolve({ data: [] }),
+      isAdvisor() ? sb.from('advisor_internal_memos').select('*') : Promise.resolve({ data: [], error: null }),
       sb.from('absences').select('*').order('target_date', { ascending: true }).limit(200),
       sb.from('profiles').select('id, nickname, part, cohort, role, song_parts, is_approved'),
       sb.from('app_meta').select('*')
     ]);
 
+    const firstErr = [songsRes, plansRes, exRes, catRes, memosRes, advRes, intRes, absRes, profRes, metaRes]
+      .find(r => r && r.error)?.error;
+    if (firstErr) {
+      console.warn('[ChoirLog loadAllData partial warning]', firstErr);
+    }
+
     db.songs = songsRes.data || [];
+
     db.dailyPlans = {};
     (plansRes.data || []).forEach(p => { db.dailyPlans[String(p.date).slice(0, 10)] = p; });
 
@@ -257,15 +300,20 @@ async function loadAllData() {
       db.songAttrs = metaMap.song_attrs;
     }
 
-    if (syncEl) syncEl.textContent = '⚡';
+    if (syncEl) syncEl.textContent = firstErr ? '⚠️' : '⚡';
   } catch (err) {
     if (syncEl) syncEl.textContent = '⚠️';
     showToast(`データ同期エラー：${err.message || err}`, 'error');
   }
 }
 
+/**
+ * 本番・ステージ構成一覧を app_meta(events) へ保存する
+ */
 async function saveEventsToSupabase(nextList) {
-  const sorted = [...nextList].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  if (!sb) throw new Error('データベース未接続です');
+  const sorted = [...(Array.isArray(nextList) ? nextList : [])]
+    .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
   const { error } = await sb.from('app_meta').upsert({
     key: 'events',
     value: sorted,
@@ -276,25 +324,11 @@ async function saveEventsToSupabase(nextList) {
   db.eventsInitialized = true;
 }
 
-    if (syncEl) syncEl.textContent = '⚡';
-  } catch (err) {
-    if (syncEl) syncEl.textContent = '⚠️';
-    showToast(`データ同期エラー：${err.message || err}`, 'error');
-  }
-}
-
-async function saveEventsToSupabase(nextList) {
-  const sorted = [...nextList].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
-  const { error } = await sb.from('app_meta').upsert({
-    key: 'events',
-    value: sorted,
-    updated_at: new Date().toISOString()
-  });
-  if (error) throw error;
-  db.events = sorted;
-}
-
+/**
+ * 曲ごとの組曲名・曲順・作詩・伴奏形態を app_meta(song_attrs) へ保存する
+ */
 async function saveSongAttrsToSupabase(nextMap) {
+  if (!sb) throw new Error('データベース未接続です');
   const cleaned = {};
   Object.entries(nextMap || {}).forEach(([sid, attr]) => {
     if (!attr || typeof attr !== 'object') return;
@@ -315,6 +349,9 @@ async function saveSongAttrsToSupabase(nextMap) {
   db.songAttrs = cleaned;
 }
 
+/**
+ * 発声・参考資料ライブラリを app_meta(voice_library) へ保存する
+ */
 async function saveVoiceLibraryToSupabase(nextList) {
   if (!sb) throw new Error('データベース未接続です');
   const safeList = Array.isArray(nextList) ? nextList : [];
@@ -328,12 +365,26 @@ async function saveVoiceLibraryToSupabase(nextList) {
 }
 
 // ----------------------------------------------------------------------------
-// 4. 権限・メールアドレス補助
+// 4. 権限判定・役割ラベル・メールアドレス補助
 // ----------------------------------------------------------------------------
 function isAdvisor() { return profile?.role === 'advisor'; }
 function canEditPlan() { return ['advisor', 'conductor'].includes(profile?.role); }
 function canEditPartPlan() { return ['advisor', 'conductor', 'partLeader'].includes(profile?.role); }
 function canEditExercise() { return ['advisor', 'exercise', 'conductor'].includes(profile?.role); }
+
+/**
+ * 役割コード（role）を表示用の日本語ラベルに変換する
+ */
+function getRoleLabel(role) {
+  const map = {
+    advisor: '🏫 顧問',
+    conductor: '🎼 学生指揮者',
+    partLeader: '🎵 パーリー',
+    exercise: '🤸 発声・体操担当',
+    member: '🎤 一般部員'
+  };
+  return map[role] || '🎤 一般部員';
+}
 
 /**
  * つぶやき・課題のピン留め／解決ステータスを変更できる権限（投稿者本人・学指揮・パーリー・顧問）
@@ -343,6 +394,9 @@ function canManageMemo(m) {
   return Boolean((m.author_id && currentUser?.id && m.author_id === currentUser.id) || canEditPartPlan());
 }
 
+/**
+ * @前のみのID入力時に学校ドメインを自動補完する
+ */
 function normalizeSchoolEmail(raw) {
   const v = String(raw || '').trim();
   if (!v) return '';
@@ -395,6 +449,7 @@ function daysUntil(iso) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const target = new Date(String(iso).slice(0, 10) + 'T00:00:00');
+  if (Number.isNaN(target.getTime())) return 999;
   return Math.round((target - today) / 86400000);
 }
 
@@ -631,7 +686,7 @@ function parseMeasureInfo(section) {
 }
 
 // ----------------------------------------------------------------------------
-// 7. 汎用UIヘルパー（エスケープ・ID・バッジ・トースト・モーダル）
+// 7. 汎用UIヘルパー（エスケープ・ID・バッジ・トースト・モーダル・クリップボード）
 // ----------------------------------------------------------------------------
 function esc(str) {
   return String(str ?? '')
