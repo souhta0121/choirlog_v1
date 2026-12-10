@@ -1,5 +1,5 @@
 // ============================================================================
-// ChoirLog 機能モジュール：今日の練習計画 ＆ 全体予定作成 [v12]
+// ChoirLog 機能モジュール：今日の練習計画 ＆ 全体予定作成 [v16]
 // ============================================================================
 // 配置先：js/today_plans.js（※発声作成・パート練習作成は js/exercise_part.js へ分離済み）
 // ============================================================================
@@ -16,6 +16,9 @@ function renderTodayView() {
   const ex = getTodayExercise();
   const sub = ui.todaySubTab || 'plan';
   const nextEv = typeof getNextEvent === 'function' ? getNextEvent() : null;
+  const nextEvStages = (nextEv && typeof hasEventStages === 'function' && hasEventStages(nextEv) && typeof getEventStagesWithSongs === 'function')
+    ? getEventStagesWithSongs(nextEv)
+    : [];
   const nextEvSongs = nextEv ? getEventSongs(nextEv) : [];
   const cd = nextEv ? countdownBadge(daysUntil(nextEv.date)) : null;
   const durText = (dp.practice_start && dp.practice_end) ? formatDur(dp.practice_start, dp.practice_end) : '';
@@ -55,7 +58,21 @@ function renderTodayView() {
               本番一覧を見る ›
             </button>
           </div>
-          ${nextEvSongs.length ? `
+          ${nextEvStages.length ? `
+            <div class="space-y-1.5 pt-1.5 border-t border-white/10">
+              ${nextEvStages.filter(st => st.songs.length > 0).map(st => `
+                <div class="flex items-center gap-1 flex-wrap">
+                  <span class="px-1.5 py-0.5 rounded-md bg-indigo-500/40 border border-indigo-300/30 text-[9px] font-extrabold text-indigo-100 shrink-0">${esc(st.label)}</span>
+                  ${st.songs.map((s, idx) => `
+                    <button type="button" data-today-song="${esc(s.id)}"
+                      class="today-song-btn px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-extrabold text-indigo-100 transition">
+                      ${idx + 1}. ${esc(s.title)}
+                    </button>
+                  `).join('')}
+                </div>
+              `).join('')}
+            </div>
+          ` : (nextEvSongs.length ? `
             <div class="flex flex-wrap gap-1.5 pt-1 border-t border-white/10">
               ${nextEvSongs.map((s, idx) => `
                 <button type="button" data-today-song="${esc(s.id)}"
@@ -64,7 +81,7 @@ function renderTodayView() {
                 </button>
               `).join('')}
             </div>
-          ` : ''}
+          ` : '')}
         </section>
       ` : (isAdvisor() ? `
         <section class="p-3.5 rounded-3xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2">
@@ -719,4 +736,3 @@ window.ChoirViews.createPlan = {
   render: renderCreatePlanView,
   bind: bindCreatePlanEvents
 };
-// --- End of today_plans.js ---
