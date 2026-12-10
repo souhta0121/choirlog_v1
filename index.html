@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- ChoirLog Web Application v12 -->
+<!-- ChoirLog Web Application v13 -->
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
@@ -89,7 +89,7 @@
         </div>
 
         <div id="su-advisor-guide" class="hidden p-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-[11px] text-amber-950 leading-relaxed">
-          <strong>🏫 顧問の初回登録：</strong>先生ご自身のメールアドレスと任意のログインパスワード（6文字以上）を決め、顧問パスワード（初期設定：<code class="px-1 py-0.5 rounded bg-white font-extrabold">adchoir26</code>）を入力してください。
+          <strong>🏫 顧問の初回登録：</strong>先生ご自身のメールアドレスと任意のログインパスワード（6文字以上）を決め、管理者用の「顧問パスワード」を入力してください。
         </div>
 
         <div>
@@ -150,10 +150,10 @@
       <!-- 合言葉有効化フォーム -->
       <form id="activate-form" class="space-y-3 hidden">
         <div class="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-[11px] text-amber-950 font-bold leading-relaxed">
-          アカウント作成は完了しています。最後に合言葉（顧問の先生は顧問パスワード <code class="px-1 py-0.5 rounded bg-white">adchoir26</code>）を入力して有効化してください。
+          アカウント作成は完了しています。最後に部員合言葉（顧問の先生は顧問パスワード）を入力して有効化してください。
         </div>
         <div class="relative">
-          <input id="act-passcode" type="password" required placeholder="合言葉 / 顧問パスワード (adchoir26)" class="w-full pl-3.5 pr-11 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-semibold">
+          <input id="act-passcode" type="password" required placeholder="部員合言葉 / 顧問パスワードを入力" class="w-full pl-3.5 pr-11 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-semibold">
           <button type="button" data-toggle-pw="act-passcode" class="pw-eye-btn absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-xl text-slate-500 hover:bg-slate-200/70 flex items-center justify-center text-sm" aria-label="表示切替">👁️</button>
         </div>
         <input id="act-nick" type="text" maxlength="16" placeholder="表示名（例：佐藤 / 顧問）" class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-semibold">
@@ -257,14 +257,14 @@
   </script>
 
   <!-- ==================== JavaScript モジュール群 ==================== -->
-  <script src="js/core.js?v=12"></script>
-  <script src="js/absence_advisor.js?v=12"></script>
-  <script src="js/events.js?v=12"></script>
-  <script src="js/songs_events.js?v=12"></script>
-  <script src="js/record_diary.js?v=12"></script>
-  <script src="js/today_plans.js?v=12"></script>
-  <script src="js/exercise_part.js?v=12"></script>
-  <script src="js/library.js?v=12"></script>
-  <script src="js/app.js?v=12"></script>
+  <script src="js/core.js?v=13"></script>
+  <script src="js/absence_advisor.js?v=13"></script>
+  <script src="js/events.js?v=13"></script>
+  <script src="js/songs_events.js?v=13"></script>
+  <script src="js/record_diary.js?v=13"></script>
+  <script src="js/today_plans.js?v=13"></script>
+  <script src="js/exercise_part.js?v=13"></script>
+  <script src="js/library.js?v=13"></script>
+  <script src="js/app.js?v=13"></script>
 </body>
 </html>
