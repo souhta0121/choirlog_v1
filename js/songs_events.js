@@ -1,5 +1,5 @@
 // ============================================================================
-// ChoirLog 機能モジュール②：本番・ステージ予定 / 曲・マイルストーン / 本番管理・パート割 [v10]
+// ChoirLog 機能モジュール②：本番・ステージ予定 / 曲・マイルストーン / 本番管理・パート割 [v11]
 // ============================================================================
 // 配置先：js/songs_events.js
 // ============================================================================
@@ -214,7 +214,7 @@ function renderSongsView() {
         ${canEditPartPlan() ? `
           <div class="flex justify-center gap-2">
             <button type="button" id="empty-add-song-btn" class="px-4 py-2 rounded-2xl bg-indigo-600 text-white text-xs font-extrabold shadow-sm">＋ 新しい曲を追加する</button>
-            <button type="button" id="open-song-mgr-btn" class="px-3 py-2 rounded-2xl bg-slate-100 text-slate-700 text-xs font-extrabold">⚙️ 曲管理</button>
+            <button type="button" id="open-song-mgr-btn" class="px-3 py-2 rounded-2xl bg-slate-100 text-slate-700 text-xs font-extrabold">⚙️ 曲一覧・削除</button>
           </div>
         ` : ''}
       </div>
@@ -330,7 +330,7 @@ function renderSongsView() {
               <button type="button" data-song-sort="suite" class="song-sort-btn px-2 py-1 rounded-lg text-[10px] font-extrabold ${sortMode === 'suite' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500'}">📚 組曲順</button>
               <button type="button" data-song-sort="flat" class="song-sort-btn px-2 py-1 rounded-lg text-[10px] font-extrabold ${sortMode === 'flat' ? 'bg-white text-navy-900 shadow-sm' : 'text-slate-500'}">📋 一覧</button>
             </div>
-            ${canEditPartPlan() ? `<button type="button" id="open-song-mgr-btn" class="px-2.5 py-1 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-extrabold">⚙️ 曲管理</button>` : ''}
+            ${canEditPartPlan() ? `<button type="button" id="open-song-mgr-btn" class="px-2.5 py-1 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-extrabold">⚙️ 曲の追加・削除</button>` : ''}
           </div>
         </div>
         ${renderSongSelectorHTML()}
@@ -713,9 +713,12 @@ function renderManageEventsView() {
 
           <!-- 2. 曲を追加するエリア（組曲まるごと追加対応） -->
           <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
-            <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
               <p class="text-[11px] font-extrabold text-slate-700">＋ 曲を追加する</p>
-              <button type="button" id="ev-quick-add-song-btn" class="px-2 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-700 text-[10px] font-extrabold">🎼 新しい曲を登録</button>
+              <div class="flex items-center gap-1">
+                <button type="button" id="ev-quick-add-song-btn" class="px-2 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-700 text-[10px] font-extrabold">🎼 新しい曲を登録</button>
+                <button type="button" id="ev-open-song-mgr-btn" class="px-2 py-1 rounded-lg bg-white border border-slate-300 text-slate-700 text-[10px] font-extrabold">⚙️ 曲一覧・削除</button>
+              </div>
             </div>
 
             ${suites.length ? `
@@ -805,6 +808,11 @@ function bindManageEventsEvents() {
         renderView();
       }
     });
+  });
+
+  document.getElementById('ev-open-song-mgr-btn')?.addEventListener('click', () => {
+    syncEventDraftInputs();
+    openSongManagerModal();
   });
 
   document.querySelectorAll('.ev-add-btn').forEach(b => b.addEventListener('click', () => {
@@ -1112,13 +1120,63 @@ function openAddMilestoneModal(song) {
 }
 
 /**
+ * 曲をデータベースおよび関連メタ情報（組曲属性・本番の曲リスト等）から安全に完全削除する
+ */
+async function deleteSongCompletely(targetSong) {
+  if (!sb || !targetSong) return false;
+  const { error } = await sb.from('songs').delete().eq('id', targetSong.id);
+  if (error) {
+    showToast(`削除エラー: ${error.message}`, 'error');
+    return false;
+  }
+
+  db.songs = (db.songs || []).filter(s => s.id !== targetSong.id);
+
+  // 組曲・伴奏属性のクリーンアップ
+  if (db.songAttrs && db.songAttrs[targetSong.id]) {
+    const nextAttrs = { ...db.songAttrs };
+    delete nextAttrs[targetSong.id];
+    try {
+      await saveSongAttrsToSupabase(nextAttrs);
+    } catch (_) {
+      db.songAttrs = nextAttrs;
+    }
+  }
+
+  // 本番ステージの演奏曲リストに含まれていれば自動で外す（顧問ログイン時）
+  if (isAdvisor() && Array.isArray(db.events) && db.events.some(ev => Array.isArray(ev.songIds) && ev.songIds.includes(targetSong.id))) {
+    const nextEvents = db.events.map(ev => ({
+      ...ev,
+      songIds: Array.isArray(ev.songIds) ? ev.songIds.filter(id => id !== targetSong.id) : []
+    }));
+    try {
+      await saveEventsToSupabase(nextEvents);
+    } catch (_) {
+      db.events = nextEvents;
+    }
+  }
+
+  // 選択状態や作成中ドラフトからも外す
+  if (ui.evDraft && Array.isArray(ui.evDraft.songIds)) {
+    ui.evDraft.songIds = ui.evDraft.songIds.filter(id => id !== targetSong.id);
+  }
+  if (ui.selectedSongId === targetSong.id) ui.selectedSongId = '';
+  if (Array.isArray(ui.recordTargets)) {
+    ui.recordTargets = ui.recordTargets.filter(id => id !== targetSong.id);
+  }
+  if (ui.searchSongId === targetSong.id) ui.searchSongId = '';
+
+  showToast(`🗑️『${targetSong.title}』を削除しました`, 'info');
+  return true;
+}
+
+/**
  * 🎼 曲・組曲属性・使用パート編成 追加／編集モーダル
  */
 function openSongFormModal(existingSong, onDone) {
   let workingParts = existingSong ? [...getSongParts(existingSong)] : ['ソプラノ', 'アルト', 'テノール', 'バス'];
   let showExtraGroups = workingParts.some(p => p.includes('メゾ') || p.includes('バリトン'));
   let isActiveSong = existingSong ? existingSong.active !== false : true;
-  let confirmDelSong = false;
   const curAttrs = existingSong ? getSongAttrs(existingSong.id) : { suiteName: '', suiteOrder: null, lyricist: '', accompaniment: '' };
   const existingSuites = getAllSuiteNames();
 
@@ -1187,11 +1245,22 @@ function openSongFormModal(existingSong, onDone) {
         ` : ''}
 
         <div class="flex items-center gap-2 pt-1">
-          ${(existingSong && isAdvisor()) ? `<button type="button" id="sf-del-song-btn" class="px-3 py-2.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-extrabold shrink-0">削除</button>` : ''}
+          ${(existingSong && canEditPartPlan()) ? `<button type="button" id="sf-del-song-btn" class="px-3 py-2.5 rounded-2xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-extrabold shrink-0 transition">🗑️ 削除</button>` : ''}
           <button type="submit" class="flex-1 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-md">
             ${existingSong ? '✅ 曲の変更を保存する' : '🎼 この曲を登録する'}
           </button>
         </div>
+
+        ${(existingSong && canEditPartPlan()) ? `
+          <div id="sf-del-confirm-box" class="hidden p-3 rounded-2xl bg-rose-50 border border-rose-300 space-y-2">
+            <p class="text-[11px] font-extrabold text-rose-900">⚠️『${esc(existingSong.title)}』を完全に削除しますか？</p>
+            <p class="text-[10px] text-rose-700 leading-relaxed">間違えて追加した曲や不要なデモ曲を完全に消去します（※歌い終わった曲を残したまま隠したい場合は、上のチェックを外して保存してください）。</p>
+            <div class="grid grid-cols-2 gap-2">
+              <button type="button" id="sf-del-cancel-btn" class="py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-extrabold">キャンセル</button>
+              <button type="button" id="sf-del-exec-btn" class="py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-sm">🗑️ 完全に削除する</button>
+            </div>
+          </div>
+        ` : ''}
       </form>
     </div>
   `, root => {
@@ -1262,22 +1331,26 @@ function openSongFormModal(existingSong, onDone) {
       renderGroupBoxes();
     }));
 
-    root.querySelector('#sf-del-song-btn')?.addEventListener('click', async e => {
+    const delConfirmBox = root.querySelector('#sf-del-confirm-box');
+    root.querySelector('#sf-del-song-btn')?.addEventListener('click', () => {
+      delConfirmBox?.classList.toggle('hidden');
+    });
+    root.querySelector('#sf-del-cancel-btn')?.addEventListener('click', () => {
+      delConfirmBox?.classList.add('hidden');
+    });
+    root.querySelector('#sf-del-exec-btn')?.addEventListener('click', async e => {
+      if (!existingSong) return;
       const btn = e.currentTarget;
-      if (!confirmDelSong) {
-        confirmDelSong = true;
-        btn.textContent = '本当に削除？';
-        btn.className = 'px-3 py-2.5 rounded-2xl bg-rose-600 text-white text-xs font-extrabold shrink-0';
-        return;
+      btn.disabled = true;
+      btn.textContent = '削除中...';
+      const ok = await deleteSongCompletely(existingSong);
+      if (ok) {
+        closeModal();
+        renderView();
+      } else {
+        btn.disabled = false;
+        btn.textContent = '🗑️ 完全に削除する';
       }
-      if (!sb || !existingSong) return;
-      const { error } = await sb.from('songs').delete().eq('id', existingSong.id);
-      if (error) { showToast(error.message, 'error'); return; }
-      db.songs = (db.songs || []).filter(s => s.id !== existingSong.id);
-      if (ui.selectedSongId === existingSong.id) ui.selectedSongId = '';
-      closeModal();
-      renderView();
-      showToast(`『${existingSong.title}』を削除しました`, 'info');
     });
 
     root.querySelector('#song-modal-form').addEventListener('submit', async e => {
@@ -1338,26 +1411,44 @@ function openSongFormModal(existingSong, onDone) {
 }
 
 /**
- * ⚙️ 曲一覧・管理モーダル（アーカイブ曲の再表示にも対応）
+ * ⚙️ 曲一覧・追加・削除モーダル（一覧から連続削除＆アーカイブ曲の再表示に対応）
  */
 function openSongManagerModal() {
-  const sortedSongs = sortSongsBySuite(db.songs || []);
+  let pendingDeleteId = '';
+
   openModal(`
     <div class="space-y-3">
       <div class="flex items-center justify-between">
-        <h2 class="text-sm font-extrabold text-slate-900">🎼 曲一覧・管理（全${sortedSongs.length}曲）</h2>
+        <h2 id="sm-modal-title" class="text-sm font-extrabold text-slate-900">🎼 曲一覧・追加・削除</h2>
         <button type="button" data-close-modal="1" class="w-8 h-8 rounded-full bg-slate-100 font-bold">×</button>
       </div>
       <button type="button" id="sm-new-btn" class="w-full py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm">
         ＋ 新しい曲を追加する
       </button>
-      <div class="space-y-2 max-h-80 overflow-y-auto">
-        ${sortedSongs.length ? sortedSongs.map(s => {
-          const at = getSongAttrs(s.id);
-          const acc = formatAccompanimentLabel(at.accompaniment);
-          const isArchived = s.active === false;
-          return `
-            <div class="p-3 rounded-2xl ${isArchived ? 'bg-slate-100 opacity-70' : 'bg-slate-50'} border border-slate-200 flex items-center justify-between gap-2">
+      <div id="sm-list-wrap" class="space-y-2 max-h-80 overflow-y-auto"></div>
+    </div>
+  `, root => {
+    const titleEl = root.querySelector('#sm-modal-title');
+    const listWrap = root.querySelector('#sm-list-wrap');
+    const canManage = canEditPartPlan();
+
+    const drawList = () => {
+      const sortedSongs = sortSongsBySuite(db.songs || []);
+      if (titleEl) titleEl.textContent = `🎼 曲一覧・追加・削除（全${sortedSongs.length}曲）`;
+
+      if (!sortedSongs.length) {
+        listWrap.innerHTML = '<p class="text-center text-xs text-slate-400 py-5">曲が登録されていません</p>';
+        return;
+      }
+
+      listWrap.innerHTML = sortedSongs.map(s => {
+        const at = getSongAttrs(s.id);
+        const acc = formatAccompanimentLabel(at.accompaniment);
+        const isArchived = s.active === false;
+        const isConfirming = pendingDeleteId === s.id;
+        return `
+          <div class="p-3 rounded-2xl ${isConfirming ? 'bg-rose-50 border-rose-300' : (isArchived ? 'bg-slate-100 opacity-75 border-slate-200' : 'bg-slate-50 border-slate-200')} border space-y-2">
+            <div class="flex items-center justify-between gap-2">
               <div class="min-w-0">
                 <div class="flex items-center gap-1 flex-wrap">
                   ${isArchived ? '<span class="px-1.5 py-0.5 rounded bg-slate-300 text-slate-700 text-[9px] font-extrabold">非表示中</span>' : ''}
@@ -1365,20 +1456,52 @@ function openSongManagerModal() {
                   ${acc ? `<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[9px] font-extrabold">${esc(acc)}</span>` : ''}
                 </div>
                 <p class="text-xs font-extrabold text-slate-900 truncate mt-0.5">${esc(s.title)}</p>
-                <p class="text-[10px] text-slate-500">${esc(getSongParts(s).join('・'))}</p>
+                <p class="text-[10px] text-slate-500 truncate">${esc(getSongParts(s).join('・'))}</p>
               </div>
-              <button type="button" data-sm-ed="${esc(s.id)}" class="sm-ed-btn px-2.5 py-1 rounded-xl bg-white border border-slate-300 text-[10px] font-extrabold shrink-0">編集</button>
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" data-sm-ed="${esc(s.id)}" class="sm-ed-btn px-2.5 py-1 rounded-xl bg-white border border-slate-300 text-slate-800 text-[10px] font-extrabold">編集</button>
+                ${canManage ? `<button type="button" data-sm-del="${esc(s.id)}" class="sm-del-btn px-2 py-1 rounded-xl ${isConfirming ? 'bg-slate-200 text-slate-700' : 'bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700'} text-[10px] font-extrabold">${isConfirming ? '戻す' : '🗑️ 削除'}</button>` : ''}
+              </div>
             </div>
-          `;
-        }).join('') : '<p class="text-center text-xs text-slate-400 py-4">曲が登録されていません</p>'}
-      </div>
-    </div>
-  `, root => {
+            ${isConfirming ? `
+              <div class="pt-1.5 border-t border-rose-200 flex items-center justify-between gap-2">
+                <span class="text-[10px] font-extrabold text-rose-800">『${esc(s.title)}』を完全に削除しますか？</span>
+                <button type="button" data-sm-del-exec="${esc(s.id)}" class="sm-del-exec-btn px-3 py-1 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-extrabold shrink-0 shadow-sm">本当に削除する</button>
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('');
+
+      listWrap.querySelectorAll('.sm-ed-btn').forEach(b => b.addEventListener('click', () => {
+        const target = (db.songs || []).find(s => s.id === b.dataset.smEd);
+        if (target) openSongFormModal(target);
+      }));
+
+      listWrap.querySelectorAll('.sm-del-btn').forEach(b => b.addEventListener('click', () => {
+        const id = b.dataset.smDel;
+        pendingDeleteId = pendingDeleteId === id ? '' : id;
+        drawList();
+      }));
+
+      listWrap.querySelectorAll('.sm-del-exec-btn').forEach(b => b.addEventListener('click', async () => {
+        const target = (db.songs || []).find(s => s.id === b.dataset.smDelExec);
+        if (!target) return;
+        b.disabled = true;
+        b.textContent = '削除中...';
+        const ok = await deleteSongCompletely(target);
+        pendingDeleteId = '';
+        if (ok) {
+          drawList();
+          renderView();
+        } else {
+          drawList();
+        }
+      }));
+    };
+
     root.querySelector('#sm-new-btn')?.addEventListener('click', () => openSongFormModal(null));
-    root.querySelectorAll('.sm-ed-btn').forEach(b => b.addEventListener('click', () => {
-      const target = (db.songs || []).find(s => s.id === b.dataset.smEd);
-      if (target) openSongFormModal(target);
-    }));
+    drawList();
   });
 }
 
