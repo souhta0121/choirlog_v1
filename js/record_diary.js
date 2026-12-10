@@ -1,5 +1,6 @@
+/** ChoirLog Record, Voices & Diary Search Module */
 // ============================================================================
-// ChoirLog 機能モジュール③：つぶやく・録音 / みんなのつぶやき / 練習日誌・過去検索 [v10]
+// ChoirLog 機能モジュール③：つぶやく・録音 / みんなのつぶやき / 練習日誌・過去検索 [v17]
 // ============================================================================
 // 配置先：js/record_diary.js
 // ============================================================================
@@ -62,6 +63,25 @@ async function uploadMediaFileToDrive(blob, fileName, mimeType) {
 // 2. 画面①：✏️ つぶやく・録音する
 // ----------------------------------------------------------------------------
 
+/**
+ * 再描画（曲タグ選択・録音開始/停止・ファイル選択）の前に入力中のテキストを保護する
+ */
+function syncRecordDraftFromDOM() {
+  const rawEl = document.getElementById('rec-raw');
+  const secEl = document.getElementById('rec-section');
+  const urlEl = document.getElementById('rec-drive-url');
+  if (rawEl) ui.recDraftRaw = rawEl.value;
+  if (secEl) ui.recDraftSection = secEl.value;
+  if (urlEl) ui.recDraftDriveUrl = urlEl.value;
+}
+
+function revokeRecPreviewUrl() {
+  if (ui.recUrl) {
+    try { URL.revokeObjectURL(ui.recUrl); } catch (_) {}
+    ui.recUrl = '';
+  }
+}
+
 function renderRecordView() {
   const songs = getActiveSongs();
   const isAuto = ui.recordTargets.length === 0;
@@ -93,11 +113,11 @@ function renderRecordView() {
         <form id="record-form" class="space-y-3">
           <div class="${isOnlyEx ? 'hidden' : ''}">
             <label for="rec-section" class="block text-[10px] font-extrabold text-slate-600 mb-1">小節・練習番号（任意：文中に書けば自動認識）</label>
-            <input id="rec-section" type="text" placeholder="例：24小節〜 / 練習番号B" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
+            <input id="rec-section" type="text" value="${esc(ui.recDraftSection || '')}" placeholder="例：24小節〜 / 練習番号B" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
           </div>
 
           <textarea id="rec-raw" rows="4" placeholder="${isOnlyEx ? '例：今日のユニコーンのあと、ブレスが深くなって高音が出しやすかった！' : '例：24小節、ソプラノの入りが遅れがち。浅く速いブレスを揃えると良くなりそう！'}"
-            class="w-full p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm leading-relaxed"></textarea>
+            class="w-full p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm leading-relaxed">${esc(ui.recDraftRaw || '')}</textarea>
 
           <!-- 録音・ファイル添付 -->
           <div class="p-3 rounded-2xl bg-indigo-50/60 border border-indigo-200 space-y-2">
@@ -114,12 +134,15 @@ function renderRecordView() {
               </div>
             </div>
             ${ui.recUrl ? `
-              <div class="p-2 rounded-xl bg-white border border-indigo-200 flex items-center justify-between gap-2">
-                <span class="text-[10px] font-extrabold text-emerald-700 truncate">✅ 録音準備完了（${esc(ui.recExt)}）</span>
-                <button type="button" id="rec-clear-audio" class="text-[10px] font-bold text-rose-600">削除</button>
+              <div class="p-2.5 rounded-xl bg-white border border-indigo-200 space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[10px] font-extrabold text-emerald-700 truncate">✅ 録音・添付準備完了（${esc(ui.recExt)}）</span>
+                  <button type="button" id="rec-clear-audio" class="text-[10px] font-extrabold text-rose-600">削除</button>
+                </div>
+                <audio controls src="${esc(ui.recUrl)}" class="w-full h-9"></audio>
               </div>
             ` : ''}
-            <input id="rec-drive-url" type="url" placeholder="または Googleドライブ等の共有リンクを貼り付け" class="w-full px-3 py-1.5 rounded-xl bg-white border border-indigo-200 text-xs">
+            <input id="rec-drive-url" type="url" value="${esc(ui.recDraftDriveUrl || '')}" placeholder="または Googleドライブ等の共有リンクを貼り付け" class="w-full px-3 py-1.5 rounded-xl bg-white border border-indigo-200 text-xs">
           </div>
 
           <button type="submit" id="rec-submit-btn" class="w-full py-3.5 rounded-2xl ${isOnlyEx ? 'bg-emerald-600 hover:bg-emerald-700' : 'bg-indigo-600 hover:bg-indigo-700'} text-white text-sm font-extrabold shadow-md transition">
@@ -143,6 +166,7 @@ function renderRecordView() {
 
 function bindRecordEvents() {
   document.querySelectorAll('.rec-chip').forEach(chip => chip.addEventListener('click', () => {
+    syncRecordDraftFromDOM();
     const v = chip.dataset.recChip;
     if (v === 'auto') {
       ui.recordTargets = [];
@@ -155,6 +179,7 @@ function bindRecordEvents() {
   }));
 
   document.getElementById('mic-rec-btn')?.addEventListener('click', async () => {
+    syncRecordDraftFromDOM();
     if (ui.isRecording) {
       try { ui.mediaRecorder?.stop(); } catch (e) {}
       clearInterval(ui.recTimer);
@@ -168,7 +193,9 @@ function bindRecordEvents() {
       const chunks = [];
       mr.ondataavailable = ev => { if (ev.data.size > 0) chunks.push(ev.data); };
       mr.onstop = () => {
+        syncRecordDraftFromDOM();
         stream.getTracks().forEach(t => t.stop());
+        revokeRecPreviewUrl();
         const blob = new Blob(chunks, { type: mr.mimeType || 'audio/webm' });
         ui.recBlob = blob;
         ui.recUrl = URL.createObjectURL(blob);
@@ -195,6 +222,8 @@ function bindRecordEvents() {
   document.getElementById('rec-file-input')?.addEventListener('change', e => {
     const file = e.target.files?.[0];
     if (!file) return;
+    syncRecordDraftFromDOM();
+    revokeRecPreviewUrl();
     ui.recBlob = file;
     ui.recUrl = URL.createObjectURL(file);
     ui.recMime = file.type;
@@ -204,12 +233,14 @@ function bindRecordEvents() {
   });
 
   document.getElementById('rec-clear-audio')?.addEventListener('click', () => {
+    syncRecordDraftFromDOM();
     ui.recBlob = null;
-    ui.recUrl = '';
+    revokeRecPreviewUrl();
     renderView();
   });
 
   document.getElementById('close-last-saved')?.addEventListener('click', () => {
+    syncRecordDraftFromDOM();
     ui.lastSavedMemos = [];
     renderView();
   });
@@ -328,8 +359,11 @@ function bindRecordEvents() {
     }
     db.memos = [...rows, ...db.memos];
     ui.lastSavedMemos = rows;
+    ui.recDraftRaw = '';
+    ui.recDraftSection = '';
+    ui.recDraftDriveUrl = '';
     ui.recBlob = null;
-    ui.recUrl = '';
+    revokeRecPreviewUrl();
     renderView();
     showToast(`✨ ${rows.length}件記録しました！`, 'success');
   });
@@ -342,11 +376,14 @@ function bindRecordEvents() {
 function renderVoicesView() {
   const memos = db.memos || [];
   const songs = db.songs || [];
-  const myMainPart = profile?.part || 'ソプラノ';
+  const hasBasicPart = Boolean(profile?.part && PARTS.includes(profile.part));
+  const myMainPart = hasBasicPart ? profile.part : '';
+  const partTabLabel = (!isAdvisor() && hasBasicPart) ? myMainPart.slice(0, 3) : 'パート';
   const mySongParts = profile?.song_parts || {};
   const allList = memos.filter(m => m.kind !== 'exercise' && m.scope === 'all');
   const partList = memos.filter(m => {
     if (m.kind === 'exercise' || m.scope !== 'part') return false;
+    if (isAdvisor() || !hasBasicPart) return true;
     const assigned = mySongParts[m.song_id];
     if (assigned && assigned !== '__none__' && m.target_part === assigned) return true;
     return m.target_part === myMainPart || String(m.target_part || '').startsWith(myMainPart);
@@ -361,7 +398,7 @@ function renderVoicesView() {
     <div class="space-y-3.5 animate-fade">
       <div class="grid grid-cols-4 gap-1 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm">
         <button type="button" data-vpersp="all" class="vpersp-btn py-2 px-1 rounded-xl text-[11px] font-extrabold ${p === 'all' ? 'bg-navy-900 text-white' : 'text-slate-600'}">🏫 全体(${allList.filter(m => m.status !== 'cleared').length})</button>
-        <button type="button" data-vpersp="part" class="vpersp-btn py-2 px-1 rounded-xl text-[11px] font-extrabold truncate ${p === 'part' ? 'bg-violet-600 text-white' : 'text-slate-600'}">🎵 ${esc(myMainPart.slice(0, 3))}(${partList.filter(m => m.status !== 'cleared').length})</button>
+        <button type="button" data-vpersp="part" class="vpersp-btn py-2 px-1 rounded-xl text-[11px] font-extrabold truncate ${p === 'part' ? 'bg-violet-600 text-white' : 'text-slate-600'}">🎵 ${esc(partTabLabel)}(${partList.filter(m => m.status !== 'cleared').length})</button>
         <button type="button" data-vpersp="personal" class="vpersp-btn py-2 px-1 rounded-xl text-[11px] font-extrabold ${p === 'personal' ? 'bg-indigo-600 text-white' : 'text-slate-600'}">👤 個人(${personalList.filter(m => m.status !== 'cleared').length})</button>
         <button type="button" data-vpersp="exercise" class="vpersp-btn py-2 px-1 rounded-xl text-[11px] font-extrabold ${p === 'exercise' ? 'bg-emerald-600 text-white' : 'text-slate-600'}">🤸 体操(${exList.length})</button>
       </div>
@@ -370,6 +407,7 @@ function renderVoicesView() {
         ${shown.length ? shown.map(m => {
           const songTitle = songs.find(s => s.id === m.song_id)?.title || '';
           const isCleared = m.status === 'cleared';
+          const canManage = typeof canManageMemo === 'function' ? canManageMemo(m) : canEditPartPlan();
           return `
             <article class="p-3.5 rounded-3xl bg-white border ${isCleared ? 'border-slate-200 opacity-65' : 'border-slate-200 shadow-sm'} space-y-2">
               <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -378,15 +416,18 @@ function renderVoicesView() {
                   ${songTitle ? `<span class="px-2 py-0.5 rounded-lg bg-indigo-50 text-indigo-800 text-[10px] font-extrabold">${esc(songTitle)}</span>` : ''}
                   ${m.scope === 'part' && m.target_part ? `<span class="px-2 py-0.5 rounded-lg bg-violet-50 text-violet-800 text-[10px] font-extrabold">${esc(m.target_part)}</span>` : ''}
                   ${m.pinned ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[9px] font-extrabold">⭐ 重要</span>' : ''}
+                  ${(!canManage && isCleared) ? '<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[9px] font-extrabold">解決済</span>' : ''}
                 </div>
                 <span class="text-[10px] text-slate-400">${esc(m.author_name)}・${esc(m.time_label || formatShortDate(m.practice_date))}</span>
               </div>
               <p class="text-xs font-bold text-slate-900 leading-relaxed ${isCleared ? 'line-through text-slate-500' : ''}">${esc(m.summary || m.raw_text)}</p>
               ${renderMediaPlayerHTML(m)}
-              <div class="flex justify-end gap-1.5 pt-1 border-t border-slate-100">
-                <button type="button" data-pin-memo="${esc(m.id)}" class="pin-memo-btn px-2 py-1 rounded-xl text-[10px] font-extrabold ${m.pinned ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-600'}">${m.pinned ? '⭐ ピン解除' : '☆ ピン留め'}</button>
-                ${m.kind !== 'exercise' ? `<button type="button" data-clear-memo="${esc(m.id)}" class="clear-memo-btn px-2.5 py-1 rounded-xl text-[10px] font-extrabold ${isCleared ? 'bg-slate-100 text-slate-600' : 'bg-emerald-50 text-emerald-800'}">${isCleared ? '↩️ 未解決に戻す' : '✅ クリア済'}</button>` : ''}
-              </div>
+              ${canManage ? `
+                <div class="flex justify-end gap-1.5 pt-1 border-t border-slate-100">
+                  <button type="button" data-pin-memo="${esc(m.id)}" class="pin-memo-btn px-2 py-1 rounded-xl text-[10px] font-extrabold ${m.pinned ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-600'}">${m.pinned ? '⭐ ピン解除' : '☆ ピン留め'}</button>
+                  ${m.kind !== 'exercise' ? `<button type="button" data-clear-memo="${esc(m.id)}" class="clear-memo-btn px-2.5 py-1 rounded-xl text-[10px] font-extrabold ${isCleared ? 'bg-slate-100 text-slate-600' : 'bg-emerald-50 text-emerald-800'}">${isCleared ? '↩️ 未解決に戻す' : '✅ クリア済'}</button>` : ''}
+                </div>
+              ` : ''}
             </article>
           `;
         }).join('') : '<div class="p-6 rounded-3xl bg-white border border-slate-200 text-center text-xs text-slate-400">この視点のつぶやきはまだありません</div>'}
@@ -683,4 +724,5 @@ window.ChoirViews.diary = {
   render: renderDiaryAndSearchView,
   bind: bindDiaryAndSearchEvents
 };
-// --- End of record_diary.js ---
+// ============================================================================
+// End of js/record_diary.js
