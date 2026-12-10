@@ -194,196 +194,229 @@ function renderSongsView() {
   };
 
   return `
-    <div class="space-y-3.5 animate-fade">
-      <!-- 曲セレクター（組曲順 / 一覧 切替） -->
-      <section class="bg-white rounded-3xl border border-slate-200 p-3.5 space-y-2.5 shadow-sm">
-        <div class="flex items-center justify-between gap-2 flex-wrap">
-          <span class="text-xs font-extrabold text-slate-800">🎼 曲を選ぶ（取り組み中 ${allActiveSongs.length}曲${archivedCount ? `・非表示${archivedCount}` : ''}）</span>
-          <div class="flex items-center gap-1.5">
-            <div class="inline-flex bg-slate-100 p-0.5 rounded-xl">
-              <button type="button" data-song-sort="suite" class="song-sort-btn px-2 py-1 rounded-lg text-[10px] font-extrabold ${sortMode === 'suite' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500'}">📚 組曲順</button>
-              <button type="button" data-song-sort="flat" class="song-sort-btn px-2 py-1 rounded-lg text-[10px] font-extrabold ${sortMode === 'flat' ? 'bg-white text-navy-900 shadow-sm' : 'text-slate-500'}">📋 一覧</button>
-            </div>
-            ${canEditPartPlan() ? `<button type="button" id="open-song-mgr-btn" class="px-2.5 py-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[10px] font-extrabold">⚙️ 曲の追加・削除</button>` : ''}
-          </div>
-        </div>
-        ${renderSongSelectorHTML()}
-      </section>
-
-      <!-- 選択中の曲ヘッダーカード -->
-      <section class="p-4 rounded-3xl bg-gradient-to-br from-navy-900 via-navy-800 to-indigo-950 text-white shadow-md space-y-2.5">
-        <div class="flex items-start justify-between gap-2">
-          <div class="min-w-0">
-            ${(songAttrs.suiteName || accLabel) ? `
-              <div class="flex items-center gap-1.5 flex-wrap mb-1">
-                ${songAttrs.suiteName ? `<span class="px-2 py-0.5 rounded-lg bg-indigo-500/40 border border-indigo-300/40 text-indigo-100 text-[10px] font-extrabold">📚 組曲『${esc(songAttrs.suiteName)}』${songAttrs.suiteOrder ? ` 第${songAttrs.suiteOrder}曲` : ''}</span>` : ''}
-                ${accLabel ? `<span class="px-2 py-0.5 rounded-lg bg-white/15 text-slate-100 text-[10px] font-extrabold">${esc(accLabel)}</span>` : ''}
+    <div class="space-y-3.5 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-5 items-start animate-fade">
+      <!-- 左カラム（PC/iPad横画面では固定マスターナビ）：曲セレクター ＋ 自分の担当パート ＋ 目標マイルストーン -->
+      <div class="lg:col-span-5 xl:col-span-4 space-y-3.5 lg:sticky lg:top-20">
+        <!-- 曲セレクター（組曲順 / 一覧 切替） -->
+        <section class="bg-white rounded-3xl border border-slate-200 p-3.5 md:p-4 space-y-2.5 shadow-sm">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <span class="text-xs font-extrabold text-slate-800">🎼 曲を選ぶ（取り組み中 ${allActiveSongs.length}曲${archivedCount ? `・非表示${archivedCount}` : ''}）</span>
+            <div class="flex items-center gap-1.5">
+              <div class="inline-flex bg-slate-100 p-0.5 rounded-xl">
+                <button type="button" data-song-sort="suite" class="song-sort-btn px-2 py-1 rounded-lg text-[10px] font-extrabold ${sortMode === 'suite' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500'}">📚 組曲順</button>
+                <button type="button" data-song-sort="flat" class="song-sort-btn px-2 py-1 rounded-lg text-[10px] font-extrabold ${sortMode === 'flat' ? 'bg-white text-navy-900 shadow-sm' : 'text-slate-500'}">📋 一覧</button>
               </div>
-            ` : ''}
-            <h2 class="text-base font-extrabold break-words">${esc(song.title)}</h2>
-            <p class="text-[11px] text-indigo-200 mt-0.5 break-words">
-              ${songAttrs.lyricist ? `作詩：${esc(songAttrs.lyricist)} ／ ` : ''}作曲：${esc(song.composer || '未設定')}
-            </p>
+              ${canEditPartPlan() ? `<button type="button" id="open-song-mgr-btn" class="px-2.5 py-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[10px] font-extrabold">⚙️ 曲の追加・削除</button>` : ''}
+            </div>
           </div>
-          <div class="flex flex-col items-end gap-1 shrink-0">
-            <button type="button" id="open-part-roster-btn" class="px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[10px] font-extrabold">👥 パート割を見る</button>
-            ${canEditPartPlan() ? `<button type="button" id="edit-cur-song-btn" class="text-[10px] font-bold text-indigo-200 hover:text-white underline">✏️ 曲・組曲属性を編集</button>` : ''}
-          </div>
-        </div>
+          ${renderSongSelectorHTML()}
+        </section>
 
-        ${sameSuiteSongs.length > 1 ? `
-          <div class="pt-1.5 border-t border-white/10 space-y-1">
-            <p class="text-[9px] font-bold text-indigo-300">📚 同じ組曲の曲へ移動</p>
-            <div class="flex flex-wrap gap-1">
-              ${sameSuiteSongs.map(ss => {
-                const a = getSongAttrs(ss.id);
-                const cur = ss.id === song.id;
-                return `<button type="button" data-pick-song="${esc(ss.id)}" class="pick-song-btn px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${cur ? 'bg-amber-400 text-navy-950' : 'bg-white/10 hover:bg-white/20 text-indigo-100'}">${a.suiteOrder ? `${a.suiteOrder}. ` : ''}${esc(ss.title)}</button>`;
+        <!-- 自分のこの曲での担当パート選択（部員用・モバイルでは曲ヘッダーの下に出るよう order 制御不要で自然な位置） -->
+        ${!isAdvisor() ? `
+          <section class="hidden lg:block bg-white rounded-3xl border border-slate-200 p-4 space-y-2 shadow-sm">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-extrabold text-slate-900">🎵 あなたの担当パート</span>
+              <button type="button" class="open-part-roster-trigger text-[10px] font-extrabold text-indigo-600 shrink-0">👥 全員のパート割 ›</button>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              ${songParts.map(pt => {
+                const active = myAssignedPart === pt;
+                return `
+                  <button type="button" data-my-song-part="${esc(pt)}"
+                    class="my-song-part-btn px-3 py-1.5 rounded-xl border text-xs font-extrabold transition ${active ? 'bg-violet-600 text-white border-violet-600 shadow-sm' : 'bg-slate-50 hover:bg-violet-50 text-slate-700 border-slate-200'}">
+                    ${active ? '✓ ' : ''}${esc(pt)}
+                  </button>
+                `;
+              }).join('')}
+              <button type="button" data-my-song-part="__none__"
+                class="my-song-part-btn px-2.5 py-1.5 rounded-xl border text-xs font-extrabold transition ${myAssignedPart === '__none__' ? 'bg-slate-700 text-white border-slate-700' : 'bg-slate-50 text-slate-500 border-slate-200'}">
+                ${myAssignedPart === '__none__' ? '✓ ' : ''}🚫 不参加
+              </button>
+            </div>
+            ${myAssignedPart ? '<p class="text-[10px] text-slate-400">※選択中のボタンをもう一度押すと「未選択」に戻せます</p>' : ''}
+          </section>
+        ` : ''}
+      </div>
+
+      <!-- 右メインカラム：選択中の曲詳細ヘッダー ＋（モバイル用担当パート）＋ 目標マイルストーン ＋ 小節順の課題一覧 -->
+      <div class="lg:col-span-7 xl:col-span-8 space-y-3.5">
+        <!-- 選択中の曲ヘッダーカード -->
+        <section class="p-4 md:p-5 rounded-3xl bg-gradient-to-br from-navy-900 via-navy-800 to-indigo-950 text-white shadow-md space-y-2.5">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0">
+              ${(songAttrs.suiteName || accLabel) ? `
+                <div class="flex items-center gap-1.5 flex-wrap mb-1">
+                  ${songAttrs.suiteName ? `<span class="px-2 py-0.5 rounded-lg bg-indigo-500/40 border border-indigo-300/40 text-indigo-100 text-[10px] font-extrabold">📚 組曲『${esc(songAttrs.suiteName)}』${songAttrs.suiteOrder ? ` 第${songAttrs.suiteOrder}曲` : ''}</span>` : ''}
+                  ${accLabel ? `<span class="px-2 py-0.5 rounded-lg bg-white/15 text-slate-100 text-[10px] font-extrabold">${esc(accLabel)}</span>` : ''}
+                </div>
+              ` : ''}
+              <h2 class="text-base md:text-lg font-extrabold break-words">${esc(song.title)}</h2>
+              <p class="text-[11px] text-indigo-200 mt-0.5 break-words">
+                ${songAttrs.lyricist ? `作詩：${esc(songAttrs.lyricist)} ／ ` : ''}作曲：${esc(song.composer || '未設定')}
+              </p>
+            </div>
+            <div class="flex flex-col items-end gap-1 shrink-0">
+              <button type="button" id="open-part-roster-btn" class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[10px] font-extrabold">👥 パート割を見る</button>
+              ${canEditPartPlan() ? `<button type="button" id="edit-cur-song-btn" class="text-[10px] font-bold text-indigo-200 hover:text-white underline">✏️ 曲・組曲属性を編集</button>` : ''}
+            </div>
+          </div>
+
+          ${sameSuiteSongs.length > 1 ? `
+            <div class="pt-1.5 border-t border-white/10 space-y-1">
+              <p class="text-[9px] font-bold text-indigo-300">📚 同じ組曲の曲へ移動</p>
+              <div class="flex flex-wrap gap-1">
+                ${sameSuiteSongs.map(ss => {
+                  const a = getSongAttrs(ss.id);
+                  const cur = ss.id === song.id;
+                  return `<button type="button" data-pick-song="${esc(ss.id)}" class="pick-song-btn px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${cur ? 'bg-amber-400 text-navy-950' : 'bg-white/10 hover:bg-white/20 text-indigo-100'}">${a.suiteOrder ? `${a.suiteOrder}. ` : ''}${esc(ss.title)}</button>`;
+                }).join('')}
+              </div>
+            </div>
+          ` : ''}
+
+          ${songEvents.length ? `
+            <div class="pt-1.5 border-t border-white/10 flex items-center gap-1.5 flex-wrap">
+              <span class="text-[10px] font-bold text-indigo-300">🎤 出演ステージ：</span>
+              ${songEvents.map(ev => {
+                const cd = countdownBadge(daysUntil(ev.date));
+                const stgLabels = typeof getSongStageLabelsInEvent === 'function'
+                  ? getSongStageLabelsInEvent(ev, song.id)
+                  : [];
+                const stgText = stgLabels.length ? `【${stgLabels.join('・')}】` : '';
+                return `
+                  <button type="button" data-jump-ev="${esc(ev.id)}" class="jump-ev-btn px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-extrabold text-white flex items-center gap-1 text-left">
+                    <span>${esc(ev.name)}${esc(stgText)}（${formatShortDate(ev.date)}）</span>
+                    <span class="px-1 rounded text-[9px] shrink-0 ${cd.cls}">${cd.text}</span>
+                  </button>
+                `;
               }).join('')}
             </div>
-          </div>
-        ` : ''}
-
-        ${songEvents.length ? `
-          <div class="pt-1.5 border-t border-white/10 flex items-center gap-1.5 flex-wrap">
-            <span class="text-[10px] font-bold text-indigo-300">🎤 出演ステージ：</span>
-            ${songEvents.map(ev => {
-              const cd = countdownBadge(daysUntil(ev.date));
-              const stgLabels = typeof getSongStageLabelsInEvent === 'function'
-                ? getSongStageLabelsInEvent(ev, song.id)
-                : [];
-              const stgText = stgLabels.length ? `【${stgLabels.join('・')}】` : '';
-              return `
-                <button type="button" data-jump-ev="${esc(ev.id)}" class="jump-ev-btn px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-extrabold text-white flex items-center gap-1 text-left">
-                  <span>${esc(ev.name)}${esc(stgText)}（${formatShortDate(ev.date)}）</span>
-                  <span class="px-1 rounded text-[9px] shrink-0 ${cd.cls}">${cd.text}</span>
-                </button>
-              `;
-            }).join('')}
-          </div>
-        ` : ''}
-      </section>
-
-      <!-- 自分のこの曲での担当パート選択（部員用・再タップで未選択へ戻せる） -->
-      ${!isAdvisor() ? `
-        <section class="bg-white rounded-3xl border border-slate-200 p-3.5 space-y-2 shadow-sm">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-extrabold text-slate-900">🎵 この曲のあなたの担当パート</span>
-            <button type="button" id="open-part-roster-sub-btn" class="text-[10px] font-extrabold text-indigo-600 shrink-0">👥 全員のパート割 ›</button>
-          </div>
-          <div class="flex flex-wrap gap-1.5">
-            ${songParts.map(pt => {
-              const active = myAssignedPart === pt;
-              return `
-                <button type="button" data-my-song-part="${esc(pt)}"
-                  class="my-song-part-btn px-3 py-1.5 rounded-xl border text-xs font-extrabold transition ${active ? 'bg-violet-600 text-white border-violet-600 shadow-sm' : 'bg-slate-50 hover:bg-violet-50 text-slate-700 border-slate-200'}">
-                  ${active ? '✓ ' : ''}${esc(pt)}
-                </button>
-              `;
-            }).join('')}
-            <button type="button" data-my-song-part="__none__"
-              class="my-song-part-btn px-2.5 py-1.5 rounded-xl border text-xs font-extrabold transition ${myAssignedPart === '__none__' ? 'bg-slate-700 text-white border-slate-700' : 'bg-slate-50 text-slate-500 border-slate-200'}">
-              ${myAssignedPart === '__none__' ? '✓ ' : ''}🚫 不参加
-            </button>
-          </div>
-          ${myAssignedPart ? '<p class="text-[10px] text-slate-400">※選択中のボタンをもう一度押すと「未選択」に戻せます</p>' : ''}
+          ` : ''}
         </section>
-      ` : ''}
 
-      <!-- 目標マイルストーン -->
-      <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-2.5 shadow-sm">
-        <div class="flex items-center justify-between gap-2">
-          <div class="flex items-center gap-1.5">
-            <h3 class="text-xs font-extrabold text-slate-900">🚩 目標マイルストーン</h3>
-            <span class="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 text-[10px] font-extrabold">${doneMsCount}/${milestones.length} 達成</span>
+        <!-- モバイル・タブレット縦画面用：自分の担当パート選択 -->
+        ${!isAdvisor() ? `
+          <section class="lg:hidden bg-white rounded-3xl border border-slate-200 p-3.5 space-y-2 shadow-sm">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-xs font-extrabold text-slate-900">🎵 この曲のあなたの担当パート</span>
+              <button type="button" id="open-part-roster-sub-btn" class="open-part-roster-trigger text-[10px] font-extrabold text-indigo-600 shrink-0">👥 全員のパート割 ›</button>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              ${songParts.map(pt => {
+                const active = myAssignedPart === pt;
+                return `
+                  <button type="button" data-my-song-part="${esc(pt)}"
+                    class="my-song-part-btn px-3 py-1.5 rounded-xl border text-xs font-extrabold transition ${active ? 'bg-violet-600 text-white border-violet-600 shadow-sm' : 'bg-slate-50 hover:bg-violet-50 text-slate-700 border-slate-200'}">
+                    ${active ? '✓ ' : ''}${esc(pt)}
+                  </button>
+                `;
+              }).join('')}
+              <button type="button" data-my-song-part="__none__"
+                class="my-song-part-btn px-2.5 py-1.5 rounded-xl border text-xs font-extrabold transition ${myAssignedPart === '__none__' ? 'bg-slate-700 text-white border-slate-700' : 'bg-slate-50 text-slate-500 border-slate-200'}">
+                ${myAssignedPart === '__none__' ? '✓ ' : ''}🚫 不参加
+              </button>
+            </div>
+            ${myAssignedPart ? '<p class="text-[10px] text-slate-400">※選択中のボタンをもう一度押すと「未選択」に戻せます</p>' : ''}
+          </section>
+        ` : ''}
+
+        <!-- 目標マイルストーン -->
+        <section class="bg-white rounded-3xl border border-slate-200 p-4 md:p-5 space-y-2.5 shadow-sm">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5">
+              <h3 class="text-xs font-extrabold text-slate-900">🚩 目標マイルストーン</h3>
+              <span class="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 text-[10px] font-extrabold">${doneMsCount}/${milestones.length} 達成</span>
+            </div>
+            ${canEditPartPlan() ? `<button type="button" id="add-ms-btn" class="px-2.5 py-1 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10px] font-extrabold shrink-0">＋ 目標を追加</button>` : ''}
           </div>
-          ${canEditPartPlan() ? `<button type="button" id="add-ms-btn" class="px-2.5 py-1 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10px] font-extrabold shrink-0">＋ 目標を追加</button>` : ''}
-        </div>
 
-        ${milestones.length ? `
-          <div class="space-y-2">
-            ${milestones.map(ms => {
-              const d = daysUntil(ms.due);
-              const cd = countdownBadge(d);
-              const linked = Array.isArray(ms.linkedIssues) ? ms.linkedIssues : [];
-              return `
-                <div class="p-3 rounded-2xl border ${ms.done ? 'bg-slate-50 border-slate-200 opacity-70' : 'bg-emerald-50/40 border-emerald-200'} space-y-1.5">
-                  <div class="flex items-start justify-between gap-2">
-                    <div class="flex items-start gap-2 min-w-0">
-                      <button type="button" data-toggle-ms="${esc(ms.id)}" ${canEditPartPlan() ? '' : 'disabled'}
-                        class="toggle-ms-btn w-5 h-5 mt-0.5 rounded-lg border flex items-center justify-center text-xs font-extrabold shrink-0 ${ms.done ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-white border-emerald-300 text-transparent'}">✓</button>
-                      <div class="min-w-0">
-                        <div class="flex items-center gap-1.5 flex-wrap">
-                          <span class="text-[10px] font-extrabold text-slate-600">📅 ${formatShortDate(ms.due)}締切</span>
-                          ${!ms.done ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-extrabold ${cd.cls}">${cd.text}</span>` : '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-extrabold">達成済</span>'}
+          ${milestones.length ? `
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+              ${milestones.map(ms => {
+                const d = daysUntil(ms.due);
+                const cd = countdownBadge(d);
+                const linked = Array.isArray(ms.linkedIssues) ? ms.linkedIssues : [];
+                return `
+                  <div class="p-3 rounded-2xl border ${ms.done ? 'bg-slate-50 border-slate-200 opacity-70' : 'bg-emerald-50/40 border-emerald-200'} space-y-1.5">
+                    <div class="flex items-start justify-between gap-2">
+                      <div class="flex items-start gap-2 min-w-0">
+                        <button type="button" data-toggle-ms="${esc(ms.id)}" ${canEditPartPlan() ? '' : 'disabled'}
+                          class="toggle-ms-btn w-5 h-5 mt-0.5 rounded-lg border flex items-center justify-center text-xs font-extrabold shrink-0 ${ms.done ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-white border-emerald-300 text-transparent'}">✓</button>
+                        <div class="min-w-0">
+                          <div class="flex items-center gap-1.5 flex-wrap">
+                            <span class="text-[10px] font-extrabold text-slate-600">📅 ${formatShortDate(ms.due)}締切</span>
+                            ${!ms.done ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-extrabold ${cd.cls}">${cd.text}</span>` : '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-extrabold">達成済</span>'}
+                          </div>
+                          <p class="text-xs font-extrabold text-slate-900 mt-0.5 break-words ${ms.done ? 'line-through text-slate-500' : ''}">${esc(ms.label)}</p>
                         </div>
-                        <p class="text-xs font-extrabold text-slate-900 mt-0.5 break-words ${ms.done ? 'line-through text-slate-500' : ''}">${esc(ms.label)}</p>
                       </div>
+                      ${canEditPartPlan() ? `<button type="button" data-del-ms="${esc(ms.id)}" class="del-ms-btn px-2 py-0.5 rounded-lg text-[10px] font-extrabold text-rose-500 hover:bg-rose-50 hover:text-rose-700 shrink-0">削除</button>` : ''}
                     </div>
-                    ${canEditPartPlan() ? `<button type="button" data-del-ms="${esc(ms.id)}" class="del-ms-btn px-2 py-0.5 rounded-lg text-[10px] font-extrabold text-rose-500 hover:bg-rose-50 hover:text-rose-700 shrink-0">削除</button>` : ''}
+                    ${linked.length ? `
+                      <div class="pl-7 space-y-1">
+                        ${linked.map(li => `
+                          <p class="text-[11px] text-slate-700 bg-white/80 px-2 py-1 rounded-xl border border-slate-200/80 break-words">
+                            <span class="font-extrabold text-indigo-800">${esc(li.badge || '全体')}</span> ${esc(li.summary)}
+                          </p>
+                        `).join('')}
+                      </div>
+                    ` : ''}
                   </div>
-                  ${linked.length ? `
-                    <div class="pl-7 space-y-1">
-                      ${linked.map(li => `
-                        <p class="text-[11px] text-slate-700 bg-white/80 px-2 py-1 rounded-xl border border-slate-200/80 break-words">
-                          <span class="font-extrabold text-indigo-800">${esc(li.badge || '全体')}</span> ${esc(li.summary)}
-                        </p>
-                      `).join('')}
+                `;
+              }).join('')}
+            </div>
+          ` : '<p class="text-center text-xs text-slate-400 py-3">まだ目標マイルストーンが登録されていません</p>'}
+        </section>
+
+        <!-- この曲の課題・つぶやき・録音一覧（編成に存在するパート群のみフィルター表示） -->
+        <section class="bg-white rounded-3xl border border-slate-200 p-4 md:p-5 space-y-3 shadow-sm">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <h3 class="text-xs font-extrabold text-slate-900">💭 この曲の課題・つぶやき（小節順 ${shownIssues.length}件）</h3>
+            <button type="button" id="song-quick-record-btn" class="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-extrabold shrink-0">✏️ この曲をつぶやく</button>
+          </div>
+
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" data-sfilter="all_view" class="sfilter-btn px-2.5 py-1 rounded-xl text-[10px] font-extrabold ${ui.songIssueFilter === 'all_view' ? 'bg-navy-900 text-white' : 'bg-slate-100 text-slate-600'}">すべて(${allIssues.length})</button>
+            <button type="button" data-sfilter="__all__" class="sfilter-btn px-2.5 py-1 rounded-xl text-[10px] font-extrabold ${ui.songIssueFilter === '__all__' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600'}">🏫 全体</button>
+            ${existingGroups.map(grp => `
+              <button type="button" data-sfilter="${esc(grp)}" class="sfilter-btn px-2.5 py-1 rounded-xl text-[10px] font-extrabold ${ui.songIssueFilter === grp ? 'bg-violet-600 text-white' : 'bg-slate-100 text-slate-600'}">🎵 ${esc(grp)}</button>
+            `).join('')}
+          </div>
+
+          <div class="grid grid-cols-1 xl:grid-cols-2 gap-2.5 items-start">
+            ${shownIssues.length ? shownIssues.map(m => {
+              const isCleared = m.status === 'cleared';
+              const canToggle = typeof canManageMemo === 'function' ? canManageMemo(m) : canEditPartPlan();
+              const isPersonalMemo = m.scope === 'personal';
+              const scopeBadgeCls = isPersonalMemo
+                ? 'bg-slate-200 text-slate-700'
+                : (m.scope === 'all' ? 'bg-indigo-50 text-indigo-800' : 'bg-violet-50 text-violet-800');
+              const scopeBadgeText = isPersonalMemo ? '👤 個人メモ' : (m.target_part || '全体');
+              const isPlayingThis = ui.playingMemoId === m.id;
+              return `
+                <div class="${isPlayingThis ? 'xl:col-span-2 ' : ''}p-3.5 rounded-2xl border ${isCleared ? 'bg-slate-50 border-slate-200 opacity-60' : 'bg-slate-50/70 border-slate-200'} space-y-1.5">
+                  <div class="flex items-center justify-between gap-2 flex-wrap">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <span class="px-2 py-0.5 rounded-lg bg-navy-900 text-amber-300 text-[10px] font-extrabold">${esc(parseMeasureInfo(m.section).badge)}</span>
+                      <span class="px-2 py-0.5 rounded-lg ${scopeBadgeCls} text-[10px] font-extrabold">${esc(scopeBadgeText)}</span>
+                      ${m.pinned ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[9px] font-extrabold">⭐ 重要</span>' : ''}
                     </div>
-                  ` : ''}
+                    <div class="flex items-center gap-1.5">
+                      <span class="text-[10px] text-slate-400">${esc(m.author_name)}・${formatShortDate(m.practice_date)}</span>
+                      ${canToggle
+                        ? `<button type="button" data-song-clear-memo="${esc(m.id)}" class="song-clear-memo-btn px-2 py-0.5 rounded-lg text-[9px] font-extrabold ${isCleared ? 'bg-slate-200 text-slate-600' : 'bg-emerald-100 text-emerald-800'}">${isCleared ? '戻す' : '✓解決'}</button>`
+                        : (isCleared ? '<span class="px-2 py-0.5 rounded-lg bg-slate-200 text-slate-600 text-[9px] font-extrabold">解決済</span>' : '')}
+                    </div>
+                  </div>
+                  <p class="text-xs font-bold text-slate-800 leading-relaxed whitespace-pre-wrap break-words ${isCleared ? 'line-through' : ''}">${esc(m.summary || m.raw_text)}</p>
+                  ${typeof renderMediaPlayerHTML === 'function' ? renderMediaPlayerHTML(m) : ''}
                 </div>
               `;
-            }).join('')}
+            }).join('') : '<p class="xl:col-span-2 text-center text-xs text-slate-400 py-4">該当するつぶやき・課題はありません</p>'}
           </div>
-        ` : '<p class="text-center text-xs text-slate-400 py-3">まだ目標マイルストーンが登録されていません</p>'}
-      </section>
-
-      <!-- この曲の課題・つぶやき・録音一覧（編成に存在するパート群のみフィルター表示） -->
-      <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm">
-        <div class="flex items-center justify-between gap-2 flex-wrap">
-          <h3 class="text-xs font-extrabold text-slate-900">💭 この曲の課題・つぶやき（小節順 ${shownIssues.length}件）</h3>
-          <button type="button" id="song-quick-record-btn" class="px-2.5 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-extrabold shrink-0">✏️ この曲をつぶやく</button>
-        </div>
-
-        <div class="flex flex-wrap gap-1">
-          <button type="button" data-sfilter="all_view" class="sfilter-btn px-2.5 py-1 rounded-xl text-[10px] font-extrabold ${ui.songIssueFilter === 'all_view' ? 'bg-navy-900 text-white' : 'bg-slate-100 text-slate-600'}">すべて(${allIssues.length})</button>
-          <button type="button" data-sfilter="__all__" class="sfilter-btn px-2.5 py-1 rounded-xl text-[10px] font-extrabold ${ui.songIssueFilter === '__all__' ? 'bg-indigo-600 text-white' : 'bg-slate-100 text-slate-600'}">🏫 全体</button>
-          ${existingGroups.map(grp => `
-            <button type="button" data-sfilter="${esc(grp)}" class="sfilter-btn px-2.5 py-1 rounded-xl text-[10px] font-extrabold ${ui.songIssueFilter === grp ? 'bg-violet-600 text-white' : 'bg-slate-100 text-slate-600'}">🎵 ${esc(grp)}</button>
-          `).join('')}
-        </div>
-
-        <div class="space-y-2">
-          ${shownIssues.length ? shownIssues.map(m => {
-            const isCleared = m.status === 'cleared';
-            const canToggle = typeof canManageMemo === 'function' ? canManageMemo(m) : canEditPartPlan();
-            const isPersonalMemo = m.scope === 'personal';
-            const scopeBadgeCls = isPersonalMemo
-              ? 'bg-slate-200 text-slate-700'
-              : (m.scope === 'all' ? 'bg-indigo-50 text-indigo-800' : 'bg-violet-50 text-violet-800');
-            const scopeBadgeText = isPersonalMemo ? '👤 個人メモ' : (m.target_part || '全体');
-            return `
-              <div class="p-3 rounded-2xl border ${isCleared ? 'bg-slate-50 border-slate-200 opacity-60' : 'bg-slate-50/70 border-slate-200'} space-y-1.5">
-                <div class="flex items-center justify-between gap-2 flex-wrap">
-                  <div class="flex items-center gap-1.5 flex-wrap">
-                    <span class="px-2 py-0.5 rounded-lg bg-navy-900 text-amber-300 text-[10px] font-extrabold">${esc(parseMeasureInfo(m.section).badge)}</span>
-                    <span class="px-2 py-0.5 rounded-lg ${scopeBadgeCls} text-[10px] font-extrabold">${esc(scopeBadgeText)}</span>
-                    ${m.pinned ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[9px] font-extrabold">⭐ 重要</span>' : ''}
-                  </div>
-                  <div class="flex items-center gap-1.5">
-                    <span class="text-[10px] text-slate-400">${esc(m.author_name)}・${formatShortDate(m.practice_date)}</span>
-                    ${canToggle
-                      ? `<button type="button" data-song-clear-memo="${esc(m.id)}" class="song-clear-memo-btn px-2 py-0.5 rounded-lg text-[9px] font-extrabold ${isCleared ? 'bg-slate-200 text-slate-600' : 'bg-emerald-100 text-emerald-800'}">${isCleared ? '戻す' : '✓解決'}</button>`
-                      : (isCleared ? '<span class="px-2 py-0.5 rounded-lg bg-slate-200 text-slate-600 text-[9px] font-extrabold">解決済</span>' : '')}
-                  </div>
-                </div>
-                <p class="text-xs font-bold text-slate-800 leading-relaxed whitespace-pre-wrap break-words ${isCleared ? 'line-through' : ''}">${esc(m.summary || m.raw_text)}</p>
-                ${typeof renderMediaPlayerHTML === 'function' ? renderMediaPlayerHTML(m) : ''}
-              </div>
-            `;
-          }).join('') : '<p class="text-center text-xs text-slate-400 py-4">該当するつぶやき・課題はありません</p>'}
-        </div>
-      </section>
+        </section>
+      </div>
     </div>
   `;
 }
@@ -415,9 +448,9 @@ function bindSongsEvents() {
   document.getElementById('open-part-roster-btn')?.addEventListener('click', () => {
     if (song) openPartRosterModal(song);
   });
-  document.getElementById('open-part-roster-sub-btn')?.addEventListener('click', () => {
+  document.querySelectorAll('.open-part-roster-trigger').forEach(btn => btn.addEventListener('click', () => {
     if (song) openPartRosterModal(song);
-  });
+  }));
 
   document.getElementById('edit-cur-song-btn')?.addEventListener('click', () => {
     if (song) openSongFormModal(song);
@@ -595,7 +628,7 @@ function openPartRosterModal(song) {
         <button type="button" data-close-modal="1" class="w-8 h-8 rounded-full bg-slate-100 font-bold shrink-0">×</button>
       </div>
 
-      <div class="space-y-2.5">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
         ${grouped.map(g => {
           const colsCls = g.subParts.length >= 3 ? 'grid-cols-2 sm:grid-cols-3' : (g.subParts.length === 2 ? 'grid-cols-2' : 'grid-cols-1');
           const groupTotal = g.subParts.reduce((sum, pt) => sum + members.filter(m => (m.song_parts || {})[song.id] === pt).length, 0);
@@ -650,7 +683,7 @@ function openPartRosterModal(song) {
         </div>
       ` : ''}
     </div>
-  `);
+  `, null, { wide: true });
 }
 
 /**

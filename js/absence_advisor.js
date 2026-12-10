@@ -122,8 +122,8 @@ function renderAbsenceView() {
   const defaultMemberName = isAdvisor() ? '' : (profile?.nickname || '');
 
   return `
-    <div class="space-y-3.5 animate-fade">
-      <section class="bg-white rounded-3xl border border-rose-200 p-4 space-y-3 shadow-sm">
+    <div class="space-y-3.5 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-5 items-start animate-fade">
+      <section class="lg:col-span-5 lg:sticky lg:top-20 bg-white rounded-3xl border border-rose-200 p-4 md:p-5 space-y-3 shadow-sm">
         <div>
           <h2 class="text-sm font-extrabold text-slate-900">🗓️ 欠席・遅刻・早退を連絡する</h2>
           <p class="text-[10px] text-slate-500 mt-0.5">登録した予定は部員全員で確認でき、当日の練習計画・予定作成にも自動反映されます</p>
@@ -164,7 +164,7 @@ function renderAbsenceView() {
         </form>
       </section>
 
-      <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm">
+      <section class="lg:col-span-7 bg-white rounded-3xl border border-slate-200 p-4 md:p-5 space-y-3 shadow-sm">
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <h3 class="text-xs font-extrabold text-slate-900">📋 欠席予定一覧（全員閲覧可）</h3>
           <button type="button" id="abs-csv-btn" class="px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-extrabold">📥 CSV出力</button>
@@ -174,7 +174,7 @@ function renderAbsenceView() {
           <button type="button" data-abs-f="today" class="abs-f-btn py-1.5 rounded-xl text-[11px] font-extrabold ${f === 'today' ? 'bg-rose-600 text-white shadow-sm' : 'text-slate-600'}">今日 (${todayCount})</button>
           <button type="button" data-abs-f="all" class="abs-f-btn py-1.5 rounded-xl text-[11px] font-extrabold ${f === 'all' ? 'bg-navy-900 text-white shadow-sm' : 'text-slate-600'}">すべて (${all.length})</button>
         </div>
-        <div class="space-y-2">
+        <div class="grid grid-cols-1 xl:grid-cols-2 gap-2">
           ${shown.length ? shown.map(a => {
             const canDel = Boolean(a.member_id && currentUser?.id && a.member_id === currentUser.id) || canEditPlan() || canEditPartPlan();
             return `
@@ -191,7 +191,7 @@ function renderAbsenceView() {
                 ${canDel ? `<button type="button" data-del-abs="${esc(a.id)}" class="del-abs-btn px-2 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-600 text-[10px] font-extrabold shrink-0">削除</button>` : ''}
               </div>
             `;
-          }).join('') : '<p class="text-center text-xs text-slate-400 py-5">該当する欠席・遅刻予定はありません</p>'}
+          }).join('') : '<p class="xl:col-span-2 text-center text-xs text-slate-400 py-5">該当する欠席・遅刻予定はありません</p>'}
         </div>
       </section>
     </div>
@@ -311,7 +311,7 @@ function renderAdvisorBoxView() {
           <button type="button" data-adv-f="unreplied" class="adv-f-btn py-1.5 rounded-xl text-xs font-extrabold ${f === 'unreplied' ? 'bg-amber-500 text-navy-950' : 'text-slate-600'}">未返信(${unrepliedCount})</button>
           <button type="button" data-adv-f="replied" class="adv-f-btn py-1.5 rounded-xl text-xs font-extrabold ${f === 'replied' ? 'bg-emerald-600 text-white' : 'text-slate-600'}">返信済(${allMsgs.length - unrepliedCount})</button>
         </div>
-        <div class="space-y-3">
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
           ${shown.length ? shown.map(m => `
             <article class="p-4 rounded-3xl bg-white border ${m.reply ? 'border-slate-200' : 'border-amber-300 shadow-sm'} space-y-2.5">
               <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -337,7 +337,7 @@ function renderAdvisorBoxView() {
                 <button type="button" data-adv-int="${esc(m.id)}" class="adv-int-btn px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-navy-950 text-[10px] font-extrabold shrink-0">保存</button>
               </div>
             </article>
-          `).join('') : '<p class="text-center text-xs text-slate-400 py-8 bg-white rounded-3xl border border-slate-200">該当する相談はありません</p>'}
+          `).join('') : '<p class="lg:col-span-2 text-center text-xs text-slate-400 py-8 bg-white rounded-3xl border border-slate-200">該当する相談はありません</p>'}
         </div>
       </div>
     `;
@@ -345,8 +345,8 @@ function renderAdvisorBoxView() {
 
   const myMsgs = allMsgs.filter(m => m.author_id === currentUser?.id);
   return `
-    <div class="space-y-3.5 animate-fade">
-      <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm">
+    <div class="space-y-3.5 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-5 items-start animate-fade">
+      <section class="lg:col-span-5 lg:sticky lg:top-20 bg-white rounded-3xl border border-slate-200 p-4 md:p-5 space-y-3 shadow-sm">
         <div>
           <h2 class="text-sm font-extrabold text-slate-900">💬 顧問へ個別相談する</h2>
           <p class="text-[10px] text-slate-500 mt-0.5">他の部員には見えず、顧問の先生だけに届きます</p>
@@ -363,7 +363,7 @@ function renderAdvisorBoxView() {
         </form>
       </section>
 
-      <section class="space-y-2">
+      <section class="lg:col-span-7 space-y-2">
         <h3 class="px-1 text-xs font-extrabold text-slate-700">📩 あなたの送信履歴（${myMsgs.length}件）</h3>
         ${myMsgs.length ? myMsgs.map(m => `
           <article class="p-3.5 rounded-3xl bg-white border border-slate-200 space-y-2">

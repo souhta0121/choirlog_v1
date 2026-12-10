@@ -162,7 +162,7 @@ function renderEventsView() {
           </p>
 
           ${useStg ? `
-            <div class="space-y-2.5">
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-3 items-start">
               ${stagesWithSongs.map(st => {
                 const isEncore = /アンコール|encore/i.test(st.label);
                 const badgeCls = isEncore
@@ -172,7 +172,7 @@ function renderEventsView() {
                   ? 'bg-amber-50/40 border-amber-200'
                   : 'bg-indigo-50/30 border-indigo-100';
                 return `
-                  <div class="p-3 rounded-2xl border ${boxCls} space-y-2">
+                  <div class="p-3 md:p-3.5 rounded-2xl border ${boxCls} space-y-2">
                     <div class="flex items-center justify-between gap-2 flex-wrap">
                       <div class="flex items-center gap-1.5 flex-wrap min-w-0">
                         <span class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${badgeCls} shrink-0">${esc(st.label)}</span>
@@ -190,7 +190,7 @@ function renderEventsView() {
               }).join('')}
             </div>
           ` : (evSongs.length ? `
-            <div class="space-y-1.5">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
               ${evSongs.map((s, idx) => renderEventSongButtonHTML(s, idx)).join('')}
             </div>
           ` : '<p class="text-[11px] text-slate-400">演奏曲はまだ設定されていません</p>')}
@@ -397,8 +397,8 @@ function renderManageEventsView() {
   const suites = [...new Set(activePickerSongs.map(s => getSongAttrs(s.id).suiteName).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja'));
 
   return `
-    <div class="space-y-3.5 animate-fade">
-      <section class="bg-white rounded-3xl border border-amber-300 p-4 space-y-3 shadow-sm">
+    <div class="space-y-3.5 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-5 items-start animate-fade">
+      <section class="lg:col-span-7 bg-white rounded-3xl border border-amber-300 p-4 md:p-5 space-y-3 shadow-sm">
         <div class="flex items-center justify-between gap-2">
           <div>
             <h2 class="text-sm font-extrabold text-slate-900">${editingEv ? '✏️ 本番ステージ・構成を編集' : '🎤 新しい本番ステージを追加'}</h2>
@@ -653,7 +653,7 @@ function renderManageEventsView() {
       </section>
 
       <!-- 登録済みの本番一覧 -->
-      <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-2.5 shadow-sm">
+      <section class="lg:col-span-5 lg:sticky lg:top-20 bg-white rounded-3xl border border-slate-200 p-4 md:p-5 space-y-2.5 shadow-sm">
         <h3 class="text-xs font-extrabold text-slate-900">📅 登録済みの本番一覧（${events.length}件）</h3>
         <div class="space-y-2.5">
           ${events.length ? events.map(ev => {

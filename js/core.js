@@ -286,8 +286,13 @@ function initSupabaseClient() {
  */
 async function loadAllData() {
   if (!sb) return;
-  const syncEl = document.getElementById('hdr-sync');
-  if (syncEl) syncEl.textContent = '🔄';
+  const setSyncIcon = icon => {
+    const syncEl = document.getElementById('hdr-sync');
+    const deskSyncEl = document.getElementById('desk-sync');
+    if (syncEl) syncEl.textContent = icon;
+    if (deskSyncEl) deskSyncEl.textContent = icon;
+  };
+  setSyncIcon('🔄');
 
   try {
     const [
@@ -360,9 +365,9 @@ async function loadAllData() {
       db.songAttrs = metaMap.song_attrs;
     }
 
-    if (syncEl) syncEl.textContent = firstErr ? '⚠️' : '⚡';
+    setSyncIcon(firstErr ? '⚠️' : '⚡');
   } catch (err) {
-    if (syncEl) syncEl.textContent = '⚠️';
+    setSyncIcon('⚠️');
     showToast(`データ同期エラー：${err.message || err}`, 'error');
   }
 }
@@ -851,10 +856,17 @@ function showToast(msg, type = 'info') {
   }, 2400);
 }
 
-function openModal(html, onReady) {
+function openModal(html, onReady, options = {}) {
   const overlay = document.getElementById('modal-overlay');
+  const box = document.getElementById('modal-box');
   const body = document.getElementById('modal-body');
   if (!overlay || !body) return;
+  if (box) {
+    const wideCls = options.wide
+      ? 'w-full max-w-md md:max-w-2xl lg:max-w-4xl'
+      : 'w-full max-w-md md:max-w-xl lg:max-w-2xl';
+    box.className = `${wideCls} bg-white rounded-3xl p-4 sm:p-6 shadow-2xl modal-max-h overflow-y-auto overscroll-contain my-auto animate-fade`;
+  }
   body.innerHTML = html;
   overlay.classList.remove('hidden');
   overlay.classList.add('flex');

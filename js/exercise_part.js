@@ -69,8 +69,8 @@ function renderCreateExerciseView() {
         </div>
       </section>
 
-      <!-- ページ内切替タブ（メニュー作成 ⇔ 参考資料ライブラリ） -->
-      <div class="grid grid-cols-2 gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm sticky top-14 z-20">
+      <!-- モバイル・タブレット縦画面専用：ページ内切替タブ（メニュー作成 ⇔ 参考資料ライブラリ） -->
+      <div class="lg:hidden grid grid-cols-2 gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm sticky top-14 z-20">
         <button type="button" data-cex-sub="edit"
           class="cex-subtab-btn py-2 px-2 rounded-xl text-xs font-extrabold transition ${subTab === 'edit' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'}">
           🤸 メニュー作成 (${items.length}種目・${totalMin}分)
@@ -81,12 +81,9 @@ function renderCreateExerciseView() {
         </button>
       </div>
 
-      ${subTab === 'library' ? `
-        ${typeof renderLibraryView === 'function'
-          ? renderLibraryView({ embedded: true })
-          : '<div class="p-6 rounded-3xl bg-white border border-slate-200 text-center text-xs text-slate-400">ライブラリモジュール（js/library.js）を読み込み中です…</div>'}
-      ` : `
-        <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm">
+      <!-- PC・iPad横画面では左にメニュー作成・右に参考資料ライブラリを並列表示 -->
+      <div class="space-y-3.5 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-5 items-start">
+        <section class="${subTab === 'library' ? 'hidden ' : ''}lg:block lg:col-span-6 lg:sticky lg:top-20 bg-white rounded-3xl border border-slate-200 p-4 md:p-5 space-y-3 shadow-sm">
           <div class="flex items-center justify-between gap-2 flex-wrap">
             <div class="flex items-center gap-1.5">
               <h2 class="text-sm font-extrabold text-slate-900">🤸 今日の発声メニュー</h2>
@@ -128,20 +125,26 @@ function renderCreateExerciseView() {
               }).join('')}
             </div>
 
-            <div class="grid grid-cols-2 gap-1.5">
-              <button type="button" id="cex-add-btn" class="py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-extrabold">＋ 種目を追加</button>
-              <button type="button" data-cex-sub="library" class="cex-subtab-btn py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800 text-xs font-extrabold">📚 資料から選ぶ</button>
+            <div class="grid grid-cols-2 lg:grid-cols-1 gap-1.5">
+              <button type="button" id="cex-add-btn" class="py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-xs font-extrabold">＋ 種目を追加</button>
+              <button type="button" data-cex-sub="library" class="lg:hidden cex-subtab-btn py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800 text-xs font-extrabold">📚 資料から選ぶ</button>
             </div>
 
             <div class="grid grid-cols-2 gap-2">
-              <button type="submit" data-cexmode="draft" class="cex-sub-btn py-3 rounded-2xl bg-slate-100 text-slate-800 text-xs font-extrabold">💾 下書き</button>
-              <button type="submit" data-cexmode="${isAdvisor() ? 'approved' : 'pending'}" class="cex-sub-btn py-3 rounded-2xl bg-emerald-600 text-white text-xs font-extrabold shadow-md">
+              <button type="submit" data-cexmode="draft" class="cex-sub-btn py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold">💾 下書き</button>
+              <button type="submit" data-cexmode="${isAdvisor() ? 'approved' : 'pending'}" class="cex-sub-btn py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-md">
                 ${isAdvisor() ? '✅ 承認・公開' : '📨 顧問へ申請'}
               </button>
             </div>
           </form>
         </section>
-      `}
+
+        <div class="${subTab !== 'library' ? 'hidden ' : ''}lg:block lg:col-span-6">
+          ${typeof renderLibraryView === 'function'
+            ? renderLibraryView({ embedded: true })
+            : '<div class="p-6 rounded-3xl bg-white border border-slate-200 text-center text-xs text-slate-400">ライブラリモジュール（js/library.js）を読み込み中です…</div>'}
+        </div>
+      </div>
     </div>
   `;
 }
@@ -243,15 +246,14 @@ function openExerciseCatalogModal() {
 
 function bindCreateExerciseEvents() {
   document.querySelectorAll('.cex-subtab-btn').forEach(b => b.addEventListener('click', () => {
-    if (ui.createExerciseSubTab !== 'library') syncExerciseFormToState();
+    syncExerciseFormToState();
     ui.createExerciseSubTab = b.dataset.cexSub || 'edit';
     renderView();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }));
 
-  if (ui.createExerciseSubTab === 'library') {
-    if (typeof bindLibraryEvents === 'function') bindLibraryEvents();
-    return;
+  if (typeof bindLibraryEvents === 'function') {
+    bindLibraryEvents();
   }
 
   document.getElementById('cex-reset-btn')?.addEventListener('click', () => {
@@ -358,45 +360,76 @@ function renderCreatePartView() {
 
   return `
     <div class="space-y-3.5 animate-fade">
-      <section class="p-4 rounded-3xl bg-gradient-to-br from-violet-600 to-indigo-700 text-white shadow-md">
-        <p class="text-[10px] font-bold text-violet-100">本日のパート練習時間枠</p>
-        <p class="text-xl font-extrabold mt-0.5">🕒 ${esc(dp.part_practice_time_range || '時間枠未指定')}</p>
-        ${dp.part_practice_note ? `<p class="text-[11px] text-violet-100 mt-1">${esc(dp.part_practice_note)}</p>` : ''}
-      </section>
-
-      <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm">
-        <h2 class="text-sm font-extrabold text-slate-900">🎵 パート練習メニューを作る</h2>
-        <div class="grid grid-cols-4 gap-1.5">
-          ${PARTS.map(pt => {
-            const hasSaved = Boolean((dp.part_plans && dp.part_plans[pt] || '').trim());
-            return `
-              <button type="button" data-cpart-pt="${pt}"
-                class="cpart-pt-btn py-2 rounded-xl text-xs font-extrabold border ${pt === targetPt ? 'bg-violet-600 text-white border-violet-600 shadow-sm' : 'bg-slate-50 text-slate-700 border-slate-200'}">
-                ${pt}${hasSaved ? ' ✓' : ''}
-              </button>
-            `;
-          }).join('')}
+      <section class="p-4 rounded-3xl bg-gradient-to-br from-violet-600 to-indigo-700 text-white shadow-md flex items-center justify-between gap-2 flex-wrap">
+        <div>
+          <p class="text-[10px] font-bold text-violet-100">本日のパート練習時間枠</p>
+          <p class="text-xl font-extrabold mt-0.5">🕒 ${esc(dp.part_practice_time_range || '時間枠未指定')}</p>
+          ${dp.part_practice_note ? `<p class="text-[11px] text-violet-100 mt-1">${esc(dp.part_practice_note)}</p>` : ''}
         </div>
-
-        ${partIssues.length ? `
-          <div class="p-2.5 rounded-2xl bg-violet-50/60 border border-violet-200 space-y-1.5">
-            <p class="text-[10px] font-extrabold text-violet-950">💡 ${esc(targetPt)}の未解決つぶやき（タップで引用）</p>
-            <div class="flex flex-wrap gap-1">
-              ${partIssues.map(m => {
-                const st = (db.songs || []).find(s => s.id === m.song_id)?.title || '';
-                const line = `・${st ? `[${st} ${parseMeasureInfo(m.section).badge}] ` : ''}${m.summary || m.raw_text}`;
-                return `<button type="button" data-cpart-quote="${esc(line)}" class="cpart-quote-btn px-2 py-1 rounded-lg bg-white hover:bg-violet-100 border border-violet-200 text-[10px] font-bold text-slate-700 truncate max-w-full">＋ ${esc(line.slice(1, 28))}</button>`;
-              }).join('')}
-            </div>
-          </div>
-        ` : ''}
-
-        <form id="cpart-form" class="space-y-3">
-          <textarea id="cpart-text" rows="5" placeholder="${esc(targetPt)}の今日のパート練習メニューを入力..."
-            class="w-full p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs leading-relaxed">${esc(curText)}</textarea>
-          <button type="submit" class="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-extrabold shadow-md">✅ ${esc(targetPt)}のパート練習を保存する</button>
-        </form>
+        <span class="px-3 py-1.5 rounded-2xl bg-white/15 text-xs font-extrabold">
+          入力済 ${PARTS.filter(pt => Boolean((dp.part_plans && dp.part_plans[pt] || '').trim())).length} / ${PARTS.length} パート
+        </span>
       </section>
+
+      <div class="space-y-3.5 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-5 items-start">
+        <section class="lg:col-span-7 bg-white rounded-3xl border border-slate-200 p-4 md:p-5 space-y-3 shadow-sm">
+          <h2 class="text-sm font-extrabold text-slate-900">🎵 パート練習メニューを作る</h2>
+          <div class="grid grid-cols-4 gap-1.5">
+            ${PARTS.map(pt => {
+              const hasSaved = Boolean((dp.part_plans && dp.part_plans[pt] || '').trim());
+              return `
+                <button type="button" data-cpart-pt="${pt}"
+                  class="cpart-pt-btn py-2 rounded-xl text-xs font-extrabold border transition ${pt === targetPt ? 'bg-violet-600 text-white border-violet-600 shadow-sm' : 'bg-slate-50 hover:bg-violet-50 text-slate-700 border-slate-200'}">
+                  ${pt}${hasSaved ? ' ✓' : ''}
+                </button>
+              `;
+            }).join('')}
+          </div>
+
+          ${partIssues.length ? `
+            <div class="p-2.5 rounded-2xl bg-violet-50/60 border border-violet-200 space-y-1.5">
+              <p class="text-[10px] font-extrabold text-violet-950">💡 ${esc(targetPt)}の未解決つぶやき（タップで引用）</p>
+              <div class="flex flex-wrap gap-1">
+                ${partIssues.map(m => {
+                  const st = (db.songs || []).find(s => s.id === m.song_id)?.title || '';
+                  const line = `・${st ? `[${st} ${parseMeasureInfo(m.section).badge}] ` : ''}${m.summary || m.raw_text}`;
+                  return `<button type="button" data-cpart-quote="${esc(line)}" class="cpart-quote-btn px-2 py-1 rounded-lg bg-white hover:bg-violet-100 border border-violet-200 text-[10px] font-bold text-slate-700 truncate max-w-full">＋ ${esc(line.slice(1, 28))}</button>`;
+                }).join('')}
+              </div>
+            </div>
+          ` : ''}
+
+          <form id="cpart-form" class="space-y-3">
+            <textarea id="cpart-text" rows="6" placeholder="${esc(targetPt)}の今日のパート練習メニューを入力..."
+              class="w-full p-3.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs leading-relaxed">${esc(curText)}</textarea>
+            <button type="submit" class="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-extrabold shadow-md transition">✅ ${esc(targetPt)}のパート練習を保存する</button>
+          </form>
+        </section>
+
+        <!-- 全4パートのメニュー一覧プレビュー（タップで編集対象パートを即切替） -->
+        <section class="lg:col-span-5 bg-white rounded-3xl border border-slate-200 p-4 md:p-5 space-y-2.5 shadow-sm">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-extrabold text-slate-900">📋 全4パートの登録状況</h3>
+            <span class="text-[10px] text-slate-400">タップで切替</span>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2">
+            ${PARTS.map(pt => {
+              const savedTxt = String((dp.part_plans && dp.part_plans[pt]) || '').trim();
+              const isCur = pt === targetPt;
+              return `
+                <button type="button" data-cpart-pt="${pt}"
+                  class="cpart-pt-btn w-full p-3 rounded-2xl border text-left space-y-1 transition ${isCur ? 'bg-violet-50/80 border-violet-400 ring-1 ring-violet-200' : 'bg-slate-50 hover:bg-slate-100 border-slate-200'}">
+                  <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-extrabold ${isCur ? 'text-violet-950' : 'text-slate-800'}">🎵 ${esc(pt)}${isCur ? '（編集中）' : ''}</span>
+                    <span class="px-1.5 py-0.5 rounded text-[9px] font-extrabold ${savedTxt ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-500'}">${savedTxt ? '登録済' : '未入力'}</span>
+                  </div>
+                  <p class="text-[11px] ${savedTxt ? 'text-slate-700' : 'text-slate-400'} leading-relaxed whitespace-pre-wrap break-words line-clamp-3">${esc(savedTxt || 'まだ入力されていません')}</p>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </section>
+      </div>
     </div>
   `;
 }

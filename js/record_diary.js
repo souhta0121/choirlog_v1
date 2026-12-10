@@ -192,9 +192,14 @@ function renderRecordView() {
     { id: 'personal', label: '🔒 個人メモ' }
   ];
 
+  const todayIso = getTodayISO();
+  const todayRecentMemos = (db.memos || [])
+    .filter(m => String(m.practice_date || '').slice(0, 10) === todayIso && (m.scope !== 'personal' || m.author_id === currentUser?.id))
+    .slice(0, 6);
+
   return `
-    <div class="space-y-3.5 animate-fade">
-      <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm">
+    <div class="space-y-3.5 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-5 items-start animate-fade">
+      <section class="lg:col-span-7 bg-white rounded-3xl border border-slate-200 p-4 md:p-5 space-y-3 shadow-sm">
         <div class="flex items-start justify-between gap-2">
           <div>
             <h2 class="text-sm font-extrabold text-slate-900">✏️ つぶやく・録音する</h2>
@@ -283,25 +288,57 @@ function renderRecordView() {
         </form>
       </section>
 
-      ${ui.lastSavedMemos.length ? `
-        <section class="p-4 rounded-3xl bg-emerald-50 border border-emerald-200 space-y-2">
-          <div class="flex items-center justify-between">
-            <p class="text-xs font-extrabold text-emerald-900">✅ 記録しました！（${ui.lastSavedMemos.length}件）</p>
-            <button type="button" id="close-last-saved" class="text-[10px] font-bold text-emerald-700">閉じる</button>
-          </div>
-          ${ui.lastSavedMemos.map(m => `
-            <div class="p-2.5 rounded-2xl bg-white border border-emerald-200 text-xs text-slate-800 space-y-1">
-              <div class="flex items-center gap-1.5 flex-wrap text-[10px] font-extrabold">
-                <span class="px-1.5 py-0.5 rounded ${m.kind === 'exercise' ? 'bg-emerald-100 text-emerald-800' : (m.scope === 'personal' ? 'bg-slate-200 text-slate-700' : 'bg-indigo-50 text-indigo-800')}">
-                  ${m.kind === 'exercise' ? '🤸 体操・発声' : (m.scope === 'personal' ? '🔒 個人メモ' : esc(m.target_part || '全体'))}
-                </span>
-                ${m.section ? `<span class="text-slate-500">${esc(m.section)}</span>` : ''}
-              </div>
-              <p class="whitespace-pre-wrap break-words">${esc(m.summary)}</p>
+      <div class="lg:col-span-5 space-y-3.5">
+        ${ui.lastSavedMemos.length ? `
+          <section class="p-4 rounded-3xl bg-emerald-50 border border-emerald-200 space-y-2">
+            <div class="flex items-center justify-between">
+              <p class="text-xs font-extrabold text-emerald-900">✅ 記録しました！（${ui.lastSavedMemos.length}件）</p>
+              <button type="button" id="close-last-saved" class="text-[10px] font-bold text-emerald-700">閉じる</button>
             </div>
-          `).join('')}
+            ${ui.lastSavedMemos.map(m => `
+              <div class="p-2.5 rounded-2xl bg-white border border-emerald-200 text-xs text-slate-800 space-y-1">
+                <div class="flex items-center gap-1.5 flex-wrap text-[10px] font-extrabold">
+                  <span class="px-1.5 py-0.5 rounded ${m.kind === 'exercise' ? 'bg-emerald-100 text-emerald-800' : (m.scope === 'personal' ? 'bg-slate-200 text-slate-700' : 'bg-indigo-50 text-indigo-800')}">
+                    ${m.kind === 'exercise' ? '🤸 体操・発声' : (m.scope === 'personal' ? '🔒 個人メモ' : esc(m.target_part || '全体'))}
+                  </span>
+                  ${m.section ? `<span class="text-slate-500">${esc(m.section)}</span>` : ''}
+                </div>
+                <p class="whitespace-pre-wrap break-words">${esc(m.summary)}</p>
+              </div>
+            `).join('')}
+          </section>
+        ` : ''}
+
+        <!-- PC・iPad横画面用：重複投稿防止にも役立つ「今日の最新つぶやき」プレビュー -->
+        <section class="hidden lg:block bg-white rounded-3xl border border-slate-200 p-4 md:p-5 space-y-2.5 shadow-sm">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-extrabold text-slate-900">💭 今日の最新つぶやき（${todayRecentMemos.length}件）</h3>
+            <button type="button" data-jump-tab="voices" class="jump-tab-btn text-[10px] font-extrabold text-indigo-600">一覧へ ›</button>
+          </div>
+          ${todayRecentMemos.length ? `
+            <div class="space-y-2">
+              ${todayRecentMemos.map(m => {
+                const st = (db.songs || []).find(s => s.id === m.song_id)?.title || '';
+                return `
+                  <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-1">
+                    <div class="flex items-center justify-between gap-2 flex-wrap text-[10px]">
+                      <div class="flex items-center gap-1 flex-wrap font-extrabold">
+                        ${m.kind === 'exercise'
+                          ? '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800">🤸 体操・発声</span>'
+                          : `<span class="px-1.5 py-0.5 rounded bg-navy-900 text-amber-300">${esc(parseMeasureInfo(m.section).badge)}</span>`}
+                        ${st ? `<span class="text-indigo-800">${esc(st)}</span>` : ''}
+                        ${m.scope === 'personal' ? '<span class="text-slate-500">🔒個人</span>' : ''}
+                      </div>
+                      <span class="text-slate-400">${esc(m.author_name)}</span>
+                    </div>
+                    <p class="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap break-words line-clamp-3">${esc(m.summary || m.raw_text)}</p>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          ` : '<p class="text-xs text-slate-400 py-4 text-center">まだ今日のつぶやきはありません</p>'}
         </section>
-      ` : ''}
+      </div>
     </div>
   `;
 }
@@ -646,14 +683,15 @@ function renderVoicesView() {
         <button type="button" data-vpersp="exercise" class="vpersp-btn py-2 px-1 rounded-xl text-[11px] font-extrabold ${p === 'exercise' ? 'bg-emerald-600 text-white' : 'text-slate-600'}">🤸 体操(${exList.length})</button>
       </div>
 
-      <div class="space-y-2">
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 items-start">
         ${shown.length ? shown.map(m => {
           const songTitle = songs.find(s => s.id === m.song_id)?.title || '';
           const isCleared = m.status === 'cleared';
           const canManage = typeof canManageMemo === 'function' ? canManageMemo(m) : canEditPartPlan();
           const canDel = canDeleteMemo(m);
+          const isPlayingThis = ui.playingMemoId === m.id;
           return `
-            <article class="p-3.5 rounded-3xl bg-white border ${isCleared ? 'border-slate-200 opacity-65' : 'border-slate-200 shadow-sm'} space-y-2">
+            <article class="${isPlayingThis ? 'md:col-span-2 ' : ''}p-3.5 md:p-4 rounded-3xl bg-white border ${isCleared ? 'border-slate-200 opacity-65' : 'border-slate-200 shadow-sm'} space-y-2">
               <div class="flex items-center justify-between gap-2 flex-wrap">
                 <div class="flex items-center gap-1.5 flex-wrap">
                   ${m.kind !== 'exercise' ? `<span class="px-2 py-0.5 rounded-lg bg-navy-900 text-amber-300 text-[10px] font-extrabold">${esc(parseMeasureInfo(m.section).badge)}</span>` : '<span class="px-2 py-0.5 rounded-lg bg-emerald-600 text-white text-[10px] font-extrabold">🤸 体操・発声</span>'}
@@ -682,7 +720,7 @@ function renderVoicesView() {
               ` : ''}
             </article>
           `;
-        }).join('') : '<div class="p-6 rounded-3xl bg-white border border-slate-200 text-center text-xs text-slate-400">この視点のつぶやきはまだありません</div>'}
+        }).join('') : '<div class="md:col-span-2 p-6 rounded-3xl bg-white border border-slate-200 text-center text-xs text-slate-400">この視点のつぶやきはまだありません</div>'}
       </div>
     </div>
   `;
@@ -813,32 +851,35 @@ function renderArchiveSearchResultsHTML() {
 
   return `
     <p class="px-1 text-[11px] font-extrabold text-slate-500">${esc(countLabel)}</p>
-    ${shown.length ? shown.map(m => {
-      const st = songs.find(s => s.id === m.song_id)?.title || '';
-      const isEx = m.kind === 'exercise' || m.scope === 'exercise';
-      const canDel = canDeleteMemo(m);
-      return `
-        <article class="p-3.5 rounded-3xl bg-white border border-slate-200 space-y-1.5">
-          <div class="flex items-center justify-between gap-2 flex-wrap text-[10px]">
-            <div class="flex items-center gap-1.5 flex-wrap">
-              <span class="px-2 py-0.5 rounded bg-slate-800 text-white font-extrabold">${formatShortDate(m.practice_date)}</span>
-              ${isEx
-                ? '<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 font-extrabold">🤸 体操・発声</span>'
-                : `${st ? `<span class="px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 font-extrabold">${esc(st)}</span>` : ''}
-                   <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-950 font-extrabold">${esc(parseMeasureInfo(m.section).badge)}</span>`}
-              ${m.scope === 'part' && m.target_part ? `<span class="px-1.5 py-0.5 rounded bg-violet-50 text-violet-800 font-extrabold">${esc(m.target_part)}</span>` : ''}
-              ${m.scope === 'personal' ? '<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-extrabold">🔒 個人メモ</span>' : ''}
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 items-start">
+      ${shown.length ? shown.map(m => {
+        const st = songs.find(s => s.id === m.song_id)?.title || '';
+        const isEx = m.kind === 'exercise' || m.scope === 'exercise';
+        const canDel = canDeleteMemo(m);
+        const isPlayingThis = ui.playingMemoId === m.id;
+        return `
+          <article class="${isPlayingThis ? 'md:col-span-2 ' : ''}p-3.5 md:p-4 rounded-3xl bg-white border border-slate-200 space-y-1.5">
+            <div class="flex items-center justify-between gap-2 flex-wrap text-[10px]">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="px-2 py-0.5 rounded bg-slate-800 text-white font-extrabold">${formatShortDate(m.practice_date)}</span>
+                ${isEx
+                  ? '<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 font-extrabold">🤸 体操・発声</span>'
+                  : `${st ? `<span class="px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 font-extrabold">${esc(st)}</span>` : ''}
+                     <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-950 font-extrabold">${esc(parseMeasureInfo(m.section).badge)}</span>`}
+                ${m.scope === 'part' && m.target_part ? `<span class="px-1.5 py-0.5 rounded bg-violet-50 text-violet-800 font-extrabold">${esc(m.target_part)}</span>` : ''}
+                ${m.scope === 'personal' ? '<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-extrabold">🔒 個人メモ</span>' : ''}
+              </div>
+              <div class="flex items-center gap-1.5">
+                <span class="text-slate-400">${esc(m.author_name)}</span>
+                ${canDel ? `<button type="button" data-del-memo="${esc(m.id)}" class="del-memo-btn px-1.5 py-0.5 rounded-lg text-[10px] font-extrabold text-rose-500 hover:bg-rose-50">削除</button>` : ''}
+              </div>
             </div>
-            <div class="flex items-center gap-1.5">
-              <span class="text-slate-400">${esc(m.author_name)}</span>
-              ${canDel ? `<button type="button" data-del-memo="${esc(m.id)}" class="del-memo-btn px-1.5 py-0.5 rounded-lg text-[10px] font-extrabold text-rose-500 hover:bg-rose-50">削除</button>` : ''}
-            </div>
-          </div>
-          <p class="text-xs font-bold text-slate-900 leading-relaxed whitespace-pre-wrap break-words ${m.status === 'cleared' ? 'line-through text-slate-500' : ''}">${esc(m.summary || m.raw_text)}</p>
-          ${renderMediaPlayerHTML(m)}
-        </article>
-      `;
-    }).join('') : '<div class="p-6 rounded-3xl bg-white border border-slate-200 text-center text-xs text-slate-400">条件に一致するつぶやき・録音はありません</div>'}
+            <p class="text-xs font-bold text-slate-900 leading-relaxed whitespace-pre-wrap break-words ${m.status === 'cleared' ? 'line-through text-slate-500' : ''}">${esc(m.summary || m.raw_text)}</p>
+            ${renderMediaPlayerHTML(m)}
+          </article>
+        `;
+      }).join('') : '<div class="md:col-span-2 p-6 rounded-3xl bg-white border border-slate-200 text-center text-xs text-slate-400">条件に一致するつぶやき・録音はありません</div>'}
+    </div>
   `;
 }
 
@@ -865,104 +906,117 @@ function renderDiaryAndSearchView() {
       </div>
 
       ${ui.diarySubTab === 'search' ? `
-        <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-2.5 shadow-sm">
-          <div class="relative">
-            <input id="arch-q" type="text" value="${esc(ui.searchQuery)}" placeholder="🔍 キーワード（例：ブレス、24小節、子音...）"
-              class="w-full pl-3.5 pr-9 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500">
-            <button type="button" id="arch-clear-q" class="${ui.searchQuery ? '' : 'hidden '}absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-200 text-slate-600 text-xs font-bold">×</button>
+        <section class="bg-white rounded-3xl border border-slate-200 p-4 md:p-5 space-y-2.5 shadow-sm">
+          <div class="grid grid-cols-1 md:grid-cols-[1fr_190px_170px] gap-2">
+            <div class="relative">
+              <input id="arch-q" type="text" value="${esc(ui.searchQuery)}" placeholder="🔍 キーワード（例：ブレス、24小節、子音...）"
+                class="w-full pl-3.5 pr-9 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500">
+              <button type="button" id="arch-clear-q" class="${ui.searchQuery ? '' : 'hidden '}absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-200 text-slate-600 text-xs font-bold">×</button>
+            </div>
+            <div class="grid grid-cols-2 md:contents gap-1.5">
+              <select id="arch-song" class="px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
+                <option value="">🎼 すべての曲</option>
+                ${songs.map(s => `<option value="${esc(s.id)}" ${ui.searchSongId === s.id ? 'selected' : ''}>${esc(s.title)}</option>`).join('')}
+              </select>
+              <select id="arch-part" class="px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
+                <option value="">🎵 すべての対象</option>
+                <option value="全体" ${ui.searchPart === '全体' ? 'selected' : ''}>🏫 全体</option>
+                ${PARTS.map(pt => `<option value="${pt}" ${ui.searchPart === pt ? 'selected' : ''}>${pt}</option>`).join('')}
+                <option value="__exercise__" ${ui.searchPart === '__exercise__' ? 'selected' : ''}>🤸 体操・発声</option>
+              </select>
+            </div>
           </div>
-          <div class="grid grid-cols-2 gap-1.5">
-            <select id="arch-song" class="px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
-              <option value="">🎼 すべての曲</option>
-              ${songs.map(s => `<option value="${esc(s.id)}" ${ui.searchSongId === s.id ? 'selected' : ''}>${esc(s.title)}</option>`).join('')}
-            </select>
-            <select id="arch-part" class="px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
-              <option value="">🎵 すべての対象</option>
-              <option value="全体" ${ui.searchPart === '全体' ? 'selected' : ''}>🏫 全体</option>
-              ${PARTS.map(pt => `<option value="${pt}" ${ui.searchPart === pt ? 'selected' : ''}>${pt}</option>`).join('')}
-              <option value="__exercise__" ${ui.searchPart === '__exercise__' ? 'selected' : ''}>🤸 体操・発声</option>
-            </select>
-          </div>
-          <div class="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-600">
+          <div class="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-600 pt-0.5">
             <label class="flex items-center gap-1.5 cursor-pointer"><input id="arch-media" type="checkbox" ${ui.searchOnlyMedia ? 'checked' : ''}> 🎙️ 録音・動画ありのみ</label>
             <label class="flex items-center gap-1.5 cursor-pointer"><input id="arch-cleared" type="checkbox" ${ui.searchShowCleared ? 'checked' : ''}> クリア済も含む</label>
           </div>
         </section>
 
-        <div id="arch-results-wrap" class="space-y-2">
+        <div id="arch-results-wrap" class="space-y-2.5">
           ${renderArchiveSearchResultsHTML()}
         </div>
       ` : `
-        <section class="bg-white rounded-3xl border border-slate-200 p-3.5 flex items-center justify-between gap-2 shadow-sm">
+        <section class="bg-white rounded-3xl border border-slate-200 p-3.5 flex items-center justify-between gap-2 shadow-sm flex-wrap">
           <button type="button" id="diary-prev-btn" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-extrabold">◀ 前日</button>
-          <input id="diary-date-in" type="date" value="${esc(targetDate)}" class="px-3 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs font-extrabold text-indigo-950">
+          <div class="flex items-center gap-1.5">
+            <input id="diary-date-in" type="date" value="${esc(targetDate)}" class="px-3 py-1.5 rounded-xl bg-indigo-50 border border-indigo-200 text-xs font-extrabold text-indigo-950">
+            ${targetDate !== getTodayISO() ? `<button type="button" id="diary-today-btn" class="px-2.5 py-1.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-[10px] font-extrabold">今日へ</button>` : ''}
+          </div>
           <button type="button" id="diary-next-btn" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-extrabold">翌日 ▶</button>
         </section>
 
-        ${absenceCardHtml}
+        <div class="space-y-3.5 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-5 items-start">
+          <div class="lg:col-span-6 space-y-3.5">
+            <div class="lg:hidden">${absenceCardHtml}</div>
 
-        <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm">
-          <div class="flex items-center justify-between gap-2 flex-wrap">
-            <h3 class="text-xs font-extrabold text-slate-900">📋 ${formatJPDate(targetDate)} の予定＆時間の流れ</h3>
-            ${(dp.practice_start && dp.practice_end) ? `<span class="px-2 py-0.5 rounded-lg bg-navy-900 text-white text-[10px] font-extrabold">🕒 ${esc(dp.practice_start)}〜${esc(dp.practice_end)}${durText ? `（${esc(durText)}）` : ''}</span>` : ''}
-          </div>
-          <p class="text-xs font-bold text-indigo-950 bg-indigo-50/70 p-3 rounded-2xl whitespace-pre-wrap break-words">🎯 ゴール：${esc(dp.goal || '記録なし')}</p>
-
-          ${(dp.timetable && dp.timetable.length) ? `
-            <div class="relative pl-4 space-y-2 before:content-[''] before:absolute before:left-1.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-indigo-200">
-              ${dp.timetable.map(s => {
-                const slotRange = s.time || (s.startTime && s.endTime ? `${s.startTime}-${s.endTime}` : '');
-                const slotDur = (s.startTime && s.endTime) ? formatDur(s.startTime, s.endTime) : '';
-                const isEx = s.typeId === 'exercise' || /体操|発声/.test(s.title || '');
-                const isPart = s.typeId === 'part' || /パート/.test(s.title || '');
-                const dotCls = isEx ? 'bg-emerald-600' : (isPart ? 'bg-violet-600' : 'bg-indigo-600');
-                return `
-                  <div class="relative">
-                    <span class="absolute -left-[13px] top-2.5 w-2.5 h-2.5 rounded-full ${dotCls} ring-2 ring-white"></span>
-                    <div class="p-2.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-0.5">
-                      <div class="flex items-center justify-between gap-2">
-                        <span class="text-[10px] font-extrabold text-navy-900">${esc(slotRange || '時間未設定')}</span>
-                        ${slotDur ? `<span class="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[9px] font-extrabold text-slate-500">${esc(slotDur)}</span>` : ''}
-                      </div>
-                      <p class="text-xs font-extrabold text-slate-900 break-words">${esc(s.title)}</p>
-                      ${s.detail ? `<p class="text-[11px] text-slate-600 break-words">${esc(s.detail)}</p>` : ''}
-                    </div>
-                  </div>
-                `;
-              }).join('')}
-            </div>
-          ` : '<p class="text-[11px] text-slate-400">この日のタイムテーブルは登録されていません</p>'}
-
-          ${(ex.items && ex.items.length) ? `
-            <div class="p-2.5 rounded-2xl bg-emerald-50/60 border border-emerald-200 text-[11px] text-emerald-950 leading-relaxed break-words">
-              <strong>🤸 発声・体操：</strong>${ex.items.map(i => `${esc(i.name)}(${esc(i.min || `${i.minNum || 5}分`)})`).join(' ／ ')}
-            </div>
-          ` : ''}
-        </section>
-
-        <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-2.5 shadow-sm">
-          <h3 class="text-xs font-extrabold text-slate-900">✍️ 実施記録・振り返りメモ</h3>
-          <textarea id="diary-actual-in" rows="3" ${canEditPlan() ? '' : 'readonly'} placeholder="実際にやったこと・変更点・反省など（学指揮・顧問が追記できます）"
-            class="w-full p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs leading-relaxed">${esc(dp.actual_log || '')}</textarea>
-          ${canEditPlan() ? `<button type="button" id="save-diary-log-btn" class="w-full py-2.5 rounded-2xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-extrabold transition">💾 日誌メモを保存する</button>` : ''}
-        </section>
-
-        <section class="space-y-2">
-          <h3 class="px-1 text-xs font-extrabold text-slate-700">💭 この日のつぶやき・録音（${dayMemos.length}件）</h3>
-          ${dayMemos.length ? dayMemos.map(m => `
-            <article class="p-3.5 rounded-3xl bg-white border border-slate-200 space-y-1.5">
-              <div class="flex items-center justify-between gap-2 flex-wrap text-[10px]">
-                <div class="flex items-center gap-1.5 flex-wrap">
-                  <span class="font-extrabold text-indigo-800">${esc(songs.find(s => s.id === m.song_id)?.title || (m.kind === 'exercise' ? '🤸 体操・発声' : '全体'))} ${m.section ? `(${esc(m.section)})` : ''}</span>
-                  ${m.scope === 'personal' ? '<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-extrabold">🔒 個人メモ</span>' : ''}
-                </div>
-                <span class="text-slate-400">${esc(m.author_name)}</span>
+            <section class="bg-white rounded-3xl border border-slate-200 p-4 md:p-5 space-y-3 shadow-sm">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <h3 class="text-xs font-extrabold text-slate-900">📋 ${formatJPDate(targetDate)} の予定＆時間の流れ</h3>
+                ${(dp.practice_start && dp.practice_end) ? `<span class="px-2 py-0.5 rounded-lg bg-navy-900 text-white text-[10px] font-extrabold">🕒 ${esc(dp.practice_start)}〜${esc(dp.practice_end)}${durText ? `（${esc(durText)}）` : ''}</span>` : ''}
               </div>
-              <p class="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap break-words">${esc(m.summary || m.raw_text)}</p>
-              ${renderMediaPlayerHTML(m)}
-            </article>
-          `).join('') : '<p class="text-center text-xs text-slate-400 py-5 bg-white rounded-3xl border border-slate-200">この日のつぶやきはありません</p>'}
-        </section>
+              <p class="text-xs font-bold text-indigo-950 bg-indigo-50/70 p-3 rounded-2xl whitespace-pre-wrap break-words">🎯 ゴール：${esc(dp.goal || '記録なし')}</p>
+
+              ${(dp.timetable && dp.timetable.length) ? `
+                <div class="relative pl-4 space-y-2 before:content-[''] before:absolute before:left-1.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-indigo-200">
+                  ${dp.timetable.map(s => {
+                    const slotRange = s.time || (s.startTime && s.endTime ? `${s.startTime}-${s.endTime}` : '');
+                    const slotDur = (s.startTime && s.endTime) ? formatDur(s.startTime, s.endTime) : '';
+                    const isEx = s.typeId === 'exercise' || /体操|発声/.test(s.title || '');
+                    const isPart = s.typeId === 'part' || /パート/.test(s.title || '');
+                    const dotCls = isEx ? 'bg-emerald-600' : (isPart ? 'bg-violet-600' : 'bg-indigo-600');
+                    return `
+                      <div class="relative">
+                        <span class="absolute -left-[13px] top-2.5 w-2.5 h-2.5 rounded-full ${dotCls} ring-2 ring-white"></span>
+                        <div class="p-2.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-0.5">
+                          <div class="flex items-center justify-between gap-2">
+                            <span class="text-[10px] font-extrabold text-navy-900">${esc(slotRange || '時間未設定')}</span>
+                            ${slotDur ? `<span class="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[9px] font-extrabold text-slate-500">${esc(slotDur)}</span>` : ''}
+                          </div>
+                          <p class="text-xs font-extrabold text-slate-900 break-words">${esc(s.title)}</p>
+                          ${s.detail ? `<p class="text-[11px] text-slate-600 break-words">${esc(s.detail)}</p>` : ''}
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              ` : '<p class="text-[11px] text-slate-400">この日のタイムテーブルは登録されていません</p>'}
+
+              ${(ex.items && ex.items.length) ? `
+                <div class="p-2.5 rounded-2xl bg-emerald-50/60 border border-emerald-200 text-[11px] text-emerald-950 leading-relaxed break-words">
+                  <strong>🤸 発声・体操：</strong>${ex.items.map(i => `${esc(i.name)}(${esc(i.min || `${i.minNum || 5}分`)})`).join(' ／ ')}
+                </div>
+              ` : ''}
+            </section>
+
+            <section class="bg-white rounded-3xl border border-slate-200 p-4 md:p-5 space-y-2.5 shadow-sm">
+              <h3 class="text-xs font-extrabold text-slate-900">✍️ 実施記録・振り返りメモ</h3>
+              <textarea id="diary-actual-in" rows="4" ${canEditPlan() ? '' : 'readonly'} placeholder="実際にやったこと・変更点・反省など（学指揮・顧問が追記できます）"
+                class="w-full p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs leading-relaxed">${esc(dp.actual_log || '')}</textarea>
+              ${canEditPlan() ? `<button type="button" id="save-diary-log-btn" class="w-full py-2.5 rounded-2xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-extrabold transition">💾 日誌メモを保存する</button>` : ''}
+            </section>
+          </div>
+
+          <div class="lg:col-span-6 space-y-3.5">
+            <div class="hidden lg:block">${absenceCardHtml}</div>
+
+            <section class="space-y-2">
+              <h3 class="px-1 text-xs font-extrabold text-slate-700">💭 この日のつぶやき・録音（${dayMemos.length}件）</h3>
+              ${dayMemos.length ? dayMemos.map(m => `
+                <article class="p-3.5 md:p-4 rounded-3xl bg-white border border-slate-200 space-y-1.5">
+                  <div class="flex items-center justify-between gap-2 flex-wrap text-[10px]">
+                    <div class="flex items-center gap-1.5 flex-wrap">
+                      <span class="font-extrabold text-indigo-800">${esc(songs.find(s => s.id === m.song_id)?.title || (m.kind === 'exercise' ? '🤸 体操・発声' : '全体'))} ${m.section ? `(${esc(m.section)})` : ''}</span>
+                      ${m.scope === 'personal' ? '<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-extrabold">🔒 個人メモ</span>' : ''}
+                    </div>
+                    <span class="text-slate-400">${esc(m.author_name)}</span>
+                  </div>
+                  <p class="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap break-words">${esc(m.summary || m.raw_text)}</p>
+                  ${renderMediaPlayerHTML(m)}
+                </article>
+              `).join('') : '<p class="text-center text-xs text-slate-400 py-6 bg-white rounded-3xl border border-slate-200">この日のつぶやきはありません</p>'}
+            </section>
+          </div>
+        </div>
       `}
     </div>
   `;
@@ -1035,6 +1089,11 @@ function bindDiaryAndSearchEvents() {
     const cur = new Date((ui.diaryDate || getTodayISO()) + 'T00:00:00');
     cur.setDate(cur.getDate() - 1);
     ui.diaryDate = `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}-${String(cur.getDate()).padStart(2, '0')}`;
+    renderView();
+  });
+
+  document.getElementById('diary-today-btn')?.addEventListener('click', () => {
+    ui.diaryDate = getTodayISO();
     renderView();
   });
 

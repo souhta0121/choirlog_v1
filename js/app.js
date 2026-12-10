@@ -20,10 +20,12 @@ function renderView() {
   }
 
   const hdrDate = document.getElementById('hdr-date');
+  const hdrDesktopDate = document.getElementById('hdr-desktop-date');
   const hdrProf = document.getElementById('hdr-profile-btn');
   const hdrTitle = document.getElementById('hdr-title');
 
   if (hdrDate) hdrDate.textContent = formatTodayHeader();
+  if (hdrDesktopDate) hdrDesktopDate.textContent = `📅 ${formatJPDate(getTodayISO())}`;
   if (hdrProf) hdrProf.textContent = `${isAdvisor() ? '🏫' : '👤'} ${profile?.nickname || '設定'}`;
 
   const extView = (window.ChoirViews && window.ChoirViews[ui.tab]) || null;
@@ -31,8 +33,10 @@ function renderView() {
 
   document.querySelectorAll('.nav-btn').forEach(btn => {
     const active = btn.dataset.nav === ui.tab;
-    btn.className = `nav-btn flex flex-col items-center py-1 rounded-xl text-[10px] font-extrabold ${active ? 'text-indigo-600 bg-indigo-50/70' : 'text-slate-500'}`;
+    btn.className = `nav-btn flex flex-col items-center py-1 rounded-xl text-[10px] sm:text-xs font-extrabold ${active ? 'text-indigo-600 bg-indigo-50/70' : 'text-slate-500'}`;
   });
+
+  renderDesktopSidebar();
 
   const root = document.getElementById('main-root');
   if (!root) return;
@@ -74,19 +78,17 @@ function bindViewEvents() {
 }
 
 // ----------------------------------------------------------------------------
-// 3. 左スライドメニュー（折りたたみ式ドロワー）
+// 3. ナビゲーション構成 ＆ 常設デスクトップサイドバー / モバイルドロワー
 // ----------------------------------------------------------------------------
-function openDrawer() {
-  const overlay = document.getElementById('drawer-overlay');
-  const body = document.getElementById('drawer-body');
-  const userInfo = document.getElementById('drawer-user-info');
-  if (!overlay || !body) return;
+function getNavMenuGroups() {
+  const unrepliedAdvCount = isAdvisor()
+    ? (db.advisorMessages || []).filter(m => !m.reply).length
+    : 0;
+  const todayAbsCount = (typeof getAbsencesByDate === 'function')
+    ? getAbsencesByDate(getTodayISO()).length
+    : 0;
 
-  if (userInfo) {
-    userInfo.textContent = `${profile?.nickname || '部員'}（${getRoleLabel(profile?.role)}）`;
-  }
-
-  const groups = [
+  return [
     {
       id: 'view',
       label: '👀 確認する',
@@ -94,7 +96,7 @@ function openDrawer() {
         { tab: 'today', label: '🏠 今日の練習計画' },
         { tab: 'events', label: '🎤 本番・ステージ予定' },
         { tab: 'songs', label: '🎼 曲・マイルストーン' },
-        { tab: 'library', label: '📚 発声・参考資料ライブラリ', badge: (db.voiceLibrary || []).length ? `${db.voiceLibrary.length}` : '' },
+        { tab: 'library', label: '📚 発声・参考資料ライブラリ', badge: (db.voiceLibrary || []).length ? `${db.voiceLibrary.length}` : '', badgeTone: 'indigo' },
         { tab: 'voices', label: '💭 みんなのつぶやきを見る' },
         { tab: 'diary', label: '📖 練習日誌・過去検索' }
       ]
@@ -104,8 +106,8 @@ function openDrawer() {
       label: '📨 送る・連絡する',
       items: [
         { tab: 'record', label: '✏️ つぶやく・録音する' },
-        { tab: 'absence', label: '🗓️ 欠席・遅刻を連絡する', badge: (typeof getAbsencesByDate === 'function' && getAbsencesByDate(getTodayISO()).length) ? `今日${getAbsencesByDate(getTodayISO()).length}` : '' },
-        { tab: 'advisorBox', label: isAdvisor() ? '💬 顧問BOX（相談一覧）' : '💬 顧問へ個別相談する' }
+        { tab: 'absence', label: '🗓️ 欠席・遅刻を連絡する', badge: todayAbsCount ? `今日${todayAbsCount}` : '' },
+        { tab: 'advisorBox', label: isAdvisor() ? '💬 顧問BOX（相談一覧）' : '💬 顧問へ個別相談する', badge: unrepliedAdvCount ? `未返信${unrepliedAdvCount}` : '', badgeTone: 'amber' }
       ]
     },
     {
@@ -121,6 +123,98 @@ function openDrawer() {
       ]
     }
   ].filter(g => !g.hidden);
+}
+
+function renderDesktopSidebar() {
+  const aside = document.getElementById('desktop-sidebar');
+  if (!aside) return;
+  const groups = getNavMenuGroups();
+  const roleLabel = getRoleLabel(profile?.role);
+  const subMeta = (!isAdvisor() && (profile?.cohort || profile?.part))
+    ? [profile.cohort ? `${profile.cohort}期生` : '', profile.part || ''].filter(Boolean).join('・')
+    : '';
+
+  aside.innerHTML = `
+    <div class="p-4 border-b border-white/10 flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <span class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center text-lg shadow">🎼</span>
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <span class="text-sm font-extrabold tracking-tight text-white">ChoirLog</span>
+            <span id="desk-sync" class="text-xs font-bold text-emerald-300">⚡</span>
+          </div>
+          <p class="text-[11px] font-bold text-slate-400 truncate">合唱部 練習・運営アプリ</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="flex-1 overflow-y-auto px-3 py-3.5 space-y-4 no-scrollbar">
+      ${groups.map(g => `
+        <div class="space-y-1">
+          <p class="px-2.5 text-[11px] font-extrabold text-slate-400 tracking-wide">${esc(g.label)}</p>
+          <div class="space-y-0.5">
+            ${g.items.map(it => {
+              const active = Boolean(it.tab && it.tab === ui.tab);
+              const badgeCls = it.badgeTone === 'amber'
+                ? 'bg-amber-400 text-navy-950'
+                : (it.badgeTone === 'indigo' ? 'bg-indigo-500/30 text-indigo-200 border border-indigo-400/30' : 'bg-rose-500 text-white');
+              return `
+                <button type="button" ${it.tab ? `data-stab="${it.tab}"` : `data-sact="${it.action}"`}
+                  class="sitem-btn w-full px-3 py-2 rounded-xl text-left text-[13px] font-extrabold flex items-center justify-between gap-2 transition ${active ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-300 hover:bg-white/10 hover:text-white'}">
+                  <span class="truncate">${esc(it.label)}</span>
+                  ${it.badge ? `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-extrabold shrink-0 ${badgeCls}">${esc(it.badge)}</span>` : ''}
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </div>
+      `).join('')}
+    </div>
+
+    <div class="p-3 border-t border-white/10 bg-navy-900/70 space-y-2">
+      <button type="button" id="desk-profile-btn" class="w-full p-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-left flex items-center justify-between gap-2 transition">
+        <div class="min-w-0">
+          <p class="text-xs font-extrabold text-white truncate">${esc(profile?.nickname || '部員')}</p>
+          <p class="text-[11px] font-bold text-indigo-300 truncate">${esc(roleLabel)}${subMeta ? `（${esc(subMeta)}）` : ''}</p>
+        </div>
+        <span class="text-xs text-slate-400 shrink-0">⚙️</span>
+      </button>
+      <button type="button" id="desk-logout-btn" class="w-full py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/25 text-rose-200 text-xs font-extrabold transition">
+        🚪 ログアウト
+      </button>
+    </div>
+  `;
+
+  aside.querySelectorAll('.sitem-btn').forEach(b => b.addEventListener('click', () => {
+    if (b.dataset.stab) {
+      ui.tab = b.dataset.stab;
+      renderView();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } else if (b.dataset.sact === 'drive') {
+      openDriveSettingModal();
+    }
+  }));
+  aside.querySelector('#desk-profile-btn')?.addEventListener('click', openProfileModal);
+  aside.querySelector('#desk-logout-btn')?.addEventListener('click', async () => {
+    try { if (sb) await sb.auth.signOut(); } catch (_) {}
+    currentUser = null;
+    profile = null;
+    if (typeof resetSessionState === 'function') resetSessionState();
+    showAuthGate('login');
+  });
+}
+
+function openDrawer() {
+  const overlay = document.getElementById('drawer-overlay');
+  const body = document.getElementById('drawer-body');
+  const userInfo = document.getElementById('drawer-user-info');
+  if (!overlay || !body) return;
+
+  if (userInfo) {
+    userInfo.textContent = `${profile?.nickname || '部員'}（${getRoleLabel(profile?.role)}）`;
+  }
+
+  const groups = getNavMenuGroups();
 
   if (!ui.drawerOpenGroup) {
     const hit = groups.find(g => g.items.some(it => it.tab === ui.tab));

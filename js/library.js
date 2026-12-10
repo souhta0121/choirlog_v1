@@ -212,7 +212,7 @@ function filterAndSortLibraryItems(allItems) {
   });
 }
 
-function renderLibraryResultsSectionHTML() {
+function renderLibraryResultsSectionHTML(isEmbedded = false) {
   const allItems = Array.isArray(db.voiceLibrary) ? db.voiceLibrary : [];
   const canManage = canEditExercise();
   const catFilter = ui.libCategory || 'all';
@@ -221,6 +221,7 @@ function renderLibraryResultsSectionHTML() {
   const q = (ui.libQuery || '').trim().toLowerCase();
   const filtered = filterAndSortLibraryItems(allItems);
   const addedTitleSet = new Set(getActiveExerciseItemsForLibrary().map(it => String(it.name || '').trim()));
+  const gridCls = isEmbedded ? 'space-y-2.5' : 'grid grid-cols-1 md:grid-cols-2 gap-3 items-start';
 
   return `
     <!-- 検索結果件数 -->
@@ -234,15 +235,16 @@ function renderLibraryResultsSectionHTML() {
     </div>
 
     <!-- 資料カード一覧 -->
-    <div class="space-y-2.5">
+    <div class="${gridCls}">
       ${filtered.length ? filtered.map(it => {
         const cats = getItemCategories(it);
         const tags = Array.isArray(it.tags) ? it.tags : [];
         const catMeta0 = getCategoryMeta(cats[0]);
         const expectedExName = `${catMeta0.label.split(' ')[0] || '🎵'} ${it.title}`;
         const alreadyAdded = addedTitleSet.has(expectedExName) || addedTitleSet.has(String(it.title || '').trim());
+        const isPlayingThis = ui.playingLibId === it.id;
         return `
-          <article class="p-4 rounded-3xl bg-white border ${it.pinned ? 'border-amber-300 shadow-sm' : 'border-slate-200'} space-y-2.5">
+          <article class="${(!isEmbedded && isPlayingThis) ? 'md:col-span-2 ' : ''}p-4 rounded-3xl bg-white border ${it.pinned ? 'border-amber-300 shadow-sm' : 'border-slate-200'} space-y-2.5">
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0 space-y-1">
                 <div class="flex items-center gap-1 flex-wrap">
@@ -289,7 +291,7 @@ function renderLibraryResultsSectionHTML() {
           </article>
         `;
       }).join('') : `
-        <div class="p-7 rounded-3xl bg-white border border-slate-200 text-center space-y-2">
+        <div class="${!isEmbedded ? 'md:col-span-2 ' : ''}p-7 rounded-3xl bg-white border border-slate-200 text-center space-y-2">
           <p class="text-2xl">📚</p>
           <p class="text-xs font-extrabold text-slate-700">${allItems.length ? '条件に一致する動画・資料がありません' : 'まだ参考動画・資料が登録されていません'}</p>
           <p class="text-[11px] text-slate-500">
@@ -433,8 +435,8 @@ function renderLibraryView(options = {}) {
         ` : ''}
       </section>
 
-      <div id="lib-results-wrap" class="space-y-3.5">
-        ${renderLibraryResultsSectionHTML()}
+      <div id="lib-results-wrap" data-lib-embedded="${isEmbedded ? '1' : '0'}" class="space-y-3.5">
+        ${renderLibraryResultsSectionHTML(isEmbedded)}
       </div>
     </div>
   `;
@@ -652,10 +654,12 @@ function bindLibraryResultsEvents(scopeRoot) {
     renderView();
   }));
 
+  const isEmbedded = scopeRoot.dataset?.libEmbedded === '1';
+
   scopeRoot.querySelectorAll('.lib-play-btn').forEach(b => b.addEventListener('click', () => {
     const id = b.dataset.libPlay;
     ui.playingLibId = ui.playingLibId === id ? '' : id;
-    scopeRoot.innerHTML = renderLibraryResultsSectionHTML();
+    scopeRoot.innerHTML = renderLibraryResultsSectionHTML(isEmbedded);
     bindLibraryResultsEvents(scopeRoot);
   }));
 
@@ -668,6 +672,9 @@ function bindLibraryResultsEvents(scopeRoot) {
   scopeRoot.querySelectorAll('.lib-to-ex-btn').forEach(b => b.addEventListener('click', () => {
     const item = (db.voiceLibrary || []).find(x => x.id === b.dataset.libToEx);
     if (!item) return;
+    if (ui.tab === 'createExercise' && typeof syncExerciseFormToState === 'function') {
+      syncExerciseFormToState();
+    }
     const today = getTodayISO();
     const minNum = item.defaultMin || 5;
     const catMeta = getCategoryMeta(getItemCategories(item)[0]);
@@ -687,15 +694,13 @@ function bindLibraryResultsEvents(scopeRoot) {
       ui.exDraft = { date: today, items: [...savedItems, nextItem] };
     }
 
-    const isEmbeddedInEx = ui.tab === 'createExercise' && ui.createExerciseSubTab === 'library';
-    if (!isEmbeddedInEx) {
-      ui.tab = 'createExercise';
-      ui.createExerciseSubTab = 'edit';
-    }
+    const wasInCreateExercise = ui.tab === 'createExercise';
+    ui.tab = 'createExercise';
+    ui.createExerciseSubTab = 'edit';
     renderView();
     showToast(
-      isEmbeddedInEx
-        ? `✅「${item.title}」を追加！（左の「メニュー作成」タブに入りました）`
+      wasInCreateExercise
+        ? `✅「${item.title}」を今日の発声メニューへ追加しました！`
         : `🤸「${item.title}」を今日の発声メニュー案へ追加しました！`,
       'success'
     );
@@ -709,6 +714,8 @@ function bindLibraryEvents() {
   const clearQBtn = document.getElementById('lib-clear-q');
   const resultsWrap = document.getElementById('lib-results-wrap');
 
+  const isEmbeddedWrap = resultsWrap?.dataset?.libEmbedded === '1';
+
   if (resultsWrap) {
     bindLibraryResultsEvents(resultsWrap);
   }
@@ -719,7 +726,7 @@ function bindLibraryEvents() {
       if (ui.libQuery === nextVal) return;
       ui.libQuery = nextVal;
       clearQBtn?.classList.toggle('hidden', !nextVal);
-      resultsWrap.innerHTML = renderLibraryResultsSectionHTML();
+      resultsWrap.innerHTML = renderLibraryResultsSectionHTML(isEmbeddedWrap);
       bindLibraryResultsEvents(resultsWrap);
     };
     libSearchIn.addEventListener('compositionstart', () => {
@@ -743,7 +750,7 @@ function bindLibraryEvents() {
     }
     clearQBtn.classList.add('hidden');
     if (resultsWrap) {
-      resultsWrap.innerHTML = renderLibraryResultsSectionHTML();
+      resultsWrap.innerHTML = renderLibraryResultsSectionHTML(isEmbeddedWrap);
       bindLibraryResultsEvents(resultsWrap);
     }
   });
