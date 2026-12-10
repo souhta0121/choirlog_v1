@@ -1,5 +1,6 @@
 // ============================================================================
-// ChoirLog 共通エンジン（ステップ5）：設定・Supabase接続・共通状態・ユーティリティ
+// ChoirLog 共通エンジン：設定・Supabase接続・共通状態・ユーティリティ [v10]
+// ============================================================================
 // 配置先：js/core.js
 // ============================================================================
 
@@ -138,9 +139,12 @@ function getStoredConfig() {
     const validSavedUrl = /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(savedUrl)
       ? savedUrl.replace(/\/$/, '')
       : '';
+    const validSavedKey = /^(sb_publishable_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.test(savedKey)
+      ? savedKey
+      : '';
     return {
-      url: validSavedUrl || DEFAULT_SUPABASE_URL,
-      key: (validSavedUrl && savedKey) ? savedKey : DEFAULT_SUPABASE_KEY
+      url: (validSavedUrl && validSavedKey) ? validSavedUrl : DEFAULT_SUPABASE_URL,
+      key: (validSavedUrl && validSavedKey) ? validSavedKey : DEFAULT_SUPABASE_KEY
     };
   } catch (e) {
     return { url: DEFAULT_SUPABASE_URL, key: DEFAULT_SUPABASE_KEY };
@@ -162,10 +166,17 @@ function initSupabaseClient() {
   }
   if (!window.supabase || typeof window.supabase.createClient !== 'function') {
     showToast('Supabase SDK の読み込みに失敗しました', 'error');
+    sb = null;
     return null;
   }
-  sb = window.supabase.createClient(cfg.url, cfg.key);
-  return sb;
+  try {
+    sb = window.supabase.createClient(cfg.url, cfg.key);
+    return sb;
+  } catch (err) {
+    console.error('[ChoirLog Supabase init error]', err);
+    sb = null;
+    return null;
+  }
 }
 
 async function loadAllData() {
@@ -642,3 +653,4 @@ function closeModal() {
   overlay.classList.remove('flex');
   document.body.style.overflow = '';
 }
+// --- End of core.js ---
