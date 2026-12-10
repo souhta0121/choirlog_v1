@@ -1,6 +1,6 @@
 /** ChoirLog Absence & Advisor Box Module */
 // ============================================================================
-// ChoirLog 機能モジュール①：欠席・遅刻連絡 ＆ 顧問BOX（個別相談）[v17]
+// ChoirLog 機能モジュール①：欠席・遅刻連絡 ＆ 顧問BOX（個別相談）[v18]
 // ============================================================================
 // 配置先：js/absence_advisor.js
 // ============================================================================
@@ -28,6 +28,47 @@ function absenceTypeBadgeHTML(type) {
   return `<span class="px-2 py-0.5 rounded-lg border text-[10px] font-extrabold shrink-0 ${cls}">${esc(type || '欠席')}</span>`;
 }
 
+/**
+ * 欠席一覧用に曜日付きの短い日付（例：12/10(木)）を返す
+ */
+function formatShortDateWithDay(iso) {
+  if (!iso) return '未定';
+  const clean = String(iso).slice(0, 10);
+  const d = new Date(`${clean}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return formatShortDate(clean);
+  const w = ['日', '月', '火', '水', '木', '金', '土'][d.getDay()];
+  return `${d.getMonth() + 1}/${d.getDate()}(${w})`;
+}
+
+/**
+ * 登録メンバーの期生・基本パートバッジを生成する（同姓部員の識別＆パート欠席把握用）
+ */
+function getMemberMetaBadgeHTML(memberId) {
+  if (!memberId) return '';
+  const mem = (db.members || []).find(m => m.id === memberId);
+  if (!mem || mem.role === 'advisor') return '';
+  const label = [mem.cohort ? `${mem.cohort}期` : '', mem.part || ''].filter(Boolean).join('・');
+  if (!label) return '';
+  return `<span class="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-600 text-[9px] font-extrabold shrink-0">${esc(label)}</span>`;
+}
+
+/**
+ * 顧問BOXの送信日時ラベル（旧データの時刻のみ保存時も created_at から日付を補完）
+ */
+function formatAdvisorMsgTime(timeLabel, createdAtIso) {
+  const raw = String(timeLabel || '').trim();
+  if (raw.includes('/')) return raw;
+  if (createdAtIso) {
+    const d = new Date(createdAtIso);
+    if (!Number.isNaN(d.getTime())) {
+      const md = `${d.getMonth() + 1}/${d.getDate()}`;
+      if (raw) return `${md} ${raw}`;
+      return `${md} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    }
+  }
+  return raw;
+}
+
 function renderDateAbsenceSummaryCard(dateIso, titleLabel = '🗓️ 今日の欠席・遅刻・早退', showLinkBtn = true) {
   const list = getAbsencesByDate(dateIso);
   return `
@@ -42,11 +83,12 @@ function renderDateAbsenceSummaryCard(dateIso, titleLabel = '🗓️ 今日の�
       ${list.length ? `
         <div class="space-y-1.5">
           ${list.map(a => `
-            <div class="p-2 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2">
-              <div class="flex items-center gap-1.5 min-w-0">
+            <div class="p-2 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-start justify-between gap-2">
+              <div class="flex items-center gap-1.5 flex-wrap min-w-0">
                 ${absenceTypeBadgeHTML(a.absence_type)}
-                <span class="text-xs font-extrabold text-slate-900 shrink-0">${esc(a.member_name)}</span>
-                ${a.note ? `<span class="text-[11px] text-slate-500 truncate">（${esc(a.note)}）</span>` : ''}
+                <span class="text-xs font-extrabold text-slate-900">${esc(a.member_name)}</span>
+                ${getMemberMetaBadgeHTML(a.member_id)}
+                ${a.note ? `<span class="text-[11px] text-slate-600 break-words">（${esc(a.note)}）</span>` : ''}
               </div>
             </div>
           `).join('')}
@@ -63,7 +105,12 @@ function renderDateAbsenceSummaryCard(dateIso, titleLabel = '🗓️ 今日の�
 function renderAbsenceView() {
   const today = getTodayISO();
   const f = ui.absenceFilter || 'upcoming';
-  const all = [...(db.absences || [])].sort((a, b) => String(a.target_date).localeCompare(String(b.target_date)));
+  const all = [...(db.absences || [])].sort((a, b) => {
+    const da = String(a.target_date || '').slice(0, 10);
+    const dbDate = String(b.target_date || '').slice(0, 10);
+    if (da !== dbDate) return da.localeCompare(dbDate);
+    return String(a.member_name || '').localeCompare(String(b.member_name || ''), 'ja');
+  });
   const shown = all.filter(a => {
     const d = String(a.target_date || '').slice(0, 10);
     if (f === 'today') return d === today;
@@ -72,6 +119,7 @@ function renderAbsenceView() {
   });
   const todayCount = all.filter(a => String(a.target_date || '').slice(0, 10) === today).length;
   const upcomingCount = all.filter(a => String(a.target_date || '').slice(0, 10) >= today).length;
+  const defaultMemberName = isAdvisor() ? '' : (profile?.nickname || '');
 
   return `
     <div class="space-y-3.5 animate-fade">
@@ -84,7 +132,7 @@ function renderAbsenceView() {
           <div class="grid grid-cols-2 gap-2">
             <div>
               <label for="abs-name" class="block text-[10px] font-extrabold text-slate-600 mb-1">名前</label>
-              <input id="abs-name" type="text" required maxlength="24" value="${esc(profile?.nickname || '')}" placeholder="例：佐藤"
+              <input id="abs-name" type="text" required maxlength="24" value="${esc(defaultMemberName)}" placeholder="例：佐藤"
                 class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
             </div>
             <div>
@@ -133,11 +181,12 @@ function renderAbsenceView() {
               <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2">
                 <div class="min-w-0 space-y-0.5">
                   <div class="flex items-center gap-1.5 flex-wrap">
-                    <span class="px-2 py-0.5 rounded-lg bg-navy-900 text-white text-[10px] font-extrabold">${formatShortDate(String(a.target_date || '').slice(0, 10))}</span>
+                    <span class="px-2 py-0.5 rounded-lg bg-navy-900 text-white text-[10px] font-extrabold">${esc(formatShortDateWithDay(a.target_date))}</span>
                     ${absenceTypeBadgeHTML(a.absence_type)}
                     <span class="text-xs font-extrabold text-slate-900">${esc(a.member_name)}</span>
+                    ${getMemberMetaBadgeHTML(a.member_id)}
                   </div>
-                  ${a.note ? `<p class="text-[11px] text-slate-600">${esc(a.note)}</p>` : ''}
+                  ${a.note ? `<p class="text-[11px] text-slate-600 break-words">${esc(a.note)}</p>` : ''}
                 </div>
                 ${canDel ? `<button type="button" data-del-abs="${esc(a.id)}" class="del-abs-btn px-2 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-600 text-[10px] font-extrabold shrink-0">削除</button>` : ''}
               </div>
@@ -157,46 +206,71 @@ function bindAbsenceEvents() {
 
   document.getElementById('absence-form')?.addEventListener('submit', async e => {
     e.preventDefault();
-    if (!sb) return;
+    if (!sb) { showToast('データベース未接続です', 'error'); return; }
     const btn = document.getElementById('abs-submit-btn');
-    const member_name = document.getElementById('abs-name').value.trim();
-    const target_date = document.getElementById('abs-date').value;
-    const absence_type = document.getElementById('abs-type').value;
-    const note = document.getElementById('abs-note').value.trim();
-    if (!member_name || !target_date) return;
-
-    if (btn) { btn.disabled = true; btn.textContent = '登録中...'; }
-    const row = {
-      id: genId('abs'),
-      target_date,
-      member_id: currentUser?.id || null,
-      member_name,
-      absence_type,
-      note
-    };
-    const { error } = await sb.from('absences').insert(row);
-    if (error) {
-      showToast(error.message, 'error');
-      if (btn) { btn.disabled = false; btn.textContent = '📨 欠席・遅刻予定を登録する'; }
+    const member_name = document.getElementById('abs-name')?.value.trim() || '';
+    const target_date = document.getElementById('abs-date')?.value || '';
+    const absence_type = document.getElementById('abs-type')?.value || '欠席';
+    const note = document.getElementById('abs-note')?.value.trim() || '';
+    if (!member_name || !target_date) {
+      showToast('名前と日にちを入力してください', 'warn');
       return;
     }
-    db.absences.unshift(row);
-    renderView();
-    showToast(`🗓️ ${formatShortDate(target_date)} の${absence_type}予定を登録しました`, 'success');
+
+    if (btn) { btn.disabled = true; btn.textContent = '登録中...'; }
+    try {
+      const row = {
+        id: genId('abs'),
+        target_date,
+        member_id: (!isAdvisor() && currentUser?.id) ? currentUser.id : null,
+        member_name,
+        absence_type,
+        note
+      };
+      const { error } = await sb.from('absences').insert(row);
+      if (error) {
+        showToast(error.message, 'error');
+        return;
+      }
+      db.absences.unshift(row);
+      renderView();
+      showToast(`🗓️ ${formatShortDateWithDay(target_date)} の${absence_type}予定を登録しました`, 'success');
+    } catch (err) {
+      showToast(`通信エラー：${err?.message || err}`, 'error');
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '📨 欠席・遅刻予定を登録する'; }
+    }
   });
 
+  // 誤タップ削除を防ぐ2段階確認（confirm()不使用）
   document.querySelectorAll('.del-abs-btn').forEach(b => b.addEventListener('click', async () => {
     if (!sb) return;
+    if (b.dataset.confirmStep !== '1') {
+      b.dataset.confirmStep = '1';
+      b.textContent = '本当に削除？';
+      b.className = 'del-abs-btn px-2 py-1 rounded-lg bg-rose-600 text-white text-[10px] font-extrabold shrink-0';
+      return;
+    }
     const id = b.dataset.delAbs;
-    const { error } = await sb.from('absences').delete().eq('id', id);
-    if (error) { showToast(error.message, 'error'); return; }
-    db.absences = db.absences.filter(a => a.id !== id);
-    renderView();
-    showToast('欠席予定を削除しました', 'info');
+    b.disabled = true;
+    try {
+      const { error } = await sb.from('absences').delete().eq('id', id);
+      if (error) {
+        showToast(error.message, 'error');
+        b.disabled = false;
+        return;
+      }
+      db.absences = db.absences.filter(a => a.id !== id);
+      renderView();
+      showToast('欠席予定を削除しました', 'info');
+    } catch (err) {
+      b.disabled = false;
+      showToast(`削除エラー：${err?.message || err}`, 'error');
+    }
   }));
 
   document.getElementById('abs-csv-btn')?.addEventListener('click', () => {
-    const rows = [...(db.absences || [])].sort((a, b) => String(a.target_date).localeCompare(String(b.target_date)));
+    const rows = [...(db.absences || [])].sort((a, b) => String(a.target_date || '').localeCompare(String(b.target_date || '')));
     if (!rows.length) { showToast('出力するデータがありません', 'warn'); return; }
     const csvEsc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const lines = [
@@ -240,18 +314,27 @@ function renderAdvisorBoxView() {
         <div class="space-y-3">
           ${shown.length ? shown.map(m => `
             <article class="p-4 rounded-3xl bg-white border ${m.reply ? 'border-slate-200' : 'border-amber-300 shadow-sm'} space-y-2.5">
-              <div class="flex items-center justify-between gap-2">
-                <span class="text-xs font-extrabold text-slate-900">${esc(m.author_name)}・<span class="text-indigo-700">${esc(m.category)}</span></span>
-                <span class="text-[10px] text-slate-400">${esc(m.time_label || '')}</span>
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-xs font-extrabold text-slate-900">${esc(m.author_name)}</span>
+                  ${getMemberMetaBadgeHTML(m.author_id)}
+                  <span class="text-xs font-extrabold text-indigo-700">・${esc(m.category)}</span>
+                </div>
+                <span class="text-[10px] text-slate-400">${esc(formatAdvisorMsgTime(m.time_label, m.created_at))}</span>
               </div>
-              <p class="text-xs text-slate-800 bg-slate-50 p-3 rounded-2xl leading-relaxed">${esc(m.body)}</p>
+              <p class="text-xs text-slate-800 bg-slate-50 p-3 rounded-2xl leading-relaxed whitespace-pre-wrap break-words">${esc(m.body)}</p>
               <div class="space-y-1.5">
-                <textarea data-adv-reply-in="${esc(m.id)}" rows="2" placeholder="生徒への返信を入力..." class="w-full p-2.5 rounded-xl bg-indigo-50/40 border border-indigo-200 text-xs">${esc(m.reply || '')}</textarea>
-                <button type="button" data-adv-reply="${esc(m.id)}" class="adv-reply-btn w-full py-2 rounded-xl bg-indigo-600 text-white text-xs font-extrabold">📨 返信を保存</button>
+                <div class="flex items-center justify-between">
+                  <span class="text-[10px] font-extrabold ${m.reply ? 'text-emerald-700' : 'text-amber-700'}">
+                    ${m.reply ? `✅ 返信済${m.reply_time ? `（${esc(m.reply_time)}）` : ''}` : '⏳ 未返信'}
+                  </span>
+                </div>
+                <textarea data-adv-reply-in="${esc(m.id)}" rows="2" placeholder="生徒への返信を入力..." class="w-full p-2.5 rounded-xl bg-indigo-50/40 border border-indigo-200 text-xs leading-relaxed">${esc(m.reply || '')}</textarea>
+                <button type="button" data-adv-reply="${esc(m.id)}" class="adv-reply-btn w-full py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold transition">📨 返信を保存</button>
               </div>
               <div class="flex gap-1.5 pt-1 border-t border-slate-100">
                 <input type="text" data-adv-int-in="${esc(m.id)}" value="${esc(db.internalMemos?.[m.id] || '')}" placeholder="🔒 顧問専用メモ（生徒非表示）" class="flex-1 px-2.5 py-1.5 rounded-xl bg-amber-50/60 border border-amber-200 text-xs">
-                <button type="button" data-adv-int="${esc(m.id)}" class="adv-int-btn px-3 py-1.5 rounded-xl bg-amber-500 text-navy-950 text-[10px] font-extrabold shrink-0">保存</button>
+                <button type="button" data-adv-int="${esc(m.id)}" class="adv-int-btn px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-navy-950 text-[10px] font-extrabold shrink-0">保存</button>
               </div>
             </article>
           `).join('') : '<p class="text-center text-xs text-slate-400 py-8 bg-white rounded-3xl border border-slate-200">該当する相談はありません</p>'}
@@ -276,7 +359,7 @@ function renderAdvisorBoxView() {
             <option value="その他・個別の連絡">✉️ その他・個別の連絡</option>
           </select>
           <textarea id="adv-body" rows="4" required placeholder="顧問の先生へ伝えたいことを入力..." class="w-full p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs leading-relaxed"></textarea>
-          <button type="submit" class="w-full py-3 rounded-2xl bg-indigo-600 text-white text-xs font-extrabold shadow-md">📨 顧問へ送信する</button>
+          <button type="submit" id="adv-submit-btn" class="w-full py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-md transition">📨 顧問へ送信する</button>
         </form>
       </section>
 
@@ -284,9 +367,20 @@ function renderAdvisorBoxView() {
         <h3 class="px-1 text-xs font-extrabold text-slate-700">📩 あなたの送信履歴（${myMsgs.length}件）</h3>
         ${myMsgs.length ? myMsgs.map(m => `
           <article class="p-3.5 rounded-3xl bg-white border border-slate-200 space-y-2">
-            <div class="flex justify-between text-[10px]"><span class="font-extrabold text-slate-700">${esc(m.category)}</span><span class="text-slate-400">${esc(m.time_label || '')}</span></div>
-            <p class="text-xs text-slate-800">${esc(m.body)}</p>
-            ${m.reply ? `<div class="p-2.5 rounded-2xl bg-indigo-50 border border-indigo-200 text-xs font-bold text-indigo-950">🏫 顧問より：${esc(m.reply)}</div>` : '<p class="text-[10px] text-slate-400">⏳ 返信待ち</p>'}
+            <div class="flex justify-between gap-2 text-[10px]">
+              <span class="font-extrabold text-slate-700">${esc(m.category)}</span>
+              <span class="text-slate-400 shrink-0">${esc(formatAdvisorMsgTime(m.time_label, m.created_at))}</span>
+            </div>
+            <p class="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap break-words">${esc(m.body)}</p>
+            ${m.reply ? `
+              <div class="p-2.5 rounded-2xl bg-indigo-50 border border-indigo-200 space-y-0.5">
+                <div class="flex items-center justify-between text-[10px] font-extrabold text-indigo-800">
+                  <span>🏫 顧問より</span>
+                  ${m.reply_time ? `<span class="text-indigo-500 font-bold">${esc(m.reply_time)}</span>` : ''}
+                </div>
+                <p class="text-xs font-bold text-indigo-950 leading-relaxed whitespace-pre-wrap break-words">${esc(m.reply)}</p>
+              </div>
+            ` : '<p class="text-[10px] text-slate-400">⏳ 返信待ち</p>'}
           </article>
         `).join('') : '<p class="text-center text-xs text-slate-400 py-5 bg-white rounded-3xl border border-slate-200">送信履歴はありません</p>'}
       </section>
@@ -302,50 +396,113 @@ function bindAdvisorBoxEvents() {
 
   document.getElementById('adv-form')?.addEventListener('submit', async e => {
     e.preventDefault();
-    if (!sb) return;
-    const body = document.getElementById('adv-body')?.value.trim();
-    if (!body) return;
-    const row = {
-      id: genId('am'),
-      author_id: currentUser?.id || null,
-      author_email: currentUser?.email || '',
-      author_role: profile?.role || 'member',
-      author_name: profile?.nickname || '部員',
-      category: document.getElementById('adv-cat')?.value || 'その他',
-      body,
-      time_label: nowTimeStr(),
-      reply: '',
-      reply_time: ''
-    };
-    const { error } = await sb.from('advisor_messages').insert(row);
-    if (error) { showToast(error.message, 'error'); return; }
-    db.advisorMessages.unshift(row);
-    renderView();
-    showToast('📨 顧問へ送信しました！', 'success');
+    if (!sb || !currentUser?.id) {
+      showToast('ログイン状態を確認できません', 'error');
+      return;
+    }
+    const body = document.getElementById('adv-body')?.value.trim() || '';
+    if (!body) {
+      showToast('相談内容を入力してください', 'warn');
+      return;
+    }
+    const btn = document.getElementById('adv-submit-btn');
+    if (btn) { btn.disabled = true; btn.textContent = '送信中...'; }
+    try {
+      const row = {
+        id: genId('am'),
+        author_id: currentUser.id,
+        author_email: currentUser.email || '',
+        author_role: profile?.role || 'member',
+        author_name: profile?.nickname || '部員',
+        category: document.getElementById('adv-cat')?.value || 'その他',
+        body,
+        time_label: `${formatShortDate(getTodayISO())} ${nowTimeStr()}`,
+        reply: '',
+        reply_time: '',
+        created_at: new Date().toISOString()
+      };
+      const { error } = await sb.from('advisor_messages').insert(row);
+      if (error) { showToast(error.message, 'error'); return; }
+      db.advisorMessages.unshift(row);
+      renderView();
+      showToast('📨 顧問へ送信しました！', 'success');
+    } catch (err) {
+      showToast(`送信エラー：${err?.message || err}`, 'error');
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '📨 顧問へ送信する'; }
+    }
   });
 
   document.querySelectorAll('.adv-reply-btn').forEach(b => b.addEventListener('click', async () => {
     if (!sb) return;
     const id = b.dataset.advReply;
-    const reply = document.querySelector(`[data-adv-reply-in="${id}"]`)?.value.trim() || '';
-    if (!reply) return;
-    const reply_time = nowTimeStr();
-    const { error } = await sb.from('advisor_messages').update({ reply, reply_time }).eq('id', id);
-    if (error) { showToast(error.message, 'error'); return; }
-    const msg = db.advisorMessages.find(m => m.id === id);
-    if (msg) { msg.reply = reply; msg.reply_time = reply_time; }
-    renderView();
-    showToast('✅ 返信を保存しました！', 'success');
+    const card = b.closest('article');
+    const reply = card?.querySelector('[data-adv-reply-in]')?.value.trim() || '';
+    if (!reply) {
+      showToast('返信内容を入力してください', 'warn');
+      return;
+    }
+
+    // 他の相談カードに入力途中の文字があれば再描画後も消えないよう退避
+    const unsavedReplies = {};
+    document.querySelectorAll('[data-adv-reply-in]').forEach(el => {
+      const mid = el.getAttribute('data-adv-reply-in');
+      if (mid && mid !== id) unsavedReplies[mid] = el.value;
+    });
+    const unsavedInts = {};
+    document.querySelectorAll('[data-adv-int-in]').forEach(el => {
+      const mid = el.getAttribute('data-adv-int-in');
+      if (mid) unsavedInts[mid] = el.value;
+    });
+
+    const reply_time = `${formatShortDate(getTodayISO())} ${nowTimeStr()}`;
+    b.disabled = true;
+    b.textContent = '保存中...';
+    try {
+      const { error } = await sb.from('advisor_messages').update({ reply, reply_time }).eq('id', id);
+      if (error) { showToast(error.message, 'error'); return; }
+      const msg = db.advisorMessages.find(m => m.id === id);
+      if (msg) { msg.reply = reply; msg.reply_time = reply_time; }
+      renderView();
+      document.querySelectorAll('[data-adv-reply-in]').forEach(el => {
+        const mid = el.getAttribute('data-adv-reply-in');
+        if (mid && Object.prototype.hasOwnProperty.call(unsavedReplies, mid)) el.value = unsavedReplies[mid];
+      });
+      document.querySelectorAll('[data-adv-int-in]').forEach(el => {
+        const mid = el.getAttribute('data-adv-int-in');
+        if (mid && Object.prototype.hasOwnProperty.call(unsavedInts, mid)) el.value = unsavedInts[mid];
+      });
+      showToast('✅ 返信を保存しました！', 'success');
+    } catch (err) {
+      showToast(`保存エラー：${err?.message || err}`, 'error');
+    } finally {
+      b.disabled = false;
+      b.textContent = '📨 返信を保存';
+    }
   }));
 
   document.querySelectorAll('.adv-int-btn').forEach(b => b.addEventListener('click', async () => {
     if (!sb) return;
     const id = b.dataset.advInt;
-    const memo = document.querySelector(`[data-adv-int-in="${id}"]`)?.value.trim() || '';
-    const { error } = await sb.from('advisor_internal_memos').upsert({ message_id: id, memo, updated_at: new Date().toISOString() });
-    if (error) { showToast(error.message, 'error'); return; }
-    db.internalMemos[id] = memo;
-    showToast('🔒 顧問専用メモを保存しました', 'success');
+    const card = b.closest('article');
+    const memo = card?.querySelector('[data-adv-int-in]')?.value.trim() || '';
+    b.disabled = true;
+    b.textContent = '保存中';
+    try {
+      const { error } = await sb.from('advisor_internal_memos').upsert({
+        message_id: id,
+        memo,
+        updated_at: new Date().toISOString()
+      });
+      if (error) { showToast(error.message, 'error'); return; }
+      db.internalMemos[id] = memo;
+      showToast('🔒 顧問専用メモを保存しました', 'success');
+    } catch (err) {
+      showToast(`保存エラー：${err?.message || err}`, 'error');
+    } finally {
+      b.disabled = false;
+      b.textContent = '保存';
+    }
   }));
 }
 
