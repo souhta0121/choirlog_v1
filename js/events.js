@@ -1041,16 +1041,25 @@ function bindManageEventsEvents() {
       ? flattenEventStageSongIds(cleanedStages)
       : [...new Set(draft.songIds)];
 
-    const current = getEventsList();
     const targetId = isEdit ? ui.editingEventId : genId('ev');
     const nextItem = { id: targetId, name, date, venue, note, stages: cleanedStages, songIds };
-    const existsInCurrent = current.some(ev => ev.id === targetId);
-    const nextList = (isEdit && existsInCurrent)
-      ? current.map(ev => ev.id === targetId ? nextItem : ev)
-      : [...current, nextItem];
 
     try {
-      await saveEventsToSupabase(nextList);
+      if (typeof mutateEventInSupabase === 'function') {
+        await mutateEventInSupabase(current => {
+          const exists = current.some(ev => ev.id === targetId);
+          return (isEdit && exists)
+            ? current.map(ev => ev.id === targetId ? nextItem : ev)
+            : [...current, nextItem];
+        });
+      } else {
+        const current = getEventsList();
+        const existsInCurrent = current.some(ev => ev.id === targetId);
+        const nextList = (isEdit && existsInCurrent)
+          ? current.map(ev => ev.id === targetId ? nextItem : ev)
+          : [...current, nextItem];
+        await saveEventsToSupabase(nextList);
+      }
       ui.editingEventId = '';
       ui.evDraft = null;
       ui.selectedEventId = targetId;
@@ -1085,9 +1094,12 @@ function bindManageEventsEvents() {
     const target = current.find(ev => ev.id === id);
     if (!target) return;
     b.disabled = true;
-    const nextList = current.filter(ev => ev.id !== id);
     try {
-      await saveEventsToSupabase(nextList);
+      if (typeof mutateEventInSupabase === 'function') {
+        await mutateEventInSupabase(list => list.filter(ev => ev.id !== id));
+      } else {
+        await saveEventsToSupabase(current.filter(ev => ev.id !== id));
+      }
       if (ui.editingEventId === id) {
         ui.editingEventId = '';
         ui.evDraft = null;

@@ -11,11 +11,25 @@ window.ChoirViews = window.ChoirViews || {};
 // 1. 画面①：🤸 今日の発声を作る（発声・体操担当・学指揮・顧問）
 // ----------------------------------------------------------------------------
 
+function ensureExDraft() {
+  const today = getTodayISO();
+  if (!ui.exDraft || ui.exDraft.date !== today) {
+    const ex = getTodayExercise();
+    const catalog = db.catalog.length ? db.catalog : DEFAULT_CATALOG;
+    const baseItems = (Array.isArray(ex.items) && ex.items.length)
+      ? ex.items.map(it => ({ ...it }))
+      : [{ id: genId('exi'), minNum: 5, min: '5分', menuId: catalog[0]?.id || 'ex_stretch', name: catalog[0]?.label || '', point: '' }];
+    ui.exDraft = { date: today, items: baseItems };
+  }
+  return ui.exDraft;
+}
+
 function syncExerciseFormToState() {
+  const draft = ensureExDraft();
   const cards = document.querySelectorAll('.cex-card');
-  if (!cards.length) return;
+  if (!cards.length) return draft;
   const catalog = db.catalog.length ? db.catalog : DEFAULT_CATALOG;
-  const items = Array.from(cards).map(card => {
+  draft.items = Array.from(cards).map(card => {
     const minNum = parseInt(card.querySelector('.cex-min')?.value || '5', 10);
     const menuId = card.querySelector('.cex-menu')?.value || '';
     const point = card.querySelector('.cex-point')?.value.trim() || '';
@@ -25,18 +39,15 @@ function syncExerciseFormToState() {
     const cat = catalog.find(c => c.id === menuId);
     return { id: genId('exi'), minNum, min: `${minNum}分`, menuId, name: cat?.label || '発声・体操', point };
   });
-  const ex = getTodayExercise();
-  ex.items = items;
-  db.exercises[getTodayISO()] = ex;
+  return draft;
 }
 
 function renderCreateExerciseView() {
   const dp = getTodayPlan();
   const ex = getTodayExercise();
   const catalog = db.catalog.length ? db.catalog : DEFAULT_CATALOG;
-  const items = (Array.isArray(ex.items) && ex.items.length)
-    ? ex.items
-    : [{ id: genId('exi'), minNum: 5, menuId: catalog[0]?.id || 'ex_stretch', name: catalog[0]?.label || '', point: '' }];
+  const draft = ensureExDraft();
+  const items = draft.items;
   const subTab = ui.createExerciseSubTab || 'edit';
   const totalMin = items.reduce((sum, it) => sum + parseMin(it.minNum || it.min), 0);
   const slotMin = parseSlotDuration(dp.exercise_time_range);
@@ -84,8 +95,15 @@ function renderCreateExerciseView() {
             <div class="flex items-center gap-1.5 flex-wrap">
               <button type="button" id="ai-ex-btn" class="px-2.5 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-extrabold">✨ AI提案</button>
               <button type="button" id="open-cat-btn" class="px-2.5 py-1 rounded-xl bg-slate-100 text-slate-700 text-[10px] font-extrabold">⚙️ 種目編集</button>
+              <button type="button" id="cex-reset-btn" class="px-2 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-[10px] font-extrabold">保存済に戻す</button>
             </div>
           </div>
+
+          ${ex.advisor_comment ? `
+            <div class="p-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-950 whitespace-pre-wrap break-words">
+              🏫 顧問コメント：${esc(ex.advisor_comment)}
+            </div>
+          ` : ''}
 
           <form id="cex-form" class="space-y-3">
             <div id="cex-items-wrap" class="space-y-2">
@@ -144,42 +162,81 @@ function openExerciseCatalogModal() {
     </div>
   `, root => {
     const wrap = root.querySelector('#cat-list-wrap');
+    const ensureCatalogSeededInDb = async currentList => {
+      if (db.catalogFromDb) return true;
+      const seedRows = currentList.map((c, i) => ({
+        id: c.id || genId('excat'),
+        label: c.label,
+        default_min: c.default_min || 5,
+        sort_order: c.sort_order || (i + 1)
+      }));
+      if (seedRows.length) {
+        const { error } = await sb.from('exercise_catalog').upsert(seedRows);
+        if (error) throw error;
+      }
+      db.catalogFromDb = true;
+      return true;
+    };
+
     const drawList = () => {
       wrap.innerHTML = catalog.map((c, idx) => `
         <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
           <span class="text-xs font-bold text-slate-800 truncate">${idx + 1}. ${esc(c.label)}</span>
-          <button type="button" data-cat-del="${esc(c.id)}" class="cat-del-btn px-2 py-1 rounded-lg bg-rose-50 text-rose-600 text-[10px] font-extrabold shrink-0">削除</button>
+          ${catalog.length > 1 ? `<button type="button" data-cat-del="${esc(c.id)}" class="cat-del-btn px-2 py-1 rounded-lg bg-rose-50 text-rose-600 text-[10px] font-extrabold shrink-0">削除</button>` : ''}
         </div>
       `).join('');
       wrap.querySelectorAll('.cat-del-btn').forEach(b => b.addEventListener('click', async () => {
         if (!sb) return;
         const id = b.dataset.catDel;
-        const { error } = await sb.from('exercise_catalog').delete().eq('id', id);
-        if (error) { showToast(error.message, 'error'); return; }
-        const idx = catalog.findIndex(x => x.id === id);
-        if (idx >= 0) catalog.splice(idx, 1);
-        db.catalog = [...catalog];
-        drawList();
-        renderView();
-        showToast('種目を削除しました', 'info');
+        b.disabled = true;
+        try {
+          if (!db.catalogFromDb) {
+            const remaining = catalog.filter(x => x.id !== id);
+            await ensureCatalogSeededInDb(remaining);
+          } else {
+            const { error } = await sb.from('exercise_catalog').delete().eq('id', id);
+            if (error) { showToast(error.message, 'error'); b.disabled = false; return; }
+          }
+          const idx = catalog.findIndex(x => x.id === id);
+          if (idx >= 0) catalog.splice(idx, 1);
+          db.catalog = [...catalog];
+          drawList();
+          renderView();
+          showToast('種目を削除しました', 'info');
+        } catch (err) {
+          b.disabled = false;
+          showToast(`削除エラー：${err?.message || err}`, 'error');
+        }
       }));
     };
     drawList();
 
-    root.querySelector('#cat-add-btn').addEventListener('click', async () => {
+    root.querySelector('#cat-add-btn').addEventListener('click', async e => {
       if (!sb) return;
+      const addBtn = e.currentTarget;
       const inp = root.querySelector('#cat-new-label');
       const label = inp.value.trim();
       if (!label) return;
       const row = { id: genId('excat'), label, default_min: 5, sort_order: catalog.length + 1 };
-      const { error } = await sb.from('exercise_catalog').insert(row);
-      if (error) { showToast(error.message, 'error'); return; }
-      catalog.push(row);
-      db.catalog = [...catalog];
-      inp.value = '';
-      drawList();
-      renderView();
-      showToast(`「${label}」を追加しました`, 'success');
+      addBtn.disabled = true;
+      try {
+        if (!db.catalogFromDb) {
+          await ensureCatalogSeededInDb([...catalog, row]);
+        } else {
+          const { error } = await sb.from('exercise_catalog').insert(row);
+          if (error) { showToast(error.message, 'error'); return; }
+        }
+        catalog.push(row);
+        db.catalog = [...catalog];
+        inp.value = '';
+        drawList();
+        renderView();
+        showToast(`「${label}」を追加しました`, 'success');
+      } catch (err) {
+        showToast(`追加エラー：${err?.message || err}`, 'error');
+      } finally {
+        addBtn.disabled = false;
+      }
     });
   });
 }
@@ -197,6 +254,12 @@ function bindCreateExerciseEvents() {
     return;
   }
 
+  document.getElementById('cex-reset-btn')?.addEventListener('click', () => {
+    ui.exDraft = null;
+    renderView();
+    showToast('保存済みの発声メニューを読み込みました', 'info');
+  });
+
   document.getElementById('open-cat-btn')?.addEventListener('click', () => {
     syncExerciseFormToState();
     openExerciseCatalogModal();
@@ -205,6 +268,10 @@ function bindCreateExerciseEvents() {
   document.querySelectorAll('.cex-min').forEach(sel => sel.addEventListener('change', () => {
     syncExerciseFormToState();
     renderView();
+  }));
+
+  document.querySelectorAll('.cex-menu').forEach(sel => sel.addEventListener('change', () => {
+    syncExerciseFormToState();
   }));
 
   document.getElementById('ai-ex-btn')?.addEventListener('click', () => {
@@ -218,28 +285,24 @@ function bindCreateExerciseEvents() {
       remain = Math.max(5, remain - m);
       return { id: genId('exi'), minNum: m, min: `${m}分`, menuId: c.id, name: c.label, point: '深いブレスと共鳴位置を意識する' };
     });
-    const ex = getTodayExercise();
-    ex.items = items;
-    db.exercises[getTodayISO()] = ex;
+    const draft = ensureExDraft();
+    draft.items = items;
     renderView();
     showToast(`✨ ${targetMin}分枠に合わせたおすすめメニューを提案しました`, 'success');
   });
 
   document.getElementById('cex-add-btn')?.addEventListener('click', () => {
-    syncExerciseFormToState();
-    const ex = getTodayExercise();
+    const draft = syncExerciseFormToState();
     const catalog = db.catalog.length ? db.catalog : DEFAULT_CATALOG;
     const first = catalog[0] || { id: 'ex_stretch', label: '🧘 動的ストレッチ' };
-    ex.items = [...(ex.items || []), { id: genId('exi'), minNum: 5, menuId: first.id, name: first.label, point: '' }];
-    db.exercises[getTodayISO()] = ex;
+    draft.items = [...(draft.items || []), { id: genId('exi'), minNum: 5, min: '5分', menuId: first.id, name: first.label, point: '' }];
     renderView();
   });
 
   document.querySelectorAll('.cex-del-btn').forEach(b => b.addEventListener('click', () => {
-    syncExerciseFormToState();
-    const ex = getTodayExercise();
-    if (Array.isArray(ex.items)) {
-      ex.items.splice(Number(b.dataset.cexDel), 1);
+    const draft = syncExerciseFormToState();
+    if (Array.isArray(draft.items) && draft.items.length > 1) {
+      draft.items.splice(Number(b.dataset.cexDel), 1);
     }
     renderView();
   }));
@@ -249,37 +312,31 @@ function bindCreateExerciseEvents() {
 
   document.getElementById('cex-form')?.addEventListener('submit', async e => {
     e.preventDefault();
-    if (!sb) return;
+    if (!sb) { showToast('データベース未接続です', 'error'); return; }
     const mode = e.submitter?.dataset?.cexmode || cexMode || 'draft';
     const today = getTodayISO();
-    const existingEx = getTodayExercise();
-    const catalog = db.catalog.length ? db.catalog : DEFAULT_CATALOG;
-    const items = Array.from(document.querySelectorAll('.cex-card')).map(card => {
-      const minNum = parseInt(card.querySelector('.cex-min').value || '5', 10);
-      const menuId = card.querySelector('.cex-menu').value;
-      const point = card.querySelector('.cex-point').value.trim();
-      if (menuId.startsWith('__custom__:')) {
-        return { id: genId('exi'), minNum, min: `${minNum}分`, menuId: '', name: menuId.replace('__custom__:', ''), point };
-      }
-      const cat = catalog.find(c => c.id === menuId);
-      return { id: genId('exi'), minNum, min: `${minNum}分`, menuId, name: cat?.label || '発声・体操', point };
-    });
-    const row = {
-      date: today,
-      status: mode,
-      updated_by: profile?.nickname || '発声担当',
-      items,
-      advisor_comment: existingEx.advisor_comment || '',
-      updated_at: new Date().toISOString()
-    };
+    const draft = syncExerciseFormToState();
     const btns = document.querySelectorAll('.cex-sub-btn');
     btns.forEach(b => { b.disabled = true; });
     try {
+      const { data: latest } = await sb.from('exercises').select('*').eq('date', today).maybeSingle();
+      const existingEx = latest || getTodayExercise();
+      const row = {
+        date: today,
+        status: mode,
+        updated_by: profile?.nickname || '発声担当',
+        items: draft.items,
+        advisor_comment: existingEx.advisor_comment || '',
+        updated_at: new Date().toISOString()
+      };
       const { error } = await sb.from('exercises').upsert(row);
       if (error) { showToast(error.message, 'error'); return; }
       db.exercises[today] = row;
+      ui.exDraft = null;
       renderView();
       showToast(mode === 'approved' ? '✅ 発声・体操メニューを公開しました！' : (mode === 'pending' ? '📨 顧問へ発声メニューを申請しました！' : '💾 発声メニューの下書きを保存しました'), 'success');
+    } catch (err) {
+      showToast(`保存エラー：${err?.message || err}`, 'error');
     } finally {
       btns.forEach(b => { b.disabled = false; });
     }
@@ -360,18 +417,30 @@ function bindCreatePartEvents() {
 
   document.getElementById('cpart-form')?.addEventListener('submit', async e => {
     e.preventDefault();
-    if (!sb) return;
+    if (!sb) { showToast('データベース未接続です', 'error'); return; }
+    const submitBtn = e.currentTarget.querySelector('button[type="submit"]');
     const today = getTodayISO();
     const targetPt = ui.createPartTarget || 'ソプラノ';
     const txt = document.getElementById('cpart-text')?.value.trim() || '';
-    const existing = db.dailyPlans[today] || getTodayPlan();
-    const nextPartPlans = { ...(existing.part_plans || {}), [targetPt]: txt };
-    const row = { ...existing, date: today, part_plans: nextPartPlans, updated_at: new Date().toISOString() };
-    const { error } = await sb.from('daily_plans').upsert(row);
-    if (error) { showToast(error.message, 'error'); return; }
-    db.dailyPlans[today] = row;
-    renderView();
-    showToast(`✅ ${targetPt}のパート練習を保存しました！`, 'success');
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = '保存中...'; }
+    try {
+      const { data: latest } = await sb.from('daily_plans').select('*').eq('date', today).maybeSingle();
+      const existing = latest || db.dailyPlans[today] || getTodayPlan();
+      const nextPartPlans = { ...(existing.part_plans || {}), [targetPt]: txt };
+      const row = { ...existing, date: today, part_plans: nextPartPlans, updated_at: new Date().toISOString() };
+      const { error } = await sb.from('daily_plans').upsert(row);
+      if (error) { showToast(error.message, 'error'); return; }
+      db.dailyPlans[today] = row;
+      renderView();
+      showToast(`✅ ${targetPt}のパート練習を保存しました！`, 'success');
+    } catch (err) {
+      showToast(`保存エラー：${err?.message || err}`, 'error');
+    } finally {
+      if (submitBtn) {
+        submitBtn.disabled = false;
+        submitBtn.textContent = `✅ ${targetPt}のパート練習を保存する`;
+      }
+    }
   });
 }
 

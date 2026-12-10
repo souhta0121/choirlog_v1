@@ -435,9 +435,18 @@ function bindTodayEvents() {
 
     planApproveBtns.forEach(btn => { btn.disabled = true; });
     try {
-      const { error } = await sb.from('daily_plans').upsert(row);
+      const { data: latest } = await sb.from('daily_plans').select('*').eq('date', today).maybeSingle();
+      const base = latest || cur;
+      const mergedRow = {
+        ...base,
+        date: today,
+        status: nextStatus,
+        advisor_comment: commentIn ? commentIn.value.trim() : (base.advisor_comment || ''),
+        updated_at: new Date().toISOString()
+      };
+      const { error } = await sb.from('daily_plans').upsert(mergedRow);
       if (error) { showToast(error.message, 'error'); return; }
-      db.dailyPlans[today] = row;
+      db.dailyPlans[today] = mergedRow;
       if (ui.planDraft && ui.planDraft.date === today) ui.planDraft = null;
       renderView();
       showToast(nextStatus === 'approved' ? '✅ 今日の全体予定を承認・公開しました！' : '↩️ 全体予定を修正依頼に戻しました', 'success');
@@ -466,9 +475,19 @@ function bindTodayEvents() {
 
     exApproveBtns.forEach(btn => { btn.disabled = true; });
     try {
-      const { error } = await sb.from('exercises').upsert(row);
+      const { data: latest } = await sb.from('exercises').select('*').eq('date', today).maybeSingle();
+      const base = latest || cur;
+      const mergedRow = {
+        ...base,
+        date: today,
+        status: nextStatus,
+        advisor_comment: commentIn ? commentIn.value.trim() : (base.advisor_comment || ''),
+        updated_at: new Date().toISOString()
+      };
+      const { error } = await sb.from('exercises').upsert(mergedRow);
       if (error) { showToast(error.message, 'error'); return; }
-      db.exercises[today] = row;
+      db.exercises[today] = mergedRow;
+      if (ui.exDraft && ui.exDraft.date === today) ui.exDraft = null;
       renderView();
       showToast(nextStatus === 'approved' ? '✅ 発声・体操メニューを承認・公開しました！' : '↩️ 発声メニューを修正依頼に戻しました', 'success');
     } catch (err) {
@@ -491,8 +510,8 @@ function ensurePlanDraft() {
     const rawTt = Array.isArray(dp.timetable) && dp.timetable.length
       ? dp.timetable.map(s => ({
           id: s.id || genId('tt'),
-          startTime: s.startTime || (s.time ? String(s.time).split('-')[0] : '15:20'),
-          endTime: s.endTime || (s.time ? String(s.time).split('-')[1] : '15:50'),
+          startTime: s.startTime || (s.time ? String(s.time).split(/[〜~\-]/)[0]?.trim() || '15:20' : '15:20'),
+          endTime: s.endTime || (s.time ? String(s.time).split(/[〜~\-]/)[1]?.trim() || '15:50' : '15:50'),
           typeId: s.typeId || (/体操|発声/.test(s.title || '') ? 'exercise' : (/パート/.test(s.title || '') ? 'part' : 'all')),
           songId: s.songId || '',
           detail: s.detail || ''
@@ -829,48 +848,49 @@ function bindCreatePlanEvents() {
       return;
     }
 
-    const existing = db.dailyPlans[today] || getTodayPlan();
-
-    const timetable = draft.timetable.map(s => {
-      const title = buildSlotDisplayTitle(s.typeId, s.songId);
-      const cleanDetail = String(s.detail || '').trim();
-      return {
-        id: s.id || genId('tt'),
-        startTime: s.startTime,
-        endTime: s.endTime,
-        typeId: s.typeId,
-        songId: ['exercise', 'meeting'].includes(s.typeId) ? '' : (s.songId || ''),
-        time: `${s.startTime}-${s.endTime}`,
-        title,
-        detail: cleanDetail
-      };
-    });
-
-    const exSlots = timetable.filter(s => s.typeId === 'exercise');
-    const partSlots = timetable.filter(s => s.typeId === 'part');
-
-    const row = {
-      ...existing,
-      date: today,
-      status: mode,
-      updated_by: profile?.nickname || '学指揮',
-      practice_start: draft.practice_start,
-      practice_end: draft.practice_end,
-      goal: draft.goal.trim(),
-      source_note: draft.source_note.trim(),
-      timetable,
-      has_exercise_slot: exSlots.length > 0,
-      exercise_time_range: exSlots.map(s => `${s.startTime}〜${s.endTime}`).join(' / '),
-      exercise_slot_note: exSlots.map(s => `${s.time} ${s.title}${s.detail ? `（${s.detail}）` : ''}`).join(' ／ '),
-      has_part_practice: partSlots.length > 0,
-      part_practice_time_range: partSlots.map(s => `${s.startTime}〜${s.endTime}`).join(' / '),
-      part_practice_note: partSlots.map(s => `${s.time} ${s.title}${s.detail ? `（${s.detail}）` : ''}`).join(' ／ '),
-      updated_at: new Date().toISOString()
-    };
-
     const btns = document.querySelectorAll('.cp-sub-btn');
     btns.forEach(b => { b.disabled = true; });
     try {
+      const { data: latest } = await sb.from('daily_plans').select('*').eq('date', today).maybeSingle();
+      const existing = latest || db.dailyPlans[today] || getTodayPlan();
+
+      const timetable = draft.timetable.map(s => {
+        const title = buildSlotDisplayTitle(s.typeId, s.songId);
+        const cleanDetail = String(s.detail || '').trim();
+        return {
+          id: s.id || genId('tt'),
+          startTime: s.startTime,
+          endTime: s.endTime,
+          typeId: s.typeId,
+          songId: ['exercise', 'meeting'].includes(s.typeId) ? '' : (s.songId || ''),
+          time: `${s.startTime}-${s.endTime}`,
+          title,
+          detail: cleanDetail
+        };
+      });
+
+      const exSlots = timetable.filter(s => s.typeId === 'exercise');
+      const partSlots = timetable.filter(s => s.typeId === 'part');
+
+      const row = {
+        ...existing,
+        date: today,
+        status: mode,
+        updated_by: profile?.nickname || '学指揮',
+        practice_start: draft.practice_start,
+        practice_end: draft.practice_end,
+        goal: draft.goal.trim(),
+        source_note: draft.source_note.trim(),
+        timetable,
+        has_exercise_slot: exSlots.length > 0,
+        exercise_time_range: exSlots.map(s => `${s.startTime}〜${s.endTime}`).join(' / '),
+        exercise_slot_note: exSlots.map(s => `${s.time} ${s.title}${s.detail ? `（${s.detail}）` : ''}`).join(' ／ '),
+        has_part_practice: partSlots.length > 0,
+        part_practice_time_range: partSlots.map(s => `${s.startTime}〜${s.endTime}`).join(' / '),
+        part_practice_note: partSlots.map(s => `${s.time} ${s.title}${s.detail ? `（${s.detail}）` : ''}`).join(' ／ '),
+        updated_at: new Date().toISOString()
+      };
+
       const { error } = await sb.from('daily_plans').upsert(row);
       if (error) { showToast(error.message, 'error'); return; }
       db.dailyPlans[today] = row;

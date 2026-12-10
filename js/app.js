@@ -504,22 +504,31 @@ function openProfileModal() {
       if (cohortArrow) cohortArrow.textContent = isHidden ? '▼' : '▲';
     });
 
-    root.querySelector('#cohort-save-btn')?.addEventListener('click', async () => {
-      if (!sb) return;
+    root.querySelector('#cohort-save-btn')?.addEventListener('click', async e => {
+      if (!sb) { showToast('データベース未接続です', 'error'); return; }
+      const btn = e.currentTarget;
       const raw = root.querySelector('#cohort-csv-in')?.value || '';
       const nextCohorts = [...new Set(raw.split(/[,、\s]+/).map(v => parseInt(v, 10)).filter(n => Number.isFinite(n) && n > 0))].sort((a, b) => a - b);
       if (!nextCohorts.length) {
         showToast('有効な期生（数字）を入力してください', 'warn');
         return;
       }
-      const { error } = await sb.from('app_meta').upsert({
-        key: 'cohorts',
-        value: nextCohorts,
-        updated_at: new Date().toISOString()
-      });
-      if (error) { showToast(error.message, 'error'); return; }
-      db.cohorts = nextCohorts;
-      showToast(`🏫 期生リスト（${nextCohorts.join('・')}期生）を保存しました`, 'success');
+      btn.disabled = true;
+      try {
+        const { error } = await sb.from('app_meta').upsert({
+          key: 'cohorts',
+          value: nextCohorts,
+          updated_at: new Date().toISOString()
+        });
+        if (error) { showToast(error.message, 'error'); return; }
+        db.cohorts = nextCohorts;
+        syncSignupCohortOptions(nextCohorts);
+        showToast(`🏫 期生リスト（${nextCohorts.join('・')}期生）を保存しました`, 'success');
+      } catch (err) {
+        showToast(`保存エラー：${err?.message || err}`, 'error');
+      } finally {
+        btn.disabled = false;
+      }
     });
   });
 }
@@ -536,14 +545,28 @@ function openDriveSettingModal() {
       <button type="button" id="drv-save-btn" class="w-full py-2.5 rounded-2xl bg-navy-900 text-white text-xs font-extrabold">保存する</button>
     </div>
   `, root => {
-    root.querySelector('#drv-save-btn')?.addEventListener('click', async () => {
-      if (!sb) return;
-      const val = root.querySelector('#drv-url-in').value.trim();
-      const { error } = await sb.from('app_meta').upsert({ key: 'drive_gas_url', value: val, updated_at: new Date().toISOString() });
-      if (error) { showToast(error.message, 'error'); return; }
-      db.driveGasUrl = val;
-      closeModal();
-      showToast('録音保存先URLを保存しました', 'success');
+    root.querySelector('#drv-save-btn')?.addEventListener('click', async e => {
+      if (!sb) { showToast('データベース未接続です', 'error'); return; }
+      const btn = e.currentTarget;
+      const val = root.querySelector('#drv-url-in')?.value.trim() || '';
+      if (val && !/^https?:\/\//i.test(val)) {
+        showToast('https:// から始まるGASウェブアプリURLを入力してください', 'warn');
+        return;
+      }
+      btn.disabled = true;
+      btn.textContent = '保存中...';
+      try {
+        const { error } = await sb.from('app_meta').upsert({ key: 'drive_gas_url', value: val, updated_at: new Date().toISOString() });
+        if (error) { showToast(error.message, 'error'); return; }
+        db.driveGasUrl = val;
+        closeModal();
+        showToast('録音保存先URLを保存しました', 'success');
+      } catch (err) {
+        showToast(`保存エラー：${err?.message || err}`, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '保存する';
+      }
     });
   });
 }
@@ -553,6 +576,30 @@ function openDriveSettingModal() {
 // ----------------------------------------------------------------------------
 function hideBootStatus() {
   document.getElementById('boot-status')?.classList.add('hidden');
+}
+
+let cohortsFetchedOnAuthGate = false;
+
+function syncSignupCohortOptions(cohorts) {
+  const sel = document.getElementById('su-cohort');
+  if (!sel || !Array.isArray(cohorts) || !cohorts.length) return;
+  const currentVal = Number(sel.value);
+  const sorted = [...new Set(cohorts.map(Number).filter(n => Number.isFinite(n) && n > 0))].sort((a, b) => a - b);
+  if (!sorted.length) return;
+  const defaultVal = sorted.includes(currentVal) ? currentVal : sorted[Math.max(0, sorted.length - 1)];
+  sel.innerHTML = sorted.map(c => `<option value="${c}" ${c === defaultVal ? 'selected' : ''}>${c}期生</option>`).join('');
+}
+
+async function tryRefreshPublicCohorts() {
+  if (cohortsFetchedOnAuthGate || !sb) return;
+  cohortsFetchedOnAuthGate = true;
+  try {
+    const { data, error } = await sb.from('app_meta').select('value').eq('key', 'cohorts').maybeSingle();
+    if (!error && Array.isArray(data?.value) && data.value.length) {
+      db.cohorts = data.value;
+      syncSignupCohortOptions(data.value);
+    }
+  } catch (_) {}
 }
 
 function showAuthGate(mode = 'login') {
@@ -568,6 +615,13 @@ function showAuthGate(mode = 'login') {
   const signupTab = document.getElementById('tab-signup-btn');
   if (loginTab) loginTab.className = `py-2 rounded-xl text-xs font-extrabold ${mode === 'login' ? 'bg-white text-navy-900 shadow-sm' : 'text-slate-500'}`;
   if (signupTab) signupTab.className = `py-2 rounded-xl text-xs font-extrabold ${mode === 'signup' ? 'bg-white text-navy-900 shadow-sm' : 'text-slate-500'}`;
+
+  if (Array.isArray(db.cohorts) && db.cohorts.length) {
+    syncSignupCohortOptions(db.cohorts);
+  }
+  if (mode === 'signup') {
+    tryRefreshPublicCohorts();
+  }
 }
 
 async function enterAppShell() {
@@ -626,12 +680,26 @@ function bindAuthEvents() {
   });
 
   document.getElementById('cfg-save-btn')?.addEventListener('click', () => {
-    const u = document.getElementById('cfg-url').value.trim();
-    const k = document.getElementById('cfg-key').value.trim();
-    if (!u || !k) return;
+    const u = document.getElementById('cfg-url')?.value.trim() || '';
+    const k = document.getElementById('cfg-key')?.value.trim() || '';
+    const errEl = document.getElementById('cfg-err');
+    if (errEl) errEl.classList.add('hidden');
+    if ((u && !/^https?:\/\//i.test(u)) || (Boolean(u) !== Boolean(k))) {
+      if (errEl) {
+        errEl.textContent = 'https:// から始まるURLとキーを両方入力してください（空欄で保存すると初期接続先に戻ります）';
+        errEl.classList.remove('hidden');
+      }
+      return;
+    }
     saveStoredConfig(u, k);
     initSupabaseClient();
-    showToast('接続先を保存しました', 'success');
+    cohortsFetchedOnAuthGate = false;
+    const applied = getStoredConfig();
+    const urlIn = document.getElementById('cfg-url');
+    const keyIn = document.getElementById('cfg-key');
+    if (urlIn) urlIn.value = applied.url;
+    if (keyIn) keyIn.value = applied.key;
+    showToast(u ? '接続先を保存しました' : '初期接続先にリセットしました', 'success');
   });
 
   document.getElementById('tab-login-btn')?.addEventListener('click', () => showAuthGate('login'));
@@ -770,6 +838,7 @@ function bindAuthEvents() {
   document.getElementById('activate-form')?.addEventListener('submit', async e => {
     e.preventDefault();
     const errEl = document.getElementById('activate-err');
+    const btn = document.getElementById('activate-btn');
     errEl.classList.add('hidden');
     if (!sb) {
       errEl.textContent = 'Supabase接続先が未設定です';
@@ -778,21 +847,29 @@ function bindAuthEvents() {
     }
     const passcode = document.getElementById('act-passcode').value.trim();
     const nickname = document.getElementById('act-nick').value.trim();
-    const { data: rpcData, error: rpcErr } = await sb.rpc('activate_member_profile', {
-      p_passcode: passcode,
-      p_nickname: nickname || null
-    });
-    if (rpcErr || !rpcData?.ok) {
-      errEl.textContent = rpcErr?.message || rpcData?.error || '合言葉が一致しません';
+    if (btn) { btn.disabled = true; btn.textContent = '有効化中...'; }
+    try {
+      const { data: rpcData, error: rpcErr } = await sb.rpc('activate_member_profile', {
+        p_passcode: passcode,
+        p_nickname: nickname || null
+      });
+      if (rpcErr || !rpcData?.ok) {
+        errEl.textContent = rpcErr?.message || rpcData?.error || '合言葉が一致しません';
+        errEl.classList.remove('hidden');
+        return;
+      }
+      profile = rpcData.profile;
+      await enterAppShell();
+    } catch (err) {
+      errEl.textContent = `通信エラー：${err?.message || err}`;
       errEl.classList.remove('hidden');
-      return;
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = '有効化してはじめる'; }
     }
-    profile = rpcData.profile;
-    await enterAppShell();
   });
 
   document.getElementById('act-logout-btn')?.addEventListener('click', async () => {
-    if (sb) await sb.auth.signOut();
+    try { if (sb) await sb.auth.signOut(); } catch (_) {}
     currentUser = null;
     profile = null;
     if (typeof resetSessionState === 'function') resetSessionState();
@@ -820,14 +897,22 @@ function bindShellEvents() {
     openProfileModal();
   });
   document.getElementById('hdr-profile-btn')?.addEventListener('click', openProfileModal);
-  document.getElementById('hdr-reload-btn')?.addEventListener('click', async () => {
-    await loadAllData();
-    renderView();
-    showToast('最新データに同期しました', 'info');
+  document.getElementById('hdr-reload-btn')?.addEventListener('click', async e => {
+    const btn = e.currentTarget;
+    if (btn) btn.disabled = true;
+    try {
+      await loadAllData();
+      renderView();
+      showToast('最新データに同期しました', 'info');
+    } catch (err) {
+      showToast(`同期エラー：${err?.message || err}`, 'error');
+    } finally {
+      if (btn) btn.disabled = false;
+    }
   });
   document.getElementById('drawer-logout-btn')?.addEventListener('click', async () => {
     closeDrawer();
-    if (sb) await sb.auth.signOut();
+    try { if (sb) await sb.auth.signOut(); } catch (_) {}
     currentUser = null;
     profile = null;
     if (typeof resetSessionState === 'function') resetSessionState();

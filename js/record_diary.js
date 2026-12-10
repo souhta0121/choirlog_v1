@@ -364,6 +364,8 @@ function bindRecordEvents() {
         clearInterval(ui.recTimer);
         ui.recTimer = null;
         ui.isRecording = false;
+        ui.mediaRecorder = null;
+        ui.recStream = null;
         stream.getTracks().forEach(t => t.stop());
         renderView();
         showToast('録音中にエラーが発生しました', 'error');
@@ -373,6 +375,8 @@ function bindRecordEvents() {
         clearInterval(ui.recTimer);
         ui.recTimer = null;
         ui.isRecording = false;
+        ui.mediaRecorder = null;
+        ui.recStream = null;
         stream.getTracks().forEach(t => t.stop());
         revokeRecPreviewUrl();
 
@@ -386,6 +390,7 @@ function bindRecordEvents() {
         showToast('🎙️ 録音が完了しました（再生して確認できます）', 'success');
       };
 
+      ui.recStream = stream;
       ui.mediaRecorder = mr;
       ui.recSeconds = 0;
       ui.isRecording = true;
@@ -519,7 +524,8 @@ function bindRecordEvents() {
 
       // ② 曲タグが選択されている、または体操専用でない通常のつぶやきの場合
       if (targetSongIds.length > 0 || (!hasExTag && !isExAuto)) {
-        const resolvedSongId = targetSongIds[0] || (activeSongs.find(s => s.title && raw.toLowerCase().includes(s.title.toLowerCase()))?.id || activeSongs[0]?.id || '');
+        const songsByTitleLen = [...activeSongs].sort((a, b) => String(b.title || '').length - String(a.title || '').length);
+        const resolvedSongId = targetSongIds[0] || (songsByTitleLen.find(s => s.title && raw.toLowerCase().includes(s.title.toLowerCase()))?.id || activeSongs[0]?.id || '');
         const sec = detectSection(raw, secIn);
         const mInfo = parseMeasureInfo(sec);
 
@@ -973,7 +979,46 @@ function bindArchiveResultActions(container) {
   bindDeleteMemoButtons(container);
 }
 
+/**
+ * 初期ロード枠（直近90日・最新300件）より過去の日付を開いた際、オンデマンドでその日の計画・発声・つぶやきを補完取得する
+ */
+async function ensureDiaryDateLoaded(dateIso) {
+  if (!sb || !dateIso) return;
+  const d = String(dateIso).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
+  if (db.fetchedDiaryDates?.[d]) return;
+  db.fetchedDiaryDates = db.fetchedDiaryDates || {};
+  db.fetchedDiaryDates[d] = true;
+  if (db.dailyPlans[d] && db.exercises[d]) return;
+
+  try {
+    const [planRes, exRes, memoRes] = await Promise.all([
+      db.dailyPlans[d] ? Promise.resolve({ data: null }) : sb.from('daily_plans').select('*').eq('date', d).maybeSingle(),
+      db.exercises[d] ? Promise.resolve({ data: null }) : sb.from('exercises').select('*').eq('date', d).maybeSingle(),
+      sb.from('memos').select('*').eq('practice_date', d).order('created_at', { ascending: false })
+    ]);
+    let changed = false;
+    if (planRes?.data) { db.dailyPlans[d] = planRes.data; changed = true; }
+    if (exRes?.data) { db.exercises[d] = exRes.data; changed = true; }
+    if (Array.isArray(memoRes?.data) && memoRes.data.length) {
+      const knownIds = new Set((db.memos || []).map(m => m.id));
+      const added = memoRes.data.filter(m => m && !knownIds.has(m.id));
+      if (added.length) {
+        db.memos = [...(db.memos || []), ...added];
+        changed = true;
+      }
+    }
+    if (changed && ui.tab === 'diary' && ui.diarySubTab !== 'search' && (ui.diaryDate || getTodayISO()) === d) {
+      renderView();
+    }
+  } catch (_) {}
+}
+
 function bindDiaryAndSearchEvents() {
+  if (ui.diarySubTab !== 'search') {
+    ensureDiaryDateLoaded(ui.diaryDate || getTodayISO());
+  }
+
   document.querySelectorAll('.diary-sub-btn').forEach(b => b.addEventListener('click', () => {
     ui.diarySubTab = b.dataset.diarySub;
     renderView();
@@ -1001,15 +1046,16 @@ function bindDiaryAndSearchEvents() {
   });
 
   document.getElementById('save-diary-log-btn')?.addEventListener('click', async e => {
-    if (!sb) return;
+    if (!sb) { showToast('データベース未接続です', 'error'); return; }
     const btn = e.currentTarget;
     const d = ui.diaryDate || getTodayISO();
     const actual_log = document.getElementById('diary-actual-in')?.value.trim() || '';
-    const existing = db.dailyPlans[d] || { date: d, status: 'draft', goal: '' };
-    const row = { ...existing, date: d, actual_log, updated_at: new Date().toISOString() };
     btn.disabled = true;
     btn.textContent = '保存中...';
     try {
+      const { data: latest } = await sb.from('daily_plans').select('*').eq('date', d).maybeSingle();
+      const existing = latest || db.dailyPlans[d] || { date: d, status: 'draft', goal: '' };
+      const row = { ...existing, date: d, actual_log, updated_at: new Date().toISOString() };
       const { error } = await sb.from('daily_plans').upsert(row);
       if (error) { showToast(error.message, 'error'); return; }
       db.dailyPlans[d] = row;

@@ -35,6 +35,12 @@
     window.addEventListener('unhandledrejection', function (e) {
       var reason = e && e.reason;
       var msg = (reason && reason.message) ? reason.message : String(reason || '非同期処理エラーが発生しました');
+      var bootEl = document.getElementById('boot-status');
+      if (bootEl && bootEl.classList.contains('hidden') && typeof window.showToast === 'function') {
+        console.warn('[ChoirLog async error]', reason);
+        window.showToast('通信または処理エラー：' + msg, 'error');
+        return;
+      }
       window.__recordChoirError('[非同期エラー] ' + msg);
     });
   </script>
@@ -333,14 +339,14 @@
   </script>
 
   <!-- ==================== JavaScript モジュール群 ==================== -->
-  <script src="js/core.js?v=18"></script>
-  <script src="js/absence_advisor.js?v=18"></script>
-  <script src="js/events.js?v=18"></script>
-  <script src="js/songs_events.js?v=18"></script>
-  <script src="js/record_diary.js?v=18"></script>
-  <script src="js/today_plans.js?v=18"></script>
-  <script src="js/exercise_part.js?v=18"></script>
-  <script src="js/library.js?v=18"></script>
-  <script src="js/app.js?v=18"></script>
+  <script src="js/core.js?v=18.1"></script>
+  <script src="js/absence_advisor.js?v=18.1"></script>
+  <script src="js/events.js?v=18.1"></script>
+  <script src="js/songs_events.js?v=18.1"></script>
+  <script src="js/record_diary.js?v=18.1"></script>
+  <script src="js/today_plans.js?v=18.1"></script>
+  <script src="js/exercise_part.js?v=18.1"></script>
+  <script src="js/library.js?v=18.1"></script>
+  <script src="js/app.js?v=18.1"></script>
 </body>
 </html>

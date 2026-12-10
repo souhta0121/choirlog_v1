@@ -745,52 +745,63 @@ function openAddMilestoneModal(song) {
  */
 async function deleteSongCompletely(targetSong) {
   if (!sb || !targetSong) return false;
-  const { error } = await sb.from('songs').delete().eq('id', targetSong.id);
-  if (error) {
-    showToast(`削除エラー: ${error.message}`, 'error');
+  try {
+    const { error } = await sb.from('songs').delete().eq('id', targetSong.id);
+    if (error) {
+      showToast(`削除エラー: ${error.message}`, 'error');
+      return false;
+    }
+  } catch (err) {
+    showToast(`削除エラー: ${err?.message || err}`, 'error');
     return false;
   }
 
   db.songs = (db.songs || []).filter(s => s.id !== targetSong.id);
 
-  // 組曲・伴奏属性のクリーンアップ
+  // 組曲・伴奏属性のクリーンアップ（他曲の同時編集を壊さないよう単一キーマージ削除）
   if (db.songAttrs && db.songAttrs[targetSong.id]) {
-    const nextAttrs = { ...db.songAttrs };
-    delete nextAttrs[targetSong.id];
     try {
-      await saveSongAttrsToSupabase(nextAttrs);
+      if (typeof updateSingleSongAttrInSupabase === 'function') {
+        await updateSingleSongAttrInSupabase(targetSong.id, null);
+      } else {
+        const nextAttrs = { ...db.songAttrs };
+        delete nextAttrs[targetSong.id];
+        await saveSongAttrsToSupabase(nextAttrs);
+      }
     } catch (_) {
+      const nextAttrs = { ...db.songAttrs };
+      delete nextAttrs[targetSong.id];
       db.songAttrs = nextAttrs;
     }
   }
 
   // 本番ステージの演奏曲リスト・ステージ区分に含まれていればメモリ上＆DB（顧問ログイン時）から外す
+  const stripSongFromEvents = evList => (evList || []).map(ev => {
+    const nextStages = Array.isArray(ev.stages)
+      ? ev.stages.map(st => ({
+          ...st,
+          songIds: Array.isArray(st.songIds) ? st.songIds.filter(id => id !== targetSong.id) : []
+        }))
+      : [];
+    const nextSongIds = nextStages.length > 0 && typeof flattenEventStageSongIds === 'function'
+      ? flattenEventStageSongIds(nextStages)
+      : (Array.isArray(ev.songIds) ? ev.songIds.filter(id => id !== targetSong.id) : []);
+    return { ...ev, stages: nextStages, songIds: nextSongIds };
+  });
   const eventContainsSong = ev => {
     if (Array.isArray(ev.songIds) && ev.songIds.includes(targetSong.id)) return true;
     if (Array.isArray(ev.stages) && ev.stages.some(st => Array.isArray(st.songIds) && st.songIds.includes(targetSong.id))) return true;
     return false;
   };
   if (Array.isArray(db.events) && db.events.some(eventContainsSong)) {
-    const nextEvents = db.events.map(ev => {
-      const nextStages = Array.isArray(ev.stages)
-        ? ev.stages.map(st => ({
-            ...st,
-            songIds: Array.isArray(st.songIds) ? st.songIds.filter(id => id !== targetSong.id) : []
-          }))
-        : [];
-      const nextSongIds = nextStages.length > 0 && typeof flattenEventStageSongIds === 'function'
-        ? flattenEventStageSongIds(nextStages)
-        : (Array.isArray(ev.songIds) ? ev.songIds.filter(id => id !== targetSong.id) : []);
-      return {
-        ...ev,
-        stages: nextStages,
-        songIds: nextSongIds
-      };
-    });
-    db.events = nextEvents;
+    db.events = stripSongFromEvents(db.events);
     if (isAdvisor()) {
       try {
-        await saveEventsToSupabase(nextEvents);
+        if (typeof mutateEventInSupabase === 'function') {
+          await mutateEventInSupabase(stripSongFromEvents);
+        } else {
+          await saveEventsToSupabase(db.events);
+        }
       } catch (_) {}
     }
   }
@@ -1039,49 +1050,72 @@ function openSongFormModal(existingSong, onDone) {
         submitBtn.textContent = '保存中...';
       }
 
-      const row = {
-        id: existingSong ? existingSong.id : genId('song'),
-        title,
-        composer,
-        event_name: existingSong?.event_name || '本番ステージ',
-        target_date: existingSong?.target_date || offsetDateISO(30),
-        active,
-        parts: orderedAllParts(),
-        milestones: existingSong?.milestones || [],
-        updated_at: new Date().toISOString()
-      };
+      const nowIso = new Date().toISOString();
+      const orderedParts = orderedAllParts();
 
       try {
-        const { error } = await sb.from('songs').upsert(row);
-        if (error) {
-          showToast(error.message, 'error');
-          return;
+        let savedRow = null;
+        if (existingSong) {
+          // 既存曲の編集時は他メンバーが更新した milestones を上書きしないよう対象カラムのみ update
+          const patch = {
+            title,
+            composer,
+            active,
+            parts: orderedParts,
+            updated_at: nowIso
+          };
+          const { error } = await sb.from('songs').update(patch).eq('id', existingSong.id);
+          if (error) {
+            showToast(error.message, 'error');
+            return;
+          }
+          savedRow = { ...existingSong, ...patch };
+        } else {
+          const newRow = {
+            id: genId('song'),
+            title,
+            composer,
+            event_name: '本番ステージ',
+            target_date: offsetDateISO(30),
+            active,
+            parts: orderedParts,
+            milestones: [],
+            updated_at: nowIso
+          };
+          const { error } = await sb.from('songs').upsert(newRow);
+          if (error) {
+            showToast(error.message, 'error');
+            return;
+          }
+          savedRow = newRow;
         }
-        const idx = db.songs.findIndex(s => s.id === row.id);
-        if (idx >= 0) db.songs[idx] = row;
-        else db.songs.push(row);
+
+        const idx = db.songs.findIndex(s => s.id === savedRow.id);
+        if (idx >= 0) db.songs[idx] = savedRow;
+        else db.songs.push(savedRow);
 
         const suiteName = root.querySelector('#sf-suite')?.value.trim() || '';
         const parsedOrder = parseInt(root.querySelector('#sf-suite-order')?.value || '', 10);
         const suiteOrder = (suiteName && parsedOrder > 0) ? parsedOrder : null;
-
-        const nextAttrs = {
-          ...(db.songAttrs || {}),
-          [row.id]: {
-            suiteName,
-            suiteOrder,
-            lyricist: root.querySelector('#sf-lyricist')?.value.trim() || '',
-            accompaniment: root.querySelector('#sf-acc')?.value || ''
-          }
+        const singleAttr = {
+          suiteName,
+          suiteOrder,
+          lyricist: root.querySelector('#sf-lyricist')?.value.trim() || '',
+          accompaniment: root.querySelector('#sf-acc')?.value || ''
         };
+
         let attrWarn = false;
         try {
-          await saveSongAttrsToSupabase(nextAttrs);
+          if (typeof updateSingleSongAttrInSupabase === 'function') {
+            await updateSingleSongAttrInSupabase(savedRow.id, singleAttr);
+          } else {
+            await saveSongAttrsToSupabase({ ...(db.songAttrs || {}), [savedRow.id]: singleAttr });
+          }
         } catch (_) {
           attrWarn = true;
         }
 
-        ui.selectedSongId = active ? row.id : (getActiveSongs()[0]?.id || '');
+        ui.selectedSongId = active ? savedRow.id : (getActiveSongs()[0]?.id || '');
         closeModal();
         renderView();
         showToast(
@@ -1090,7 +1124,7 @@ function openSongFormModal(existingSong, onDone) {
             : `『${title}』を保存しました！`,
           attrWarn ? 'warn' : 'success'
         );
-        if (typeof onDone === 'function') onDone(row);
+        if (typeof onDone === 'function') onDone(savedRow);
       } catch (err) {
         showToast(`通信エラー：${err?.message || err}`, 'error');
       } finally {
@@ -1172,17 +1206,22 @@ function openSongManagerModal() {
         const target = (db.songs || []).find(s => s.id === b.dataset.smRestore);
         if (!target) return;
         b.disabled = true;
-        const { error } = await sb.from('songs').update({ active: true, updated_at: new Date().toISOString() }).eq('id', target.id);
-        if (error) {
+        try {
+          const { error } = await sb.from('songs').update({ active: true, updated_at: new Date().toISOString() }).eq('id', target.id);
+          if (error) {
+            b.disabled = false;
+            showToast(error.message, 'error');
+            return;
+          }
+          target.active = true;
+          ui.selectedSongId = target.id;
+          drawList();
+          renderView();
+          showToast(`🎼『${target.title}』を再表示しました`, 'success');
+        } catch (err) {
           b.disabled = false;
-          showToast(error.message, 'error');
-          return;
+          showToast(`更新エラー：${err?.message || err}`, 'error');
         }
-        target.active = true;
-        ui.selectedSongId = target.id;
-        drawList();
-        renderView();
-        showToast(`🎼『${target.title}』を再表示しました`, 'success');
       }));
 
       listWrap.querySelectorAll('.sm-ed-btn').forEach(b => b.addEventListener('click', () => {

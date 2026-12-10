@@ -38,6 +38,15 @@ function getCategoryMeta(catId) {
   return LIBRARY_CATEGORIES.find(c => c.id === catId) || LIBRARY_CATEGORIES[LIBRARY_CATEGORIES.length - 1];
 }
 
+/**
+ * 資料アイテムのカテゴリ配列を後方互換（旧単数 category 対応）込みで取得する
+ */
+function getItemCategories(it) {
+  if (Array.isArray(it?.categories) && it.categories.length) return it.categories;
+  if (it?.category) return [it.category];
+  return ['other'];
+}
+
 // ----------------------------------------------------------------------------
 // 2. URL種別判定 ＆ アプリ内埋め込み再生ボックス
 // ----------------------------------------------------------------------------
@@ -165,39 +174,25 @@ function renderLibraryMediaBoxHTML(item) {
 // 3. 画面：📚 発声・参考資料ライブラリ（独立ページ ＆ 発声作成内タブ兼用）
 // ----------------------------------------------------------------------------
 
-function renderLibraryView(options = {}) {
-  const isEmbedded = Boolean(options && options.embedded);
-  const allItems = Array.isArray(db.voiceLibrary) ? db.voiceLibrary : [];
-  const canManage = canEditExercise();
+function getActiveExerciseItemsForLibrary() {
+  const today = getTodayISO();
+  if (ui.exDraft && ui.exDraft.date === today && Array.isArray(ui.exDraft.items)) {
+    return ui.exDraft.items;
+  }
+  if (typeof getTodayExercise === 'function' && Array.isArray(getTodayExercise().items)) {
+    return getTodayExercise().items;
+  }
+  return [];
+}
+
+function filterAndSortLibraryItems(allItems) {
   const catFilter = ui.libCategory || 'all';
   const typeFilter = ui.libMediaType || 'all';
   const onlyStar = Boolean(ui.libOnlyPinned);
   const q = (ui.libQuery || '').trim().toLowerCase();
 
-  // 作成中の発声メニューにすでに含まれているタイトルを把握（重複確認用）
-  const todayExItems = (typeof getTodayExercise === 'function' && Array.isArray(getTodayExercise().items))
-    ? getTodayExercise().items
-    : [];
-  const addedTitleSet = new Set(todayExItems.map(it => String(it.name || '').trim()));
-
-  // 全タグを収集してクイックタグ表示用に集計
-  const tagCounts = new Map();
-  allItems.forEach(it => {
-    (Array.isArray(it.tags) ? it.tags : []).forEach(t => {
-      const clean = String(t || '').trim();
-      if (clean) tagCounts.set(clean, (tagCounts.get(clean) || 0) + 1);
-    });
-  });
-  const topTags = [...tagCounts.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 12)
-    .map(e => e[0]);
-
-  // 絞り込み＆並び替え（⭐定番が先、その後は新しい順）
-  const filtered = allItems.filter(it => {
-    const cats = Array.isArray(it.categories) && it.categories.length
-      ? it.categories
-      : (it.category ? [it.category] : ['other']);
+  return allItems.filter(it => {
+    const cats = getItemCategories(it);
     if (catFilter !== 'all' && !cats.includes(catFilter)) return false;
 
     const mKind = it.mediaType || parseLibraryMediaUrl(it.url).kind;
@@ -215,11 +210,124 @@ function renderLibraryView(options = {}) {
     if (Boolean(a.pinned) !== Boolean(b.pinned)) return a.pinned ? -1 : 1;
     return String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || ''));
   });
+}
+
+function renderLibraryResultsSectionHTML() {
+  const allItems = Array.isArray(db.voiceLibrary) ? db.voiceLibrary : [];
+  const canManage = canEditExercise();
+  const catFilter = ui.libCategory || 'all';
+  const typeFilter = ui.libMediaType || 'all';
+  const onlyStar = Boolean(ui.libOnlyPinned);
+  const q = (ui.libQuery || '').trim().toLowerCase();
+  const filtered = filterAndSortLibraryItems(allItems);
+  const addedTitleSet = new Set(getActiveExerciseItemsForLibrary().map(it => String(it.name || '').trim()));
+
+  return `
+    <!-- 検索結果件数 -->
+    <div class="flex items-center justify-between px-1">
+      <p class="text-[11px] font-extrabold text-slate-500">
+        表示中：${filtered.length}件${filtered.length !== allItems.length ? ` / 全${allItems.length}件` : ''}
+      </p>
+      ${(catFilter !== 'all' || typeFilter !== 'all' || onlyStar || q) ? `
+        <button type="button" id="lib-reset-filters" class="text-[10px] font-extrabold text-indigo-600 underline">フィルターをリセット</button>
+      ` : ''}
+    </div>
+
+    <!-- 資料カード一覧 -->
+    <div class="space-y-2.5">
+      ${filtered.length ? filtered.map(it => {
+        const cats = getItemCategories(it);
+        const tags = Array.isArray(it.tags) ? it.tags : [];
+        const catMeta0 = getCategoryMeta(cats[0]);
+        const expectedExName = `${catMeta0.label.split(' ')[0] || '🎵'} ${it.title}`;
+        const alreadyAdded = addedTitleSet.has(expectedExName) || addedTitleSet.has(String(it.title || '').trim());
+        return `
+          <article class="p-4 rounded-3xl bg-white border ${it.pinned ? 'border-amber-300 shadow-sm' : 'border-slate-200'} space-y-2.5">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0 space-y-1">
+                <div class="flex items-center gap-1 flex-wrap">
+                  ${it.pinned ? '<span class="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 text-[10px] font-extrabold">⭐ 定番</span>' : ''}
+                  ${cats.map(cid => {
+                    const cm = getCategoryMeta(cid);
+                    return `<span class="px-2 py-0.5 rounded-lg border text-[10px] font-extrabold ${cm.cls}">${esc(cm.label)}</span>`;
+                  }).join('')}
+                  ${it.defaultMin ? `<span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 text-[10px] font-extrabold">⏱ 約${esc(it.defaultMin)}分</span>` : ''}
+                </div>
+                <h3 class="text-sm font-extrabold text-slate-900 leading-snug">${esc(it.title)}</h3>
+              </div>
+              ${canManage ? `
+                <div class="flex items-center gap-1 shrink-0">
+                  <button type="button" data-lib-edit="${esc(it.id)}" class="lib-edit-btn px-2 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-extrabold">✏️ 編集</button>
+                </div>
+              ` : ''}
+            </div>
+
+            ${it.summary ? `<p class="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">${esc(it.summary)}</p>` : ''}
+            ${it.point ? `
+              <div class="p-2.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 text-[11px] text-emerald-950 leading-relaxed">
+                <strong>💡 練習ポイント・効果：</strong>${esc(it.point)}
+              </div>
+            ` : ''}
+
+            ${renderLibraryMediaBoxHTML(it)}
+
+            ${tags.length ? `
+              <div class="flex flex-wrap gap-1">
+                ${tags.map(tg => `<button type="button" data-lib-tag="${esc(tg)}" class="lib-tag-btn px-2 py-0.5 rounded-lg bg-indigo-50 text-indigo-700 text-[10px] font-bold">#${esc(tg)}</button>`).join('')}
+              </div>
+            ` : ''}
+
+            <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100 text-[10px] text-slate-400">
+              <span>登録：${esc(it.author || '発声担当')}${it.updatedAt ? `・${formatShortDate(it.updatedAt)}` : ''}</span>
+              ${canManage ? `
+                <button type="button" data-lib-to-ex="${esc(it.id)}"
+                  class="lib-to-ex-btn px-2.5 py-1 rounded-xl border text-[10px] font-extrabold transition ${alreadyAdded ? 'bg-indigo-50 hover:bg-indigo-100 border-indigo-200 text-indigo-800' : 'bg-emerald-50 hover:bg-emerald-100 border-emerald-200 text-emerald-800'}">
+                  ${alreadyAdded ? '✅ 追加済（もう1枠追加）' : '＋ 今日の発声に追加'}
+                </button>
+              ` : ''}
+            </div>
+          </article>
+        `;
+      }).join('') : `
+        <div class="p-7 rounded-3xl bg-white border border-slate-200 text-center space-y-2">
+          <p class="text-2xl">📚</p>
+          <p class="text-xs font-extrabold text-slate-700">${allItems.length ? '条件に一致する動画・資料がありません' : 'まだ参考動画・資料が登録されていません'}</p>
+          <p class="text-[11px] text-slate-500">
+            ${allItems.length
+              ? 'キーワードやカテゴリフィルターを変えて探してみてください'
+              : (canManage ? '上の「＋ 参考動画・資料を登録する」から、おすすめのYouTube動画や練習ノウハウを貯めていきましょう！' : '顧問・発声体操担当がおすすめの動画や資料を登録するとここに並びます')}
+          </p>
+        </div>
+      `}
+    </div>
+  `;
+}
+
+function renderLibraryView(options = {}) {
+  const isEmbedded = Boolean(options && options.embedded);
+  const allItems = Array.isArray(db.voiceLibrary) ? db.voiceLibrary : [];
+  const canManage = canEditExercise();
+  const catFilter = ui.libCategory || 'all';
+  const typeFilter = ui.libMediaType || 'all';
+  const onlyStar = Boolean(ui.libOnlyPinned);
+
+  // 全タグを収集してクイックタグ表示用に集計
+  const tagCounts = new Map();
+  allItems.forEach(it => {
+    (Array.isArray(it.tags) ? it.tags : []).forEach(t => {
+      const clean = String(t || '').trim();
+      if (clean) tagCounts.set(clean, (tagCounts.get(clean) || 0) + 1);
+    });
+  });
+  const topTags = [...tagCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 12)
+    .map(e => e[0]);
 
   // カテゴリ別件数
   const countByCat = {};
   allItems.forEach(it => {
-    const cats = Array.isArray(it.categories) && it.categories.length ? it.categories : ['other'];
+    const cats = getItemCategories(it);
     cats.forEach(cid => { countByCat[cid] = (countByCat[cid] || 0) + 1; });
   });
 
@@ -271,7 +379,7 @@ function renderLibraryView(options = {}) {
           <input id="lib-search-in" type="text" value="${esc(ui.libQuery || '')}"
             placeholder="🔍 検索（例：移動ド、腹式呼吸、体幹、ユニコーン、ハモり…）"
             class="w-full pl-3.5 pr-9 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-emerald-500">
-          ${ui.libQuery ? `<button type="button" id="lib-clear-q" class="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-200 text-slate-600 text-xs font-bold">×</button>` : ''}
+          <button type="button" id="lib-clear-q" class="${ui.libQuery ? '' : 'hidden '}absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-200 text-slate-600 text-xs font-bold">×</button>
         </div>
 
         <!-- カテゴリフィルター（横スクロール／折り返し） -->
@@ -313,7 +421,7 @@ function renderLibraryView(options = {}) {
 
         <!-- よく使われている自由タグ -->
         ${topTags.length ? `
-          <div class="flex items-center gap-1 flex-wrap pt-1 border-t border-slate-100">
+          <div id="lib-top-tags" class="flex items-center gap-1 flex-wrap pt-1 border-t border-slate-100">
             <span class="text-[10px] font-bold text-slate-400">🏷️ タグ：</span>
             ${topTags.map(tag => `
               <button type="button" data-lib-tag="${esc(tag)}"
@@ -325,82 +433,8 @@ function renderLibraryView(options = {}) {
         ` : ''}
       </section>
 
-      <!-- 検索結果件数 -->
-      <div class="flex items-center justify-between px-1">
-        <p class="text-[11px] font-extrabold text-slate-500">
-          表示中：${filtered.length}件${filtered.length !== allItems.length ? ` / 全${allItems.length}件` : ''}
-        </p>
-        ${(catFilter !== 'all' || typeFilter !== 'all' || onlyStar || q) ? `
-          <button type="button" id="lib-reset-filters" class="text-[10px] font-extrabold text-indigo-600 underline">フィルターをリセット</button>
-        ` : ''}
-      </div>
-
-      <!-- 資料カード一覧 -->
-      <div class="space-y-2.5">
-        ${filtered.length ? filtered.map(it => {
-          const cats = Array.isArray(it.categories) && it.categories.length ? it.categories : ['other'];
-          const tags = Array.isArray(it.tags) ? it.tags : [];
-          const catMeta0 = getCategoryMeta(cats[0]);
-          const expectedExName = `${catMeta0.label.split(' ')[0] || '🎵'} ${it.title}`;
-          const alreadyAdded = addedTitleSet.has(expectedExName) || addedTitleSet.has(String(it.title || '').trim());
-          return `
-            <article class="p-4 rounded-3xl bg-white border ${it.pinned ? 'border-amber-300 shadow-sm' : 'border-slate-200'} space-y-2.5">
-              <div class="flex items-start justify-between gap-2">
-                <div class="min-w-0 space-y-1">
-                  <div class="flex items-center gap-1 flex-wrap">
-                    ${it.pinned ? '<span class="px-2 py-0.5 rounded-lg bg-amber-100 text-amber-900 text-[10px] font-extrabold">⭐ 定番</span>' : ''}
-                    ${cats.map(cid => {
-                      const cm = getCategoryMeta(cid);
-                      return `<span class="px-2 py-0.5 rounded-lg border text-[10px] font-extrabold ${cm.cls}">${esc(cm.label)}</span>`;
-                    }).join('')}
-                    ${it.defaultMin ? `<span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-600 text-[10px] font-extrabold">⏱ 約${esc(it.defaultMin)}分</span>` : ''}
-                  </div>
-                  <h3 class="text-sm font-extrabold text-slate-900 leading-snug">${esc(it.title)}</h3>
-                </div>
-                ${canManage ? `
-                  <div class="flex items-center gap-1 shrink-0">
-                    <button type="button" data-lib-edit="${esc(it.id)}" class="lib-edit-btn px-2 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-extrabold">✏️ 編集</button>
-                  </div>
-                ` : ''}
-              </div>
-
-              ${it.summary ? `<p class="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">${esc(it.summary)}</p>` : ''}
-              ${it.point ? `
-                <div class="p-2.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 text-[11px] text-emerald-950 leading-relaxed">
-                  <strong>💡 練習ポイント・効果：</strong>${esc(it.point)}
-                </div>
-              ` : ''}
-
-              ${renderLibraryMediaBoxHTML(it)}
-
-              ${tags.length ? `
-                <div class="flex flex-wrap gap-1">
-                  ${tags.map(tg => `<button type="button" data-lib-tag="${esc(tg)}" class="lib-tag-btn px-2 py-0.5 rounded-lg bg-indigo-50 text-indigo-700 text-[10px] font-bold">#${esc(tg)}</button>`).join('')}
-                </div>
-              ` : ''}
-
-              <div class="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-100 text-[10px] text-slate-400">
-                <span>登録：${esc(it.author || '発声担当')}${it.updatedAt ? `・${formatShortDate(it.updatedAt)}` : ''}</span>
-                ${canManage ? `
-                  <button type="button" data-lib-to-ex="${esc(it.id)}"
-                    class="lib-to-ex-btn px-2.5 py-1 rounded-xl border text-[10px] font-extrabold transition ${alreadyAdded ? 'bg-indigo-50 hover:bg-indigo-100 border-indigo-200 text-indigo-800' : 'bg-emerald-50 hover:bg-emerald-100 border-emerald-200 text-emerald-800'}">
-                    ${alreadyAdded ? '✅ 追加済（もう1枠追加）' : '＋ 今日の発声に追加'}
-                  </button>
-                ` : ''}
-              </div>
-            </article>
-          `;
-        }).join('') : `
-          <div class="p-7 rounded-3xl bg-white border border-slate-200 text-center space-y-2">
-            <p class="text-2xl">📚</p>
-            <p class="text-xs font-extrabold text-slate-700">${allItems.length ? '条件に一致する動画・資料がありません' : 'まだ参考動画・資料が登録されていません'}</p>
-            <p class="text-[11px] text-slate-500">
-              ${allItems.length
-                ? 'キーワードやカテゴリフィルターを変えて探してみてください'
-                : (canManage ? '上の「＋ 参考動画・資料を登録する」から、おすすめのYouTube動画や練習ノウハウを貯めていきましょう！' : '顧問・発声体操担当がおすすめの動画や資料を登録するとここに並びます')}
-            </p>
-          </div>
-        `}
+      <div id="lib-results-wrap" class="space-y-3.5">
+        ${renderLibraryResultsSectionHTML()}
       </div>
     </div>
   `;
@@ -412,8 +446,8 @@ function renderLibraryView(options = {}) {
 
 function openLibraryFormModal(existingItem) {
   const isEdit = Boolean(existingItem);
-  let selectedCats = isEdit && Array.isArray(existingItem.categories) && existingItem.categories.length
-    ? [...existingItem.categories]
+  let selectedCats = isEdit
+    ? [...getItemCategories(existingItem)]
     : ['voice'];
   let confirmDeleteStep = false;
 
@@ -522,13 +556,19 @@ function openLibraryFormModal(existingItem) {
           delBtn.className = 'px-3 py-2.5 rounded-2xl bg-rose-600 text-white text-xs font-extrabold shrink-0';
           return;
         }
+        delBtn.disabled = true;
         try {
-          const nextList = (db.voiceLibrary || []).filter(x => x.id !== existingItem.id);
-          await saveVoiceLibraryToSupabase(nextList);
+          if (typeof mutateVoiceLibraryInSupabase === 'function') {
+            await mutateVoiceLibraryInSupabase(list => list.filter(x => x.id !== existingItem.id));
+          } else {
+            const nextList = (db.voiceLibrary || []).filter(x => x.id !== existingItem.id);
+            await saveVoiceLibraryToSupabase(nextList);
+          }
           closeModal();
           renderView();
           showToast('資料を削除しました', 'info');
         } catch (err) {
+          delBtn.disabled = false;
           showToast(`削除エラー: ${err.message || err}`, 'error');
         }
       });
@@ -568,9 +608,18 @@ function openLibraryFormModal(existingItem) {
       if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = '保存中...'; }
 
       try {
-        const cur = Array.isArray(db.voiceLibrary) ? [...db.voiceLibrary] : [];
-        const nextList = isEdit ? cur.map(x => x.id === item.id ? item : x) : [item, ...cur];
-        await saveVoiceLibraryToSupabase(nextList);
+        if (typeof mutateVoiceLibraryInSupabase === 'function') {
+          await mutateVoiceLibraryInSupabase(cur => {
+            if (isEdit && cur.some(x => x.id === item.id)) {
+              return cur.map(x => x.id === item.id ? item : x);
+            }
+            return [item, ...cur];
+          });
+        } else {
+          const cur = Array.isArray(db.voiceLibrary) ? [...db.voiceLibrary] : [];
+          const nextList = isEdit ? cur.map(x => x.id === item.id ? item : x) : [item, ...cur];
+          await saveVoiceLibraryToSupabase(nextList);
+        }
         closeModal();
         renderView();
         showToast(isEdit ? `✅「${title}」を更新しました` : `📚「${title}」をライブラリへ登録しました！`, 'success');
@@ -586,43 +635,117 @@ function openLibraryFormModal(existingItem) {
 // 5. イベントバインド
 // ----------------------------------------------------------------------------
 
+function bindLibraryResultsEvents(scopeRoot) {
+  if (!scopeRoot) return;
+
+  scopeRoot.querySelector('#lib-reset-filters')?.addEventListener('click', () => {
+    ui.libCategory = 'all';
+    ui.libMediaType = 'all';
+    ui.libOnlyPinned = false;
+    ui.libQuery = '';
+    renderView();
+  });
+
+  scopeRoot.querySelectorAll('.lib-tag-btn').forEach(b => b.addEventListener('click', () => {
+    const tag = b.dataset.libTag || '';
+    ui.libQuery = ui.libQuery === tag ? '' : tag;
+    renderView();
+  }));
+
+  scopeRoot.querySelectorAll('.lib-play-btn').forEach(b => b.addEventListener('click', () => {
+    const id = b.dataset.libPlay;
+    ui.playingLibId = ui.playingLibId === id ? '' : id;
+    scopeRoot.innerHTML = renderLibraryResultsSectionHTML();
+    bindLibraryResultsEvents(scopeRoot);
+  }));
+
+  scopeRoot.querySelectorAll('.lib-edit-btn').forEach(b => b.addEventListener('click', () => {
+    const item = (db.voiceLibrary || []).find(x => x.id === b.dataset.libEdit);
+    if (item) openLibraryFormModal(item);
+  }));
+
+  // ライブラリの資料をそのまま「今日の発声を作る」ドラフトに1枠として引用追加
+  scopeRoot.querySelectorAll('.lib-to-ex-btn').forEach(b => b.addEventListener('click', () => {
+    const item = (db.voiceLibrary || []).find(x => x.id === b.dataset.libToEx);
+    if (!item) return;
+    const today = getTodayISO();
+    const minNum = item.defaultMin || 5;
+    const catMeta = getCategoryMeta(getItemCategories(item)[0]);
+    const icon = catMeta.label.split(' ')[0] || '🎵';
+    const nextItem = {
+      id: genId('exi'),
+      minNum,
+      min: `${minNum}分`,
+      menuId: '',
+      name: `${icon} ${item.title}`,
+      point: item.point || item.summary || ''
+    };
+    if (ui.exDraft && ui.exDraft.date === today && Array.isArray(ui.exDraft.items)) {
+      ui.exDraft.items = [...ui.exDraft.items, nextItem];
+    } else {
+      const savedItems = Array.isArray(getTodayExercise().items) ? getTodayExercise().items.map(x => ({ ...x })) : [];
+      ui.exDraft = { date: today, items: [...savedItems, nextItem] };
+    }
+
+    const isEmbeddedInEx = ui.tab === 'createExercise' && ui.createExerciseSubTab === 'library';
+    if (!isEmbeddedInEx) {
+      ui.tab = 'createExercise';
+      ui.createExerciseSubTab = 'edit';
+    }
+    renderView();
+    showToast(
+      isEmbeddedInEx
+        ? `✅「${item.title}」を追加！（左の「メニュー作成」タブに入りました）`
+        : `🤸「${item.title}」を今日の発声メニュー案へ追加しました！`,
+      'success'
+    );
+  }));
+}
+
 function bindLibraryEvents() {
   document.getElementById('lib-add-btn')?.addEventListener('click', () => openLibraryFormModal(null));
 
   const libSearchIn = document.getElementById('lib-search-in');
-  if (libSearchIn) {
+  const clearQBtn = document.getElementById('lib-clear-q');
+  const resultsWrap = document.getElementById('lib-results-wrap');
+
+  if (resultsWrap) {
+    bindLibraryResultsEvents(resultsWrap);
+  }
+
+  if (libSearchIn && resultsWrap) {
     let isComposing = false;
-    const applyLibSearch = target => {
-      const nextVal = target.value;
+    const updateResultsOnly = nextVal => {
       if (ui.libQuery === nextVal) return;
-      const pos = target.selectionStart;
       ui.libQuery = nextVal;
-      renderView();
-      const nextEl = document.getElementById('lib-search-in');
-      if (nextEl) {
-        nextEl.focus();
-        if (typeof pos === 'number') {
-          try { nextEl.setSelectionRange(pos, pos); } catch (_) {}
-        }
-      }
+      clearQBtn?.classList.toggle('hidden', !nextVal);
+      resultsWrap.innerHTML = renderLibraryResultsSectionHTML();
+      bindLibraryResultsEvents(resultsWrap);
     };
     libSearchIn.addEventListener('compositionstart', () => {
       isComposing = true;
     });
     libSearchIn.addEventListener('compositionend', e => {
       isComposing = false;
-      applyLibSearch(e.target);
+      updateResultsOnly(e.target.value);
     });
     libSearchIn.addEventListener('input', e => {
       if (isComposing || e.isComposing) return;
-      applyLibSearch(e.target);
+      updateResultsOnly(e.target.value);
     });
   }
 
-  document.getElementById('lib-clear-q')?.addEventListener('click', () => {
+  clearQBtn?.addEventListener('click', () => {
     ui.libQuery = '';
-    renderView();
-    document.getElementById('lib-search-in')?.focus();
+    if (libSearchIn) {
+      libSearchIn.value = '';
+      libSearchIn.focus();
+    }
+    clearQBtn.classList.add('hidden');
+    if (resultsWrap) {
+      resultsWrap.innerHTML = renderLibraryResultsSectionHTML();
+      bindLibraryResultsEvents(resultsWrap);
+    }
   });
 
   document.querySelectorAll('.lib-cat-btn').forEach(b => b.addEventListener('click', () => {
@@ -640,62 +763,11 @@ function bindLibraryEvents() {
     renderView();
   });
 
-  document.getElementById('lib-reset-filters')?.addEventListener('click', () => {
-    ui.libCategory = 'all';
-    ui.libMediaType = 'all';
-    ui.libOnlyPinned = false;
-    ui.libQuery = '';
-    renderView();
-  });
-
-  document.querySelectorAll('.lib-tag-btn').forEach(b => b.addEventListener('click', () => {
+  // 上部クイックタグ用のバインド（カード内タグは bindLibraryResultsEvents で処理）
+  document.querySelectorAll('#lib-top-tags .lib-tag-btn').forEach(b => b.addEventListener('click', () => {
     const tag = b.dataset.libTag || '';
     ui.libQuery = ui.libQuery === tag ? '' : tag;
     renderView();
-  }));
-
-  document.querySelectorAll('.lib-play-btn').forEach(b => b.addEventListener('click', () => {
-    const id = b.dataset.libPlay;
-    ui.playingLibId = ui.playingLibId === id ? '' : id;
-    renderView();
-  }));
-
-  document.querySelectorAll('.lib-edit-btn').forEach(b => b.addEventListener('click', () => {
-    const item = (db.voiceLibrary || []).find(x => x.id === b.dataset.libEdit);
-    if (item) openLibraryFormModal(item);
-  }));
-
-  // ライブラリの資料をそのまま「今日の発声を作る」に1枠として引用追加
-  document.querySelectorAll('.lib-to-ex-btn').forEach(b => b.addEventListener('click', () => {
-    const item = (db.voiceLibrary || []).find(x => x.id === b.dataset.libToEx);
-    if (!item) return;
-    const ex = getTodayExercise();
-    const minNum = item.defaultMin || 5;
-    const catMeta = getCategoryMeta((item.categories && item.categories[0]) || 'voice');
-    const icon = catMeta.label.split(' ')[0] || '🎵';
-    const nextItem = {
-      id: genId('exi'),
-      minNum,
-      min: `${minNum}分`,
-      menuId: '',
-      name: `${icon} ${item.title}`,
-      point: item.point || item.summary || ''
-    };
-    ex.items = [...(Array.isArray(ex.items) ? ex.items : []), nextItem];
-    db.exercises[getTodayISO()] = ex;
-
-    const isEmbeddedInEx = ui.tab === 'createExercise' && ui.createExerciseSubTab === 'library';
-    if (!isEmbeddedInEx) {
-      ui.tab = 'createExercise';
-      ui.createExerciseSubTab = 'edit';
-    }
-    renderView();
-    showToast(
-      isEmbeddedInEx
-        ? `✅「${item.title}」を追加！（左の「メニュー作成」タブに入りました）`
-        : `🤸「${item.title}」を今日の発声メニュー案へ追加しました！`,
-      'success'
-    );
   }));
 }
 

@@ -81,6 +81,8 @@ const db = {
   dailyPlans: {},
   exercises: {},
   catalog: [],
+  catalogFromDb: false,
+  fetchedDiaryDates: {},
   memos: [],
   advisorMessages: [],
   internalMemos: {},
@@ -95,13 +97,16 @@ const ui = {
   todaySubTab: 'plan',
   otherPartsOpen: false,
   planDraft: null,
+  exDraft: null,
   recordTargets: [],
   recDraftRaw: '',
   recDraftSection: '',
   recDraftDriveUrl: '',
+  recDraftScope: 'auto',
   lastSavedMemos: [],
   isRecording: false,
   mediaRecorder: null,
+  recStream: null,
   recTimer: null,
   recSeconds: 0,
   recBlob: null,
@@ -140,28 +145,81 @@ const ui = {
  * ログアウト・アカウント切替時に前ユーザーの編集ドラフトや録音状態を安全にリセットする
  */
 function resetSessionState() {
-  if (ui.isRecording) {
-    try { ui.mediaRecorder?.stop(); } catch (_) {}
-    clearInterval(ui.recTimer);
-    ui.isRecording = false;
+  clearInterval(ui.recTimer);
+  ui.recTimer = null;
+  if (ui.mediaRecorder) {
+    try {
+      ui.mediaRecorder.ondataavailable = null;
+      ui.mediaRecorder.onerror = null;
+      ui.mediaRecorder.onstop = null;
+      if (ui.mediaRecorder.state !== 'inactive') ui.mediaRecorder.stop();
+    } catch (_) {}
+    ui.mediaRecorder = null;
   }
+  if (ui.recStream) {
+    try { ui.recStream.getTracks().forEach(t => t.stop()); } catch (_) {}
+    ui.recStream = null;
+  }
+  ui.isRecording = false;
+  ui.recSeconds = 0;
+
+  db.songs = [];
+  db.songAttrs = {};
+  db.events = [];
+  db.eventsInitialized = false;
+  db.voiceLibrary = [];
+  db.dailyPlans = {};
+  db.exercises = {};
+  db.catalog = [];
+  db.catalogFromDb = false;
+  db.fetchedDiaryDates = {};
+  db.memos = [];
+  db.advisorMessages = [];
   db.internalMemos = {};
+  db.absences = [];
+  db.members = [];
+  db.driveGasUrl = '';
+
   ui.tab = 'today';
   ui.todaySubTab = 'plan';
+  ui.otherPartsOpen = false;
   ui.planDraft = null;
+  ui.exDraft = null;
   ui.evDraft = null;
   ui.editingEventId = '';
   ui.recordTargets = [];
   ui.recDraftRaw = '';
   ui.recDraftSection = '';
   ui.recDraftDriveUrl = '';
+  ui.recDraftScope = 'auto';
   ui.lastSavedMemos = [];
   if (ui.recUrl) {
     try { URL.revokeObjectURL(ui.recUrl); } catch (_) {}
   }
   ui.recBlob = null;
   ui.recUrl = '';
+  ui.recMime = '';
   ui.playingMemoId = '';
+  ui.voicesPerspective = 'all';
+  ui.diarySubTab = 'diary';
+  ui.diaryDate = '';
+  ui.searchQuery = '';
+  ui.searchSongId = '';
+  ui.searchPart = '';
+  ui.searchOnlyMedia = false;
+  ui.searchShowCleared = true;
+  ui.selectedEventId = '';
+  ui.showPastEvents = false;
+  ui.selectedSongId = '';
+  ui.songIssueFilter = 'all_view';
+  ui.createExerciseSubTab = 'edit';
+  ui.createPartTarget = 'ソプラノ';
+  ui.absenceFilter = 'upcoming';
+  ui.advisorFilter = 'all';
+  ui.libCategory = 'all';
+  ui.libMediaType = 'all';
+  ui.libOnlyPinned = false;
+  ui.libQuery = '';
   ui.playingLibId = '';
   ui.drawerOpenGroup = '';
 }
@@ -251,7 +309,7 @@ async function loadAllData() {
       sb.from('memos').select('*').order('created_at', { ascending: false }).limit(300),
       sb.from('advisor_messages').select('*').order('created_at', { ascending: false }).limit(150),
       isAdvisor() ? sb.from('advisor_internal_memos').select('*') : Promise.resolve({ data: [], error: null }),
-      sb.from('absences').select('*').order('target_date', { ascending: true }).limit(200),
+      sb.from('absences').select('*').order('target_date', { ascending: false }).limit(300),
       sb.from('profiles').select('id, nickname, part, cohort, role, song_parts, is_approved'),
       sb.from('app_meta').select('*')
     ]);
@@ -270,7 +328,9 @@ async function loadAllData() {
     db.exercises = {};
     (exRes.data || []).forEach(e => { db.exercises[String(e.date).slice(0, 10)] = e; });
 
-    db.catalog = (catRes.data && catRes.data.length) ? catRes.data : [...DEFAULT_CATALOG];
+    db.catalogFromDb = Boolean(catRes.data && catRes.data.length);
+    db.catalog = db.catalogFromDb ? catRes.data : DEFAULT_CATALOG.map(c => ({ ...c }));
+    db.fetchedDiaryDates = {};
     db.memos = memosRes.data || [];
     db.advisorMessages = advRes.data || [];
 
@@ -308,6 +368,20 @@ async function loadAllData() {
 }
 
 /**
+ * app_meta の指定キーの最新値を取得する（同時編集での上書き消失を防ぐマージ用）
+ */
+async function fetchLatestAppMetaValue(key, fallbackVal) {
+  if (!sb) return fallbackVal;
+  try {
+    const { data, error } = await sb.from('app_meta').select('value').eq('key', key).maybeSingle();
+    if (!error && data && data.value !== undefined && data.value !== null) {
+      return data.value;
+    }
+  } catch (_) {}
+  return fallbackVal;
+}
+
+/**
  * 本番・ステージ構成一覧を app_meta(events) へ保存する
  */
 async function saveEventsToSupabase(nextList) {
@@ -322,6 +396,17 @@ async function saveEventsToSupabase(nextList) {
   if (error) throw error;
   db.events = sorted;
   db.eventsInitialized = true;
+}
+
+/**
+ * 単一の本番データを最新の app_meta(events) とマージして保存・削除する
+ */
+async function mutateEventInSupabase(mutator) {
+  if (!sb) throw new Error('データベース未接続です');
+  const latest = await fetchLatestAppMetaValue('events', null);
+  const baseList = Array.isArray(latest) ? latest : getEventsList();
+  const nextList = mutator([...baseList]);
+  await saveEventsToSupabase(nextList);
 }
 
 /**
@@ -350,6 +435,20 @@ async function saveSongAttrsToSupabase(nextMap) {
 }
 
 /**
+ * 単一曲の属性を最新の app_meta(song_attrs) とマージして更新・削除する
+ */
+async function updateSingleSongAttrInSupabase(songId, nextAttrOrNull) {
+  if (!sb) throw new Error('データベース未接続です');
+  const latest = await fetchLatestAppMetaValue('song_attrs', null);
+  const baseMap = (latest && typeof latest === 'object' && !Array.isArray(latest))
+    ? { ...latest }
+    : { ...(db.songAttrs || {}) };
+  if (nextAttrOrNull) baseMap[songId] = nextAttrOrNull;
+  else delete baseMap[songId];
+  await saveSongAttrsToSupabase(baseMap);
+}
+
+/**
  * 発声・参考資料ライブラリを app_meta(voice_library) へ保存する
  */
 async function saveVoiceLibraryToSupabase(nextList) {
@@ -362,6 +461,17 @@ async function saveVoiceLibraryToSupabase(nextList) {
   });
   if (error) throw error;
   db.voiceLibrary = safeList;
+}
+
+/**
+ * 単一の参考資料アイテムを最新の app_meta(voice_library) とマージして追加・更新・削除する
+ */
+async function mutateVoiceLibraryInSupabase(mutator) {
+  if (!sb) throw new Error('データベース未接続です');
+  const latest = await fetchLatestAppMetaValue('voice_library', null);
+  const baseList = Array.isArray(latest) ? latest : (Array.isArray(db.voiceLibrary) ? db.voiceLibrary : []);
+  const nextList = mutator([...baseList]);
+  await saveVoiceLibraryToSupabase(nextList);
 }
 
 // ----------------------------------------------------------------------------
@@ -488,18 +598,27 @@ function parseMin(val) {
 }
 
 function parseSlotDuration(rangeStr) {
-  const m = String(rangeStr || '').match(/(\d{1,2}:\d{2})\s*[〜~\-]\s*(\d{1,2}:\d{2})/);
-  if (!m) return 0;
-  return Math.max(0, timeToMin(m[2]) - timeToMin(m[1]));
+  let total = 0;
+  for (const m of String(rangeStr || '').matchAll(/(\d{1,2}:\d{2})\s*[〜~\-]\s*(\d{1,2}:\d{2})/g)) {
+    total += Math.max(0, timeToMin(m[2]) - timeToMin(m[1]));
+  }
+  return total;
 }
 
 function buildTimeOptions(selected) {
-  const opts = [];
+  const times = [];
   for (let m = 7 * 60; m <= 20 * 60; m += 5) {
-    const t = minToTime(m);
-    opts.push(`<option value="${t}" ${t === selected ? 'selected' : ''}>${t}</option>`);
+    times.push(minToTime(m));
   }
-  return opts.join('');
+  const cleanSel = /^\d{1,2}:\d{2}$/.test(String(selected || '').trim())
+    ? minToTime(timeToMin(String(selected).trim()))
+    : '';
+  if (cleanSel && !times.includes(cleanSel)) {
+    times.push(cleanSel);
+    times.sort((a, b) => timeToMin(a) - timeToMin(b));
+  }
+  const matchTarget = cleanSel || selected;
+  return times.map(t => `<option value="${t}" ${t === matchTarget ? 'selected' : ''}>${t}</option>`).join('');
 }
 
 function buildMinuteOptions(selected) {
