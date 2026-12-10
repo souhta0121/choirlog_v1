@@ -1,5 +1,5 @@
 // ============================================================================
-// ChoirLog アプリシェル制御モジュール：画面ルーター / ドロワー / プロフィール / 認証 [v13]
+// ChoirLog アプリシェル制御モジュール：画面ルーター / ドロワー / プロフィール / 認証 [v14]
 // ============================================================================
 // 配置先：js/app.js（index.html の末尾で読み込み）
 // ============================================================================
@@ -173,6 +173,9 @@ function closeDrawer() {
 function openProfileModal() {
   const emailText = currentUser?.email || '未取得';
   const cohortList = [...new Set([...(db.cohorts || [7, 8, 9, 10]), ...(profile?.cohort ? [Number(profile.cohort)] : [])])].sort((a, b) => a - b);
+  const resettableMembers = [...(db.members || [])]
+    .filter(m => m.role !== 'advisor')
+    .sort((a, b) => ((Number(a.cohort) || 999) - (Number(b.cohort) || 999)) || String(a.nickname || '').localeCompare(String(b.nickname || ''), 'ja'));
 
   openModal(`
     <div class="space-y-3">
@@ -263,6 +266,44 @@ function openProfileModal() {
       </div>
 
       ${isAdvisor() ? `
+        <!-- 顧問専用：部員のパスワード再設定（外部メール不要・方法B） -->
+        <div class="rounded-2xl border border-amber-200 overflow-hidden">
+          <button type="button" id="toggle-member-pw-box-btn"
+            class="w-full px-3.5 py-2.5 bg-amber-50/70 hover:bg-amber-50 flex items-center justify-between text-xs font-extrabold text-amber-950">
+            <span>🔑 部員のパスワード再設定（顧問専用）</span>
+            <span id="toggle-member-pw-arrow" class="text-[10px] text-amber-700">▼</span>
+          </button>
+          <div id="member-pw-mgr-box" class="hidden p-3.5 bg-white border-t border-amber-200 space-y-2.5">
+            <p class="text-[10px] text-slate-600 leading-relaxed">
+              パスワードを忘れた部員に<strong>仮パスワード（6文字以上）</strong>を設定します。部員が仮パスワードでログインした後、各自のプロフィール画面から新しいパスワードへ変更してもらってください。
+            </p>
+            ${resettableMembers.length ? `
+              <div>
+                <label class="block text-[10px] font-extrabold text-slate-600 mb-1">対象の部員</label>
+                <select id="adv-reset-member" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
+                  ${resettableMembers.map(m => `
+                    <option value="${esc(m.id)}">${m.cohort ? `${esc(m.cohort)}期 ` : ''}${esc(m.nickname)}（${esc(getRoleLabel(m.role))}）</option>
+                  `).join('')}
+                </select>
+              </div>
+              <div>
+                <label class="block text-[10px] font-extrabold text-slate-600 mb-1">新しい仮パスワード（6文字以上）</label>
+                <div class="relative">
+                  <input id="adv-reset-pw" type="text" minlength="6" placeholder="例：choir1234"
+                    class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
+                </div>
+              </div>
+              <p id="adv-reset-msg" class="hidden text-[11px] font-bold p-2.5 rounded-xl"></p>
+              <button type="button" id="adv-reset-exec-btn" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-navy-950 text-xs font-extrabold shadow-sm">
+                🔑 この仮パスワードに再設定する
+              </button>
+              <button type="button" id="adv-reset-copy-sql-btn" class="w-full py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-extrabold">
+                📋 Supabase SQL Editor用の再設定SQLをコピー
+              </button>
+            ` : '<p class="text-[11px] text-slate-400">まだ登録済みの部員がいません</p>'}
+          </div>
+        </div>
+
         <!-- 顧問専用：期生リスト管理（折りたたみ） -->
         <div class="rounded-2xl border border-amber-200 overflow-hidden">
           <button type="button" id="toggle-cohort-box-btn"
@@ -296,75 +337,76 @@ function openProfileModal() {
       const saveBtn = root.querySelector('#pe-save-btn');
       if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = '保存中...'; }
       const { error } = await sb.from('profiles').update(patch).eq('id', currentUser.id);
-      if (error) {
-        if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = '💾 プロフィールを保存する'; }
-        showToast(error.message, 'error');
-        return;
-      }
-      Object.assign(profile, patch);
-      const meInMembers = (db.members || []).find(m => m.id === currentUser.id);
-      if (meInMembers) Object.assign(meInMembers, patch);
-      closeModal();
-      renderView();
-      showToast('✅ プロフィールを更新しました', 'success');
+    // 4. 顧問専用：部員のパスワード再設定 ＆ 期生リストの更新
+    const memberPwBox = root.querySelector('#member-pw-mgr-box');
+    const memberPwArrow = root.querySelector('#toggle-member-pw-arrow');
+    root.querySelector('#toggle-member-pw-box-btn')?.addEventListener('click', () => {
+      const isHidden = memberPwBox.classList.toggle('hidden');
+      if (memberPwArrow) memberPwArrow.textContent = isHidden ? '▼' : '▲';
     });
 
-    // 2. パスワード変更アコーディオン開閉＆目のアイコン切替
-    const pwForm = root.querySelector('#pw-change-form');
-    const pwArrow = root.querySelector('#toggle-pw-arrow');
-    root.querySelector('#toggle-pw-box-btn')?.addEventListener('click', () => {
-      const isHidden = pwForm.classList.toggle('hidden');
-      if (pwArrow) pwArrow.textContent = isHidden ? '▼' : '▲';
-    });
+    const showResetMsg = (text, ok) => {
+      const msgEl = root.querySelector('#adv-reset-msg');
+      if (!msgEl) return;
+      msgEl.textContent = text;
+      msgEl.className = `text-[11px] font-bold p-2.5 rounded-xl border whitespace-pre-wrap break-all ${ok ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-rose-50 border-rose-200 text-rose-700'}`;
+      msgEl.classList.remove('hidden');
+    };
 
-    root.querySelectorAll('.modal-pw-eye').forEach(btn => btn.addEventListener('click', () => {
-      const inp = root.querySelector(`#${btn.dataset.pwEye}`);
-      if (!inp) return;
-      inp.type = inp.type === 'password' ? 'text' : 'password';
-    }));
-
-    // 3. パスワード更新処理
-    pwForm?.addEventListener('submit', async e => {
-      e.preventDefault();
+    root.querySelector('#adv-reset-exec-btn')?.addEventListener('click', async () => {
       if (!sb) return;
-      const pw1 = root.querySelector('#pw-new1').value;
-      const pw2 = root.querySelector('#pw-new2').value;
-      const msgEl = root.querySelector('#pw-change-msg');
-      const showMsg = (text, ok) => {
-        msgEl.textContent = text;
-        msgEl.className = `text-[11px] font-bold p-2.5 rounded-xl border ${ok ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-rose-50 border-rose-200 text-rose-700'}`;
-        msgEl.classList.remove('hidden');
-      };
-
-      if (!pw1 || pw1.length < 6) {
-        showMsg('パスワードは6文字以上で入力してください', false);
+      const targetId = root.querySelector('#adv-reset-member')?.value || '';
+      const tempPw = (root.querySelector('#adv-reset-pw')?.value || '').trim();
+      if (!targetId) {
+        showResetMsg('対象の部員を選択してください', false);
         return;
       }
-      if (pw1 !== pw2) {
-        showMsg('確認用パスワードが一致していません', false);
+      if (tempPw.length < 6) {
+        showResetMsg('仮パスワードは6文字以上で入力してください', false);
         return;
       }
-
-      const btn = root.querySelector('#pw-save-btn');
-      if (btn) { btn.disabled = true; btn.textContent = '更新中...'; }
+      const btn = root.querySelector('#adv-reset-exec-btn');
+      if (btn) { btn.disabled = true; btn.textContent = '再設定中...'; }
       try {
-        const { error } = await sb.auth.updateUser({ password: pw1 });
+        const { data, error } = await sb.rpc('advisor_reset_member_password', {
+          p_target_user_id: targetId,
+          p_new_password: tempPw
+        });
         if (error) {
-          showMsg(`変更エラー：${error.message}`, false);
+          showResetMsg(`再設定エラー：${error.message}\n（※初回のみ顧問用SQLをSupabaseに登録するか、下の「SQLをコピー」からSQL Editorで実行してください）`, false);
+        } else if (!data?.ok) {
+          showResetMsg(data?.error || '再設定できませんでした', false);
         } else {
-          root.querySelector('#pw-new1').value = '';
-          root.querySelector('#pw-new2').value = '';
-          showMsg('✅ パスワードを変更しました！次回ログインから新しいパスワードが使えます。', true);
-          showToast('🔑 パスワードを更新しました', 'success');
+          showResetMsg(`✅ ${data.nickname} さんの仮パスワードを「${tempPw}」に再設定しました！口頭または個別連絡でお伝えください。`, true);
+          showToast(`🔑 ${data.nickname}さんの仮パスワードを更新しました`, 'success');
         }
       } catch (err) {
-        showMsg(`変更エラー：${err.message || err}`, false);
+        showResetMsg(`通信エラー：${err?.message || err}`, false);
       } finally {
-        if (btn) { btn.disabled = false; btn.textContent = '🔑 パスワードを更新する'; }
+        if (btn) { btn.disabled = false; btn.textContent = '🔑 この仮パスワードに再設定する'; }
       }
     });
 
-    // 4. 顧問専用：期生リストの更新
+    root.querySelector('#adv-reset-copy-sql-btn')?.addEventListener('click', async () => {
+      const sel = root.querySelector('#adv-reset-member');
+      const targetId = sel?.value || '';
+      const targetLabel = sel?.options?.[sel.selectedIndex]?.text || '部員';
+      const tempPw = (root.querySelector('#adv-reset-pw')?.value || '').trim() || 'choir1234';
+      if (tempPw.length < 6) {
+        showResetMsg('仮パスワードは6文字以上で入力してからコピーしてください', false);
+        return;
+      }
+      const safePw = tempPw.replace(/'/g, "''");
+      const sql = `-- ${targetLabel} の仮パスワード再設定\nUPDATE auth.users\nSET encrypted_password = extensions.crypt('${safePw}', extensions.gen_salt('bf')),\n    updated_at = NOW()\nWHERE id = '${targetId}';`;
+      try {
+        await navigator.clipboard.writeText(sql);
+        showResetMsg(`📋 SQLをコピーしました！Supabase管理画面の「SQL Editor」に貼り付けて Run を押すと仮パスワードが「${tempPw}」になります。`, true);
+        showToast('📋 再設定用SQLをコピーしました', 'success');
+      } catch (_) {
+        showResetMsg(sql, true);
+      }
+    });
+
     const cohortBox = root.querySelector('#cohort-mgr-box');
     const cohortArrow = root.querySelector('#toggle-cohort-arrow');
     root.querySelector('#toggle-cohort-box-btn')?.addEventListener('click', () => {
@@ -520,16 +562,6 @@ function bindAuthEvents() {
     document.getElementById('su-passcode-label').textContent = '顧問パスワード';
     const pcIn = document.getElementById('su-passcode');
     if (pcIn) pcIn.placeholder = '顧問パスワードを入力';
-  });
-
-  document.getElementById('su-type-advisor')?.addEventListener('click', () => {
-    signupRoleMode = 'advisor';
-    document.getElementById('su-type-advisor').className = 'py-2 rounded-xl text-xs font-extrabold border bg-amber-500 text-navy-950 border-amber-500 shadow-sm';
-    document.getElementById('su-type-member').className = 'py-2 rounded-xl text-xs font-extrabold border bg-slate-50 text-slate-600 border-slate-200';
-    document.getElementById('su-advisor-guide').classList.remove('hidden');
-    document.getElementById('su-member-fields').classList.add('hidden');
-    document.getElementById('su-part-hint').classList.add('hidden');
-    document.getElementById('su-passcode-label').textContent = '顧問パスワード（初期設定: adchoir26）';
   });
 
   document.getElementById('login-form')?.addEventListener('submit', async e => {
