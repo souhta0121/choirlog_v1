@@ -1,5 +1,6 @@
+/** ChoirLog Today Plan & Schedule Creation Module */
 // ============================================================================
-// ChoirLog 機能モジュール：今日の練習計画 ＆ 全体予定作成 [v16]
+// ChoirLog 機能モジュール：今日の練習計画 ＆ 全体予定作成 [v17]
 // ============================================================================
 // 配置先：js/today_plans.js（※発声作成・パート練習作成は js/exercise_part.js へ分離済み）
 // ============================================================================
@@ -673,6 +674,7 @@ function bindCreatePlanEvents() {
   document.getElementById('cplan-form')?.addEventListener('submit', async e => {
     e.preventDefault();
     if (!sb) return;
+    const mode = e.submitter?.dataset?.cpmode || saveMode || 'draft';
     const today = getTodayISO();
     const draft = syncPlanDraftFromDOM();
     const existing = db.dailyPlans[today] || getTodayPlan();
@@ -697,7 +699,7 @@ function bindCreatePlanEvents() {
     const row = {
       ...existing,
       date: today,
-      status: saveMode,
+      status: mode,
       updated_by: profile?.nickname || '学指揮',
       practice_start: draft.practice_start,
       practice_end: draft.practice_end,
@@ -713,12 +715,18 @@ function bindCreatePlanEvents() {
       updated_at: new Date().toISOString()
     };
 
-    const { error } = await sb.from('daily_plans').upsert(row);
-    if (error) { showToast(error.message, 'error'); return; }
-    db.dailyPlans[today] = row;
-    ui.planDraft = null;
-    renderView();
-    showToast(saveMode === 'approved' ? '✅ 今日の予定を公開しました！' : (saveMode === 'pending' ? '📨 顧問へ予定を申請しました！' : '💾 下書きを保存しました'), 'success');
+    const btns = document.querySelectorAll('.cp-sub-btn');
+    btns.forEach(b => { b.disabled = true; });
+    try {
+      const { error } = await sb.from('daily_plans').upsert(row);
+      if (error) { showToast(error.message, 'error'); return; }
+      db.dailyPlans[today] = row;
+      ui.planDraft = null;
+      renderView();
+      showToast(mode === 'approved' ? '✅ 今日の予定を公開しました！' : (mode === 'pending' ? '📨 顧問へ予定を申請しました！' : '💾 下書きを保存しました'), 'success');
+    } finally {
+      btns.forEach(b => { b.disabled = false; });
+    }
   });
 }
 
@@ -736,3 +744,4 @@ window.ChoirViews.createPlan = {
   render: renderCreatePlanView,
   bind: bindCreatePlanEvents
 };
+// End of js/today_plans.js
