@@ -1,26 +1,113 @@
 // ============================================================================
-// ChoirLog 機能モジュール：本番・ステージ予定 ＆ 本番・プログラム曲順管理 [v12]
+// ChoirLog 機能モジュール：本番・ステージ予定 ＆ ステージ区分・曲順管理 [v16]
 // ============================================================================
 // 配置先：js/events.js
+// ・単一プログラム（コンクール等）と複数ステージ制（定期演奏会の1ステ・2ステ・アンコール等）の両対応
 // ============================================================================
 
 window.ChoirViews = window.ChoirViews || {};
 
 // ----------------------------------------------------------------------------
-// 1. 本番逆引きヘルパー（曲画面からも参照）
+// 1. ステージ区分・本番逆引きヘルパー（曲画面・トップ画面からも参照）
 // ----------------------------------------------------------------------------
+
+/**
+ * 本番データにステージ区分（1ステ・2ステ等）が設定されているか判定する
+ */
+function hasEventStages(ev) {
+  return Boolean(ev && Array.isArray(ev.stages) && ev.stages.length > 0);
+}
+
+/**
+ * ステージ配列から全演奏曲IDを出演順にフラット化（重複除外）して返す
+ */
+function flattenEventStageSongIds(stages) {
+  if (!Array.isArray(stages)) return [];
+  const seen = new Set();
+  const result = [];
+  stages.forEach(st => {
+    (Array.isArray(st?.songIds) ? st.songIds : []).forEach(id => {
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        result.push(id);
+      }
+    });
+  });
+  return result;
+}
+
+/**
+ * 本番のステージ区分ごとに解決済みの曲オブジェクト配列を添えて返す
+ */
+function getEventStagesWithSongs(ev) {
+  if (!hasEventStages(ev)) return [];
+  const allSongs = db.songs || [];
+  return ev.stages.map((st, idx) => {
+    const ids = Array.isArray(st.songIds) ? st.songIds : [];
+    const songs = ids.map(id => allSongs.find(s => s.id === id)).filter(Boolean);
+    return {
+      id: st.id || `stg_${idx + 1}`,
+      label: String(st.label || '').trim() || `第${idx + 1}ステージ`,
+      title: String(st.title || '').trim(),
+      songIds: songs.map(s => s.id),
+      songs
+    };
+  });
+}
+
+/**
+ * 指定した曲がその本番のどのステージ区分に入っているかラベル配列を返す
+ */
+function getSongStageLabelsInEvent(ev, songId) {
+  if (!songId || !hasEventStages(ev)) return [];
+  return ev.stages
+    .filter(st => Array.isArray(st.songIds) && st.songIds.includes(songId))
+    .map((st, idx) => String(st.label || '').trim() || `第${idx + 1}ステージ`);
+}
 
 /**
  * 指定した曲が演奏曲に含まれている本番一覧を返す
  */
 function getEventsForSong(songId) {
   if (!songId) return [];
-  return getEventsList().filter(ev => Array.isArray(ev.songIds) && ev.songIds.includes(songId));
+  return getEventsList().filter(ev => {
+    if (Array.isArray(ev.songIds) && ev.songIds.includes(songId)) return true;
+    if (hasEventStages(ev) && ev.stages.some(st => Array.isArray(st.songIds) && st.songIds.includes(songId))) return true;
+    return false;
+  });
 }
 
 // ----------------------------------------------------------------------------
-// 2. 画面①：🎤 本番・ステージ予定（全員閲覧・曲ページへ1タップ移動）
+// 2. 画面①：🎤 本番・ステージ予定（全員閲覧・ステージ区分表示＆曲詳細へ1タップ移動）
 // ----------------------------------------------------------------------------
+
+function renderEventSongButtonHTML(s, idx) {
+  const msList = Array.isArray(s.milestones) ? s.milestones : [];
+  const doneMs = msList.filter(m => m.done).length;
+  const myPart = (profile?.song_parts || {})[s.id] || '';
+  const partLabel = myPart === '__none__' ? '🚫 不参加' : (myPart ? `🎵 ${myPart}` : 'パート未選択');
+  const attrs = getSongAttrs(s.id);
+  const accLabel = formatAccompanimentLabel(attrs.accompaniment);
+
+  return `
+    <button type="button" data-open-song-from-ev="${esc(s.id)}"
+      class="open-song-from-ev-btn w-full p-2.5 rounded-2xl bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 text-left flex items-center justify-between gap-2 transition">
+      <div class="min-w-0 flex-1">
+        <div class="flex items-center gap-1.5">
+          <span class="w-5 h-5 rounded-lg bg-navy-900 text-white text-[10px] font-extrabold flex items-center justify-center shrink-0">${idx + 1}</span>
+          <p class="text-xs font-extrabold text-slate-900 truncate">${esc(s.title)}</p>
+        </div>
+        <div class="flex items-center gap-1 flex-wrap mt-1 pl-6">
+          ${attrs.suiteName ? `<span class="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-900 text-[9px] font-extrabold">📚 ${esc(attrs.suiteName)}${attrs.suiteOrder ? ` #${attrs.suiteOrder}` : ''}</span>` : ''}
+          ${accLabel ? `<span class="px-1.5 py-0.5 rounded-md bg-slate-200/80 text-slate-700 text-[9px] font-extrabold">${esc(accLabel)}</span>` : ''}
+          ${!isAdvisor() ? `<span class="px-1.5 py-0.5 rounded-md ${myPart === '__none__' ? 'bg-slate-200 text-slate-600' : (myPart ? 'bg-violet-100 text-violet-900' : 'bg-amber-50 text-amber-800')} text-[9px] font-extrabold">${esc(partLabel)}</span>` : ''}
+          ${msList.length ? `<span class="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-800 text-[9px] font-extrabold">🚩 目標 ${doneMs}/${msList.length}</span>` : ''}
+        </div>
+      </div>
+      <span class="text-xs font-extrabold text-indigo-600 shrink-0">曲詳細 ›</span>
+    </button>
+  `;
+}
 
 function renderEventsView() {
   const events = getEventsList();
@@ -29,7 +116,12 @@ function renderEventsView() {
 
   const renderEventCard = (ev, isPast = false) => {
     const cd = countdownBadge(daysUntil(ev.date));
+    const useStg = hasEventStages(ev);
+    const stagesWithSongs = useStg ? getEventStagesWithSongs(ev) : [];
     const evSongs = getEventSongs(ev);
+    const totalSongCount = useStg
+      ? stagesWithSongs.reduce((sum, st) => sum + st.songs.length, 0)
+      : evSongs.length;
     const isHighlight = ui.selectedEventId && ui.selectedEventId === ev.id;
 
     return `
@@ -39,6 +131,7 @@ function renderEventsView() {
             <div class="flex items-center gap-1.5 flex-wrap">
               <span class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${cd.cls}">${cd.text}</span>
               <span class="text-[11px] font-bold text-slate-600">${esc(formatJPDate(ev.date))}</span>
+              ${useStg ? `<span class="px-2 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-extrabold">🗂️ ${stagesWithSongs.length}区分</span>` : ''}
             </div>
             <h3 class="text-base font-extrabold text-slate-900 mt-1">🎤 ${esc(ev.name)}</h3>
             ${ev.venue ? `<p class="text-[11px] font-bold text-slate-600 mt-0.5">📍 会場：${esc(ev.venue)}</p>` : ''}
@@ -46,43 +139,49 @@ function renderEventsView() {
           </div>
           ${isAdvisor() ? `
             <button type="button" data-ev-jump-edit="${esc(ev.id)}" class="ev-jump-edit-btn px-2.5 py-1 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-[10px] font-extrabold shrink-0">
-              ✏️ 編集・曲順
+              ✏️ 編集・構成
             </button>
           ` : ''}
         </div>
 
-        <div class="space-y-1.5 pt-2 border-t border-slate-100">
-          <p class="text-[10px] font-extrabold text-slate-500">🔢 演奏曲・プログラム順（${evSongs.length}曲）</p>
-          ${evSongs.length ? `
-            <div class="space-y-1.5">
-              ${evSongs.map((s, idx) => {
-                const msList = Array.isArray(s.milestones) ? s.milestones : [];
-                const doneMs = msList.filter(m => m.done).length;
-                const myPart = (profile?.song_parts || {})[s.id] || '';
-                const partLabel = myPart === '__none__' ? '🚫 不参加' : (myPart ? `🎵 ${myPart}` : 'パート未選択');
-                const attrs = getSongAttrs(s.id);
-                const accLabel = formatAccompanimentLabel(attrs.accompaniment);
+        <div class="space-y-2.5 pt-2 border-t border-slate-100">
+          <p class="text-[10px] font-extrabold text-slate-500">
+            ${useStg ? `🗂️ ステージ構成・プログラム（${stagesWithSongs.length}ステージ ／ 延べ${totalSongCount}曲）` : `🔢 演奏曲・プログラム順（${evSongs.length}曲）`}
+          </p>
+
+          ${useStg ? `
+            <div class="space-y-2.5">
+              ${stagesWithSongs.map(st => {
+                const isEncore = /アンコール|encore/i.test(st.label);
+                const badgeCls = isEncore
+                  ? 'bg-amber-400 text-navy-950'
+                  : 'bg-indigo-600 text-white';
+                const boxCls = isEncore
+                  ? 'bg-amber-50/40 border-amber-200'
+                  : 'bg-indigo-50/30 border-indigo-100';
                 return `
-                  <button type="button" data-open-song-from-ev="${esc(s.id)}"
-                    class="open-song-from-ev-btn w-full p-2.5 rounded-2xl bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 text-left flex items-center justify-between gap-2 transition">
-                    <div class="min-w-0 flex-1">
-                      <div class="flex items-center gap-1.5">
-                        <span class="w-5 h-5 rounded-lg bg-navy-900 text-white text-[10px] font-extrabold flex items-center justify-center shrink-0">${idx + 1}</span>
-                        <p class="text-xs font-extrabold text-slate-900 truncate">${esc(s.title)}</p>
+                  <div class="p-3 rounded-2xl border ${boxCls} space-y-2">
+                    <div class="flex items-center justify-between gap-2 flex-wrap">
+                      <div class="flex items-center gap-1.5 flex-wrap min-w-0">
+                        <span class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${badgeCls} shrink-0">${esc(st.label)}</span>
+                        ${st.title ? `<span class="text-xs font-extrabold text-slate-800">${esc(st.title)}</span>` : ''}
                       </div>
-                      <div class="flex items-center gap-1 flex-wrap mt-1 pl-6">
-                        ${attrs.suiteName ? `<span class="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-900 text-[9px] font-extrabold">📚 ${esc(attrs.suiteName)}${attrs.suiteOrder ? ` #${attrs.suiteOrder}` : ''}</span>` : ''}
-                        ${accLabel ? `<span class="px-1.5 py-0.5 rounded-md bg-slate-200/80 text-slate-700 text-[9px] font-extrabold">${esc(accLabel)}</span>` : ''}
-                        ${!isAdvisor() ? `<span class="px-1.5 py-0.5 rounded-md ${myPart === '__none__' ? 'bg-slate-200 text-slate-600' : (myPart ? 'bg-violet-100 text-violet-900' : 'bg-amber-50 text-amber-800')} text-[9px] font-extrabold">${esc(partLabel)}</span>` : ''}
-                        ${msList.length ? `<span class="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-800 text-[9px] font-extrabold">🚩 目標 ${doneMs}/${msList.length}</span>` : ''}
-                      </div>
+                      <span class="text-[10px] font-bold text-slate-500 shrink-0">${st.songs.length}曲</span>
                     </div>
-                    <span class="text-xs font-extrabold text-indigo-600 shrink-0">曲詳細 ›</span>
-                  </button>
+                    ${st.songs.length ? `
+                      <div class="space-y-1.5">
+                        ${st.songs.map((s, idx) => renderEventSongButtonHTML(s, idx)).join('')}
+                      </div>
+                    ` : '<p class="text-[11px] text-slate-400 pl-1">このステージの演奏曲は未設定です</p>'}
+                  </div>
                 `;
               }).join('')}
             </div>
-          ` : '<p class="text-[11px] text-slate-400">演奏曲はまだ設定されていません</p>'}
+          ` : (evSongs.length ? `
+            <div class="space-y-1.5">
+              ${evSongs.map((s, idx) => renderEventSongButtonHTML(s, idx)).join('')}
+            </div>
+          ` : '<p class="text-[11px] text-slate-400">演奏曲はまだ設定されていません</p>')}
         </div>
       </article>
     `;
@@ -92,12 +191,12 @@ function renderEventsView() {
     <div class="space-y-3.5 animate-fade">
       <section class="p-4 rounded-3xl bg-gradient-to-br from-navy-900 via-navy-800 to-indigo-950 text-white shadow-md flex items-center justify-between gap-2 flex-wrap">
         <div>
-          <p class="text-[10px] font-bold text-indigo-200">本番日程・プログラム曲順</p>
+          <p class="text-[10px] font-bold text-indigo-200">本番日程・ステージ構成・プログラム曲順</p>
           <h2 class="text-base font-extrabold mt-0.5">🎤 本番・ステージ予定（今後 ${upcoming.length}件）</h2>
         </div>
         ${isAdvisor() ? `
           <button type="button" data-jump-tab="manageEvents" class="jump-tab-btn px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-navy-950 text-[11px] font-extrabold shadow-sm">
-            ⚙️ 本番・曲順を管理
+            ⚙️ 本番・構成を管理
           </button>
         ` : ''}
       </section>
@@ -119,7 +218,7 @@ function renderEventsView() {
             ${ui.showPastEvents ? `▲ 終了した本番を閉じる（${past.length}件）` : `▼ 終了した本番を見る（${past.length}件）`}
           </button>
           ${ui.showPastEvents ? `<div class="space-y-2.5">${past.map(ev => renderEventCard(ev, true)).join('')}</div>` : ''}
-        </section>
+        </div>
       ` : ''}
     </div>
   `;
@@ -148,7 +247,7 @@ function bindEventsEvents() {
 }
 
 // ----------------------------------------------------------------------------
-// 3. 画面②：🎤 本番・演奏曲を管理する（顧問専用・曲順並べ替え対応）
+// 3. 画面②：🎤 本番・演奏曲を管理する（顧問専用・1ステ/2ステ等のステージ区分＆曲順管理）
 // ----------------------------------------------------------------------------
 
 function ensureEventDraft() {
@@ -156,18 +255,43 @@ function ensureEventDraft() {
   const key = ui.editingEventId || '__new__';
   if (!ui.evDraft || ui.evDraft.loadedKey !== key) {
     const editingEv = ui.editingEventId ? events.find(e => e.id === ui.editingEventId) : null;
+    const rawStages = hasEventStages(editingEv)
+      ? editingEv.stages.map((st, idx) => ({
+          id: st.id || genId('stg'),
+          label: String(st.label || '').trim() || `第${idx + 1}ステージ`,
+          title: String(st.title || '').trim(),
+          songIds: Array.isArray(st.songIds) ? [...st.songIds] : []
+        }))
+      : [];
     ui.evDraft = {
       loadedKey: key,
       name: editingEv?.name || '',
       date: editingEv?.date || offsetDateISO(30),
       venue: editingEv?.venue || '',
       note: editingEv?.note || '',
+      useStages: rawStages.length > 0,
+      stages: rawStages,
+      activeStageId: rawStages[0]?.id || '',
+      showReuseSongs: false,
       songIds: editingEv && Array.isArray(editingEv.songIds) ? [...editingEv.songIds] : []
     };
+  }
+  if (ui.evDraft.useStages) {
+    if (!Array.isArray(ui.evDraft.stages) || !ui.evDraft.stages.length) {
+      const firstId = genId('stg');
+      ui.evDraft.stages = [{ id: firstId, label: '第1ステージ', title: '', songIds: [...(ui.evDraft.songIds || [])] }];
+      ui.evDraft.activeStageId = firstId;
+    }
+    if (!ui.evDraft.stages.some(st => st.id === ui.evDraft.activeStageId)) {
+      ui.evDraft.activeStageId = ui.evDraft.stages[0].id;
+    }
   }
   return ui.evDraft;
 }
 
+/**
+ * 画面上の入力値（本番基本情報 ＋ 各ステージのラベル・サブタイトル）をドラフトへ同期する
+ */
 function syncEventDraftInputs() {
   const draft = ensureEventDraft();
   const nameEl = document.getElementById('ev-name');
@@ -178,19 +302,50 @@ function syncEventDraftInputs() {
   if (dateEl) draft.date = dateEl.value;
   if (venueEl) draft.venue = venueEl.value;
   if (noteEl) draft.note = noteEl.value;
+
+  if (draft.useStages && Array.isArray(draft.stages)) {
+    document.querySelectorAll('.ev-stage-card').forEach(card => {
+      const stId = card.dataset.stageId;
+      const target = draft.stages.find(st => st.id === stId);
+      if (!target) return;
+      const lblIn = card.querySelector('.ev-stg-label');
+      const ttlIn = card.querySelector('.ev-stg-title');
+      if (lblIn) target.label = lblIn.value;
+      if (ttlIn) target.title = ttlIn.value;
+    });
+  }
   return draft;
 }
 
 function renderManageEventsView() {
   const events = getEventsList();
   const allSongs = sortSongsBySuite(db.songs || []);
+  const validIdSet = new Set(allSongs.map(s => s.id));
   const editingEv = ui.editingEventId ? events.find(e => e.id === ui.editingEventId) : null;
   const draft = ensureEventDraft();
-  const selectedIds = draft.songIds.filter(id => allSongs.some(s => s.id === id));
-  draft.songIds = selectedIds;
-  const selectedSet = new Set(selectedIds);
-  const selectedSongs = selectedIds.map(id => allSongs.find(s => s.id === id)).filter(Boolean);
-  const unselectedSongs = allSongs.filter(s => !selectedSet.has(s.id));
+
+  // 存在しない曲IDを除外してクリーン化
+  if (draft.useStages) {
+    draft.stages.forEach(st => {
+      st.songIds = (Array.isArray(st.songIds) ? st.songIds : []).filter(id => validIdSet.has(id));
+    });
+    draft.songIds = flattenEventStageSongIds(draft.stages);
+  } else {
+    draft.songIds = (draft.songIds || []).filter(id => validIdSet.has(id));
+  }
+
+  const activeStage = draft.useStages
+    ? (draft.stages.find(st => st.id === draft.activeStageId) || draft.stages[0])
+    : null;
+
+  const assignedSet = new Set(draft.songIds);
+  const selectedSongsFlat = draft.songIds.map(id => allSongs.find(s => s.id === id)).filter(Boolean);
+  const unassignedSongs = allSongs.filter(s => !assignedSet.has(s.id));
+  // ステージ制のとき：他のステージに入っているが、現在の追加先ステージには入っていない曲（アンコール再掲などに利用可）
+  const activeStageSongSet = new Set(activeStage ? activeStage.songIds : []);
+  const reusableSongs = draft.useStages
+    ? allSongs.filter(s => assignedSet.has(s.id) && !activeStageSongSet.has(s.id))
+    : [];
   const suites = getAllSuiteNames();
 
   return `
@@ -198,17 +353,17 @@ function renderManageEventsView() {
       <section class="bg-white rounded-3xl border border-amber-300 p-4 space-y-3 shadow-sm">
         <div class="flex items-center justify-between gap-2">
           <div>
-            <h2 class="text-sm font-extrabold text-slate-900">${editingEv ? '✏️ 本番ステージ・曲順を編集' : '🎤 新しい本番ステージを追加'}</h2>
-            <p class="text-[10px] text-slate-500 mt-0.5">演奏する曲を選び、演奏会ごとのプログラム順（曲順）を自由に並び替えられます</p>
+            <h2 class="text-sm font-extrabold text-slate-900">${editingEv ? '✏️ 本番ステージ・構成を編集' : '🎤 新しい本番ステージを追加'}</h2>
+            <p class="text-[10px] text-slate-500 mt-0.5">定期演奏会の「第1ステージ・第2ステージ・アンコール」などの区分けや曲順を自由に組めます</p>
           </div>
-          ${editingEv ? `<button type="button" id="cancel-edit-ev-btn" class="px-2.5 py-1 rounded-xl bg-slate-100 text-slate-600 text-[10px] font-extrabold">新規作成に戻る</button>` : ''}
+          ${editingEv ? `<button type="button" id="cancel-edit-ev-btn" class="px-2.5 py-1 rounded-xl bg-slate-100 text-slate-600 text-[10px] font-extrabold shrink-0">新規作成に戻る</button>` : ''}
         </div>
 
         <form id="event-form" class="space-y-3">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <div>
-              <label for="ev-name" class="block text-[10px] font-extrabold text-slate-600 mb-1">本番名（大会・演奏会など）</label>
-              <input id="ev-name" type="text" required value="${esc(draft.name)}" placeholder="例：高文連 専門部大会 / 定期演奏会"
+              <label for="ev-name" class="block text-[10px] font-extrabold text-slate-600 mb-1">本番名（演奏会・大会など）</label>
+              <input id="ev-name" type="text" required value="${esc(draft.name)}" placeholder="例：定期演奏会 / 高文連 専門部大会"
                 class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
             </div>
             <div>
@@ -220,65 +375,193 @@ function renderManageEventsView() {
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <input id="ev-venue" type="text" value="${esc(draft.venue)}" placeholder="会場（例：〇〇市民会館・任意）"
               class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-            <input id="ev-note" type="text" value="${esc(draft.note)}" placeholder="メモ（集合時間・持ち物など・任意）"
+            <input id="ev-note" type="text" value="${esc(draft.note)}" placeholder="メモ（開場・開演・集合時間など・任意）"
               class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
           </div>
 
-          <!-- 1. 選択済み演奏曲（曲順並べ替え） -->
-          <div class="p-3 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-2">
-            <div class="flex items-center justify-between gap-2 flex-wrap">
-              <p class="text-[11px] font-extrabold text-indigo-950">🔢 演奏順・プログラム（${selectedSongs.length}曲）</p>
-              ${selectedSongs.length >= 2 ? `<button type="button" id="ev-sort-suite-btn" class="px-2 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-700 text-[10px] font-extrabold">📚 組曲の順にそろえる</button>` : ''}
-            </div>
-            ${selectedSongs.length ? `
-              <div class="space-y-1.5">
-                ${selectedSongs.map((s, idx) => {
-                  const at = getSongAttrs(s.id);
-                  return `
-                    <div class="p-2 rounded-xl bg-white border border-indigo-200 flex items-center justify-between gap-2 shadow-xs">
-                      <div class="flex items-center gap-2 min-w-0 flex-1">
-                        <span class="w-6 h-6 rounded-lg bg-navy-900 text-white text-[11px] font-extrabold flex items-center justify-center shrink-0">${idx + 1}</span>
-                        <div class="min-w-0">
-                          <p class="text-xs font-extrabold text-slate-900 truncate">${esc(s.title)}</p>
-                          ${at.suiteName ? `<p class="text-[10px] font-bold text-indigo-700 truncate">📚 ${esc(at.suiteName)}${at.suiteOrder ? ` 第${at.suiteOrder}曲` : ''}</p>` : ''}
-                        </div>
-                      </div>
-                      <div class="flex items-center gap-1 shrink-0">
-                        <button type="button" data-ev-up="${idx}" ${idx === 0 ? 'disabled' : ''} class="ev-up-btn w-7 h-7 rounded-lg border text-xs font-extrabold ${idx === 0 ? 'bg-slate-50 border-slate-100 text-slate-300' : 'bg-slate-100 hover:bg-indigo-100 border-slate-200 text-slate-700'}">▲</button>
-                        <button type="button" data-ev-down="${idx}" ${idx === selectedSongs.length - 1 ? 'disabled' : ''} class="ev-down-btn w-7 h-7 rounded-lg border text-xs font-extrabold ${idx === selectedSongs.length - 1 ? 'bg-slate-50 border-slate-100 text-slate-300' : 'bg-slate-100 hover:bg-indigo-100 border-slate-200 text-slate-700'}">▼</button>
-                        <button type="button" data-ev-rm="${esc(s.id)}" class="ev-rm-btn w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 text-xs font-extrabold">×</button>
-                      </div>
-                    </div>
-                  `;
-                }).join('')}
-              </div>
-            ` : '<p class="text-[11px] text-indigo-700/70 py-2 text-center">下の一覧からこの本番で歌う曲を追加してください</p>'}
-          </div>
-
-          <!-- 2. 曲を追加するエリア（組曲まるごと追加対応） -->
+          <!-- ステージ区分モード切替バー -->
           <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
             <div class="flex items-center justify-between gap-2 flex-wrap">
-              <p class="text-[11px] font-extrabold text-slate-700">＋ 曲を追加する</p>
+              <div>
+                <p class="text-[11px] font-extrabold text-slate-800">🗂️ プログラム構成タイプ</p>
+                <p class="text-[10px] text-slate-500">${draft.useStages ? '定期演奏会向け：1ステ・2ステなどのステージ区分ごとに曲順を管理中' : 'コンクール・通常本番向け：区分なしのシンプルな曲順リスト'}</p>
+              </div>
+              ${draft.useStages ? `
+                <button type="button" id="ev-disable-stages-btn" class="px-2.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-[10px] font-extrabold shrink-0">
+                  区分を解除して1つにまとめる
+                </button>
+              ` : `
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <button type="button" id="ev-enable-stages-btn" class="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-extrabold shadow-xs">
+                    🗂️ ステージ区分を作る（1ステ・2ステ等）
+                  </button>
+                  <button type="button" id="ev-preset-concert-btn" class="px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[10px] font-extrabold">
+                    ✨ 定演3ステージ＋アンコールで作る
+                  </button>
+                </div>
+              `}
+            </div>
+          </div>
+
+          <!-- 1. プログラム・ステージ構成エリア -->
+          ${draft.useStages ? `
+            <div class="space-y-2.5">
+              <div class="flex items-center justify-between gap-2 flex-wrap px-0.5">
+                <p class="text-[11px] font-extrabold text-indigo-950">🗂️ ステージ区分と各曲順（${draft.stages.length}区分）</p>
+                <div class="flex items-center gap-1 flex-wrap">
+                  <button type="button" id="ev-add-stage-btn" class="px-2.5 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-extrabold">＋ ステージを追加</button>
+                  <button type="button" id="ev-add-encore-btn" class="px-2.5 py-1 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-[10px] font-extrabold">＋ アンコール枠</button>
+                </div>
+              </div>
+
+              ${draft.stages.map((st, sIdx) => {
+                const isTarget = activeStage && activeStage.id === st.id;
+                const stSongs = st.songIds.map(id => allSongs.find(s => s.id === id)).filter(Boolean);
+                const isEncore = /アンコール|encore/i.test(st.label || '');
+                return `
+                  <div data-stage-id="${esc(st.id)}"
+                    class="ev-stage-card p-3 rounded-2xl border-2 transition space-y-2 ${isTarget ? 'bg-indigo-50/70 border-indigo-500 shadow-sm' : (isEncore ? 'bg-amber-50/40 border-amber-200' : 'bg-white border-slate-200')}">
+                    <div class="flex items-center justify-between gap-1.5 flex-wrap">
+                      <div class="flex items-center gap-1.5">
+                        <button type="button" data-pick-active-stg="${esc(st.id)}"
+                          class="ev-pick-stg-btn px-2.5 py-1 rounded-xl text-[10px] font-extrabold transition ${isTarget ? 'bg-indigo-600 text-white shadow-xs' : 'bg-slate-100 hover:bg-indigo-100 text-slate-700'}">
+                          ${isTarget ? '🎯 曲の追加先（選択中）' : '＋ ここへ曲を追加する'}
+                        </button>
+                        <span class="text-[10px] font-bold text-slate-500">${stSongs.length}曲</span>
+                      </div>
+                      <div class="flex items-center gap-1">
+                        ${stSongs.length >= 2 ? `<button type="button" data-stg-sort-suite="${esc(st.id)}" class="ev-stg-sort-suite-btn px-2 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-700 text-[9px] font-extrabold">📚 組曲順</button>` : ''}
+                        <button type="button" data-stg-up="${sIdx}" ${sIdx === 0 ? 'disabled' : ''} class="ev-stg-up-btn w-6 h-6 rounded-lg border text-[10px] font-extrabold ${sIdx === 0 ? 'bg-slate-50 border-slate-100 text-slate-300' : 'bg-white border-slate-200 text-slate-700'}">▲</button>
+                        <button type="button" data-stg-down="${sIdx}" ${sIdx === draft.stages.length - 1 ? 'disabled' : ''} class="ev-stg-down-btn w-6 h-6 rounded-lg border text-[10px] font-extrabold ${sIdx === draft.stages.length - 1 ? 'bg-slate-50 border-slate-100 text-slate-300' : 'bg-white border-slate-200 text-slate-700'}">▼</button>
+                        ${draft.stages.length > 1 ? `<button type="button" data-stg-del="${esc(st.id)}" class="ev-stg-del-btn px-2 py-0.5 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 text-[10px] font-extrabold">枠削除</button>` : ''}
+                      </div>
+                    </div>
+
+                    <!-- ステージ区分名 ＆ ステージタイトル／テーマ入力 -->
+                    <div class="grid grid-cols-[118px_1fr] gap-1.5">
+                      <input type="text" value="${esc(st.label)}" placeholder="第1ステージ"
+                        class="ev-stg-label px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-extrabold text-navy-900">
+                      <input type="text" value="${esc(st.title)}" placeholder="ステージ名・テーマ（例：組曲ステージ / 企画ポップス・任意）"
+                        class="ev-stg-title px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs">
+                    </div>
+
+                    <!-- ステージ内の曲リスト -->
+                    ${stSongs.length ? `
+                      <div class="space-y-1.5 pt-0.5">
+                        ${stSongs.map((s, idx) => {
+                          const at = getSongAttrs(s.id);
+                          return `
+                            <div class="p-2 rounded-xl bg-white border border-slate-200 flex items-center justify-between gap-1.5 shadow-xs">
+                              <div class="flex items-center gap-2 min-w-0 flex-1">
+                                <span class="w-5 h-5 rounded-lg bg-navy-900 text-white text-[10px] font-extrabold flex items-center justify-center shrink-0">${idx + 1}</span>
+                                <div class="min-w-0">
+                                  <p class="text-xs font-extrabold text-slate-900 truncate">${esc(s.title)}</p>
+                                  ${at.suiteName ? `<p class="text-[10px] font-bold text-indigo-700 truncate">📚 ${esc(at.suiteName)}${at.suiteOrder ? ` 第${at.suiteOrder}曲` : ''}</p>` : ''}
+                                </div>
+                              </div>
+                              <div class="flex items-center gap-1 shrink-0">
+                                ${draft.stages.length > 1 ? `
+                                  <select data-move-from="${esc(st.id)}" data-move-song="${esc(s.id)}"
+                                    class="ev-move-stg-sel max-w-[92px] px-1.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-[10px] font-extrabold text-slate-700"
+                                    aria-label="ステージ移動">
+                                    ${draft.stages.map((optSt, oIdx) => `
+                                      <option value="${esc(optSt.id)}" ${optSt.id === st.id ? 'selected' : ''}>${esc(optSt.label || `第${oIdx + 1}ステ`)}</option>
+                                    `).join('')}
+                                  </select>
+                                ` : ''}
+                                <button type="button" data-stg-song-up="${esc(st.id)}:${idx}" ${idx === 0 ? 'disabled' : ''} class="ev-stg-song-up w-6 h-6 rounded-lg border text-[10px] font-extrabold ${idx === 0 ? 'bg-slate-50 border-slate-100 text-slate-300' : 'bg-slate-100 hover:bg-indigo-100 border-slate-200 text-slate-700'}">▲</button>
+                                <button type="button" data-stg-song-down="${esc(st.id)}:${idx}" ${idx === stSongs.length - 1 ? 'disabled' : ''} class="ev-stg-song-down w-6 h-6 rounded-lg border text-[10px] font-extrabold ${idx === stSongs.length - 1 ? 'bg-slate-50 border-slate-100 text-slate-300' : 'bg-slate-100 hover:bg-indigo-100 border-slate-200 text-slate-700'}">▼</button>
+                                <button type="button" data-stg-song-rm="${esc(st.id)}:${esc(s.id)}" class="ev-stg-song-rm w-6 h-6 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 text-xs font-extrabold">×</button>
+                              </div>
+                            </div>
+                          `;
+                        }).join('')}
+                      </div>
+                    ` : `
+                      <p class="text-[11px] ${isTarget ? 'text-indigo-700 font-bold' : 'text-slate-400'} py-1.5 text-center">
+                        ${isTarget ? '👇 下の曲リストをタップすると、このステージに曲が追加されます' : 'まだ曲がありません（「＋ ここへ曲を追加する」を押して選択）'}
+                      </p>
+                    `}
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          ` : `
+            <!-- ステージ区分なし（従来の単一プログラム順） -->
+            <div class="p-3 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-2">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <p class="text-[11px] font-extrabold text-indigo-950">🔢 演奏順・プログラム（${selectedSongsFlat.length}曲）</p>
+                ${selectedSongsFlat.length >= 2 ? `<button type="button" id="ev-sort-suite-btn" class="px-2 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-700 text-[10px] font-extrabold">📚 組曲の順にそろえる</button>` : ''}
+              </div>
+              ${selectedSongsFlat.length ? `
+                <div class="space-y-1.5">
+                  ${selectedSongsFlat.map((s, idx) => {
+                    const at = getSongAttrs(s.id);
+                    return `
+                      <div class="p-2 rounded-xl bg-white border border-indigo-200 flex items-center justify-between gap-2 shadow-xs">
+                        <div class="flex items-center gap-2 min-w-0 flex-1">
+                          <span class="w-6 h-6 rounded-lg bg-navy-900 text-white text-[11px] font-extrabold flex items-center justify-center shrink-0">${idx + 1}</span>
+                          <div class="min-w-0">
+                            <p class="text-xs font-extrabold text-slate-900 truncate">${esc(s.title)}</p>
+                            ${at.suiteName ? `<p class="text-[10px] font-bold text-indigo-700 truncate">📚 ${esc(at.suiteName)}${at.suiteOrder ? ` 第${at.suiteOrder}曲` : ''}</p>` : ''}
+                          </div>
+                        </div>
+                        <div class="flex items-center gap-1 shrink-0">
+                          <button type="button" data-ev-up="${idx}" ${idx === 0 ? 'disabled' : ''} class="ev-up-btn w-7 h-7 rounded-lg border text-xs font-extrabold ${idx === 0 ? 'bg-slate-50 border-slate-100 text-slate-300' : 'bg-slate-100 hover:bg-indigo-100 border-slate-200 text-slate-700'}">▲</button>
+                          <button type="button" data-ev-down="${idx}" ${idx === selectedSongsFlat.length - 1 ? 'disabled' : ''} class="ev-down-btn w-7 h-7 rounded-lg border text-xs font-extrabold ${idx === selectedSongsFlat.length - 1 ? 'bg-slate-50 border-slate-100 text-slate-300' : 'bg-slate-100 hover:bg-indigo-100 border-slate-200 text-slate-700'}">▼</button>
+                          <button type="button" data-ev-rm="${esc(s.id)}" class="ev-rm-btn w-7 h-7 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 text-xs font-extrabold">×</button>
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              ` : '<p class="text-[11px] text-indigo-700/70 py-2 text-center">下の一覧からこの本番で歌う曲を追加してください</p>'}
+            </div>
+          `}
+
+          <!-- 2. 曲を追加するエリア（ステージ追加先ピル切替・組曲まるごと追加対応） -->
+          <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <p class="text-[11px] font-extrabold text-slate-700">
+                ${draft.useStages && activeStage ? `＋「${esc(activeStage.label || '選択中ステージ')}」へ曲を追加` : '＋ 曲を追加する'}
+              </p>
               <div class="flex items-center gap-1">
                 <button type="button" id="ev-quick-add-song-btn" class="px-2 py-1 rounded-lg bg-white border border-indigo-200 text-indigo-700 text-[10px] font-extrabold">🎼 新しい曲を登録</button>
                 <button type="button" id="ev-open-song-mgr-btn" class="px-2 py-1 rounded-lg bg-white border border-slate-300 text-slate-700 text-[10px] font-extrabold">⚙️ 曲一覧・削除</button>
               </div>
             </div>
 
+            ${draft.useStages ? `
+              <!-- スクロールせずに追加先ステージを切り替えられるピルボタン -->
+              <div class="flex items-center gap-1 flex-wrap p-2 rounded-xl bg-indigo-50/70 border border-indigo-200/80">
+                <span class="text-[10px] font-extrabold text-indigo-900 mr-0.5">🎯 追加先：</span>
+                ${draft.stages.map((st, sIdx) => {
+                  const active = activeStage && activeStage.id === st.id;
+                  return `
+                    <button type="button" data-pick-active-stg="${esc(st.id)}"
+                      class="ev-pick-stg-btn px-2.5 py-1 rounded-lg text-[10px] font-extrabold transition ${active ? 'bg-indigo-600 text-white shadow-xs' : 'bg-white hover:bg-indigo-100 text-slate-700 border border-indigo-200'}">
+                      ${esc(st.label || `第${sIdx + 1}ステージ`)}（${st.songIds.length}）
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            ` : ''}
+
             ${suites.length ? `
               <div class="flex flex-wrap gap-1">
                 ${suites.map(sn => {
                   const suiteSongIds = allSongs.filter(s => getSongAttrs(s.id).suiteName === sn).map(s => s.id);
-                  const allAdded = suiteSongIds.every(id => selectedSet.has(id));
+                  const checkSet = draft.useStages ? activeStageSongSet : assignedSet;
+                  const allAdded = suiteSongIds.every(id => checkSet.has(id));
                   if (allAdded) return '';
                   return `<button type="button" data-add-suite="${esc(sn)}" class="ev-add-suite-btn px-2 py-1 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-900 text-[10px] font-extrabold">＋ 📚 組曲『${esc(sn)}』をまとめて追加</button>`;
                 }).join('')}
               </div>
             ` : ''}
 
-            ${unselectedSongs.length ? `
+            ${unassignedSongs.length ? `
               <div class="grid grid-cols-1 gap-1 max-h-44 overflow-y-auto">
-                ${unselectedSongs.map(s => {
+                ${unassignedSongs.map(s => {
                   const at = getSongAttrs(s.id);
                   return `
                     <button type="button" data-ev-add="${esc(s.id)}" class="ev-add-btn p-2 rounded-xl bg-white hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 flex items-center justify-between gap-2 text-left transition">
@@ -291,20 +574,44 @@ function renderManageEventsView() {
                   `;
                 }).join('')}
               </div>
-            ` : `<p class="text-[10px] text-slate-400 text-center py-1">${allSongs.length ? '登録済みの曲はすべて追加済みです' : 'まだ曲が登録されていません'}</p>`}
+            ` : `<p class="text-[10px] text-slate-400 text-center py-1">${allSongs.length ? '登録済みの曲はすべてステージに割り当て済みです' : 'まだ曲が登録されていません'}</p>`}
+
+            ${(draft.useStages && reusableSongs.length) ? `
+              <div class="pt-1 border-t border-slate-200/80 space-y-1.5">
+                <button type="button" id="ev-toggle-reuse-btn" class="text-[10px] font-extrabold text-slate-500 hover:text-indigo-700 underline">
+                  ${draft.showReuseSongs ? '▲ 他ステージの曲リストを閉じる' : `▼ 他ステージに割当済みの曲を「${esc(activeStage?.label || '')}」にも再掲追加する（アンコール等）`}
+                </button>
+                ${draft.showReuseSongs ? `
+                  <div class="grid grid-cols-1 gap-1 max-h-32 overflow-y-auto">
+                    ${reusableSongs.map(s => {
+                      const inLabels = draft.stages.filter(st => st.songIds.includes(s.id)).map(st => st.label).join('・');
+                      return `
+                        <button type="button" data-ev-add="${esc(s.id)}" class="ev-add-btn p-1.5 rounded-xl bg-white hover:bg-amber-50 border border-slate-200 flex items-center justify-between gap-2 text-left text-[11px]">
+                          <span class="font-extrabold text-slate-800 truncate">＋ ${esc(s.title)}</span>
+                          <span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-500 text-[9px] font-bold shrink-0">${esc(inLabels)}で選択中</span>
+                        </button>
+                      `;
+                    }).join('')}
+                  </div>
+                ` : ''}
+              </div>
+            ` : ''}
           </div>
 
           <button type="submit" class="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 text-navy-950 text-xs font-extrabold shadow-md">
-            ${editingEv ? '✅ 本番・曲順の変更を保存する' : '🎤 この本番を登録する'}
+            ${editingEv ? '✅ 本番・ステージ構成の変更を保存する' : '🎤 この本番を登録する'}
           </button>
         </form>
       </section>
 
+      <!-- 登録済みの本番一覧 -->
       <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-2.5 shadow-sm">
         <h3 class="text-xs font-extrabold text-slate-900">📅 登録済みの本番一覧（${events.length}件）</h3>
         <div class="space-y-2.5">
           ${events.length ? events.map(ev => {
             const cd = countdownBadge(daysUntil(ev.date));
+            const useStg = hasEventStages(ev);
+            const stgList = useStg ? getEventStagesWithSongs(ev) : [];
             const evSongs = getEventSongs(ev);
             return `
               <article class="p-3.5 rounded-2xl border ${editingEv?.id === ev.id ? 'bg-amber-50/70 border-amber-400' : 'bg-slate-50 border-slate-200'} space-y-2">
@@ -313,21 +620,36 @@ function renderManageEventsView() {
                     <div class="flex items-center gap-1.5 flex-wrap">
                       <span class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${cd.cls}">${cd.text}</span>
                       <span class="text-[10px] font-bold text-slate-500">${esc(formatJPDate(ev.date))}</span>
+                      ${useStg ? `<span class="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-900 text-[9px] font-extrabold">${stgList.length}ステージ制</span>` : ''}
                     </div>
                     <p class="text-sm font-extrabold text-slate-900 mt-1">${esc(ev.name)}</p>
                     ${ev.venue ? `<p class="text-[10px] text-slate-600">📍 ${esc(ev.venue)}</p>` : ''}
                     ${ev.note ? `<p class="text-[10px] text-slate-500">📝 ${esc(ev.note)}</p>` : ''}
                   </div>
                   <div class="flex items-center gap-1 shrink-0">
-                    <button type="button" data-edit-ev="${esc(ev.id)}" class="edit-ev-btn px-2.5 py-1 rounded-xl bg-white border border-slate-300 text-slate-800 text-[10px] font-extrabold">編集・曲順</button>
+                    <button type="button" data-edit-ev="${esc(ev.id)}" class="edit-ev-btn px-2.5 py-1 rounded-xl bg-white border border-slate-300 text-slate-800 text-[10px] font-extrabold">編集・構成</button>
                     <button type="button" data-del-ev="${esc(ev.id)}" class="del-ev-btn px-2.5 py-1 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 text-[10px] font-extrabold">削除</button>
                   </div>
                 </div>
-                <div class="flex flex-wrap gap-1 pt-1 border-t border-slate-200/70">
-                  ${evSongs.length
-                    ? evSongs.map((s, i) => `<span class="px-2 py-0.5 rounded-lg bg-white border border-indigo-200 text-indigo-900 text-[10px] font-extrabold">${i + 1}. ${esc(s.title)}</span>`).join('')
-                    : '<span class="text-[10px] text-slate-400">※演奏曲はまだ未選択です</span>'}
-                </div>
+                ${useStg ? `
+                  <div class="space-y-1 pt-1.5 border-t border-slate-200/70">
+                    ${stgList.map(st => `
+                      <div class="flex items-center gap-1 flex-wrap text-[10px]">
+                        <span class="px-1.5 py-0.5 rounded bg-indigo-600 text-white font-extrabold">${esc(st.label)}</span>
+                        ${st.title ? `<span class="font-extrabold text-slate-700 mr-1">${esc(st.title)}：</span>` : ''}
+                        ${st.songs.length
+                          ? st.songs.map((s, i) => `<span class="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-800 font-bold">${i + 1}. ${esc(s.title)}</span>`).join('')
+                          : '<span class="text-slate-400">曲未設定</span>'}
+                      </div>
+                    `).join('')}
+                  </div>
+                ` : `
+                  <div class="flex flex-wrap gap-1 pt-1 border-t border-slate-200/70">
+                    ${evSongs.length
+                      ? evSongs.map((s, i) => `<span class="px-2 py-0.5 rounded-lg bg-white border border-indigo-200 text-indigo-900 text-[10px] font-extrabold">${i + 1}. ${esc(s.title)}</span>`).join('')
+                      : '<span class="text-[10px] text-slate-400">※演奏曲はまだ未選択です</span>'}
+                  </div>
+                `}
               </article>
             `;
           }).join('') : '<p class="text-center text-xs text-slate-400 py-6">本番はまだ登録されていません</p>'}
@@ -337,6 +659,23 @@ function renderManageEventsView() {
   `;
 }
 
+function sortSongIdArrayBySuite(songIds) {
+  const result = [];
+  const placedSuites = new Set();
+  songIds.forEach(sid => {
+    const sn = getSongAttrs(sid).suiteName;
+    if (!sn) {
+      result.push(sid);
+    } else if (!placedSuites.has(sn)) {
+      placedSuites.add(sn);
+      const sameIds = songIds.filter(id => getSongAttrs(id).suiteName === sn);
+      sameIds.sort((a, b) => (getSongAttrs(a).suiteOrder ?? 9999) - (getSongAttrs(b).suiteOrder ?? 9999));
+      result.push(...sameIds);
+    }
+  });
+  return result;
+}
+
 function bindManageEventsEvents() {
   document.getElementById('cancel-edit-ev-btn')?.addEventListener('click', () => {
     ui.editingEventId = '';
@@ -344,14 +683,197 @@ function bindManageEventsEvents() {
     renderView();
   });
 
+  // ステージ区分モードON（1ステ・2ステを作成）
+  document.getElementById('ev-enable-stages-btn')?.addEventListener('click', () => {
+    const draft = syncEventDraftInputs();
+    const st1Id = genId('stg');
+    const st2Id = genId('stg');
+    const hasExistingSongs = draft.songIds.length > 0;
+    draft.useStages = true;
+    draft.stages = [
+      { id: st1Id, label: '第1ステージ', title: '', songIds: [...draft.songIds] },
+      { id: st2Id, label: '第2ステージ', title: '', songIds: [] }
+    ];
+    draft.activeStageId = hasExistingSongs ? st2Id : st1Id;
+    renderView();
+    showToast('🗂️ ステージ区分（第1・第2ステージ）を作成しました', 'info');
+  });
+
+  // 定演3ステージ＋アンコール一括プリセット
+  document.getElementById('ev-preset-concert-btn')?.addEventListener('click', () => {
+    const draft = syncEventDraftInputs();
+    const st1Id = genId('stg');
+    const st2Id = genId('stg');
+    const st3Id = genId('stg');
+    const encId = genId('stg');
+    draft.useStages = true;
+    draft.stages = [
+      { id: st1Id, label: '第1ステージ', title: '', songIds: [...draft.songIds] },
+      { id: st2Id, label: '第2ステージ', title: '', songIds: [] },
+      { id: st3Id, label: '第3ステージ', title: '', songIds: [] },
+      { id: encId, label: 'アンコール', title: '', songIds: [] }
+    ];
+    draft.activeStageId = draft.songIds.length ? st2Id : st1Id;
+    renderView();
+    showToast('✨ 定演用（第1〜第3ステージ＋アンコール）を作成しました！', 'success');
+  });
+
+  // ステージ区分を解除して単一リストへ統合
+  document.getElementById('ev-disable-stages-btn')?.addEventListener('click', () => {
+    const draft = syncEventDraftInputs();
+    draft.songIds = flattenEventStageSongIds(draft.stages);
+    draft.useStages = false;
+    draft.stages = [];
+    draft.activeStageId = '';
+    renderView();
+    showToast('ステージ区分を解除し、1つの曲順リストにまとめました', 'info');
+  });
+
+  // ステージ枠の追加
+  document.getElementById('ev-add-stage-btn')?.addEventListener('click', () => {
+    const draft = syncEventDraftInputs();
+    const normalCount = draft.stages.filter(st => !/アンコール|encore/i.test(st.label || '')).length;
+    const newId = genId('stg');
+    const newStage = { id: newId, label: `第${normalCount + 1}ステージ`, title: '', songIds: [] };
+    // アンコール枠が末尾にある場合はその直前に挿入すると自然
+    const encIdx = draft.stages.findIndex(st => /アンコール|encore/i.test(st.label || ''));
+    if (encIdx >= 0) draft.stages.splice(encIdx, 0, newStage);
+    else draft.stages.push(newStage);
+    draft.activeStageId = newId;
+    renderView();
+  });
+
+  // アンコール枠の追加
+  document.getElementById('ev-add-encore-btn')?.addEventListener('click', () => {
+    const draft = syncEventDraftInputs();
+    const newId = genId('stg');
+    draft.stages.push({ id: newId, label: 'アンコール', title: '', songIds: [] });
+    draft.activeStageId = newId;
+    renderView();
+  });
+
+  // 曲の追加先ステージ切り替え
+  document.querySelectorAll('.ev-pick-stg-btn').forEach(b => b.addEventListener('click', () => {
+    const draft = syncEventDraftInputs();
+    draft.activeStageId = b.dataset.pickActiveStg;
+    renderView();
+  }));
+
+  // ステージ枠自体の並べ替え・削除
+  document.querySelectorAll('.ev-stg-up-btn').forEach(b => b.addEventListener('click', () => {
+    const draft = syncEventDraftInputs();
+    const idx = Number(b.dataset.stgUp);
+    if (idx > 0 && idx < draft.stages.length) {
+      [draft.stages[idx - 1], draft.stages[idx]] = [draft.stages[idx], draft.stages[idx - 1]];
+      renderView();
+    }
+  }));
+
+  document.querySelectorAll('.ev-stg-down-btn').forEach(b => b.addEventListener('click', () => {
+    const draft = syncEventDraftInputs();
+    const idx = Number(b.dataset.stgDown);
+    if (idx >= 0 && idx < draft.stages.length - 1) {
+      [draft.stages[idx], draft.stages[idx + 1]] = [draft.stages[idx + 1], draft.stages[idx]];
+      renderView();
+    }
+  }));
+
+  document.querySelectorAll('.ev-stg-del-btn').forEach(b => b.addEventListener('click', () => {
+    const draft = syncEventDraftInputs();
+    const stId = b.dataset.stgDel;
+    const target = draft.stages.find(st => st.id === stId);
+    if (!target || draft.stages.length <= 1) return;
+    if (target.songIds.length > 0 && b.dataset.confirmStep !== '1') {
+      b.dataset.confirmStep = '1';
+      b.textContent = '枠を外す？';
+      b.className = 'ev-stg-del-btn px-2 py-0.5 rounded-lg bg-rose-600 text-white text-[10px] font-extrabold';
+      return;
+    }
+    draft.stages = draft.stages.filter(st => st.id !== stId);
+    if (draft.activeStageId === stId) {
+      draft.activeStageId = draft.stages[0]?.id || '';
+    }
+    renderView();
+  }));
+
+  // ステージ内の組曲順整列
+  document.querySelectorAll('.ev-stg-sort-suite-btn').forEach(b => b.addEventListener('click', () => {
+    const draft = syncEventDraftInputs();
+    const st = draft.stages.find(x => x.id === b.dataset.stgSortSuite);
+    if (!st) return;
+    st.songIds = sortSongIdArrayBySuite(st.songIds);
+    renderView();
+    showToast(`📚「${st.label}」内の曲を組曲順に整列しました`, 'info');
+  }));
+
+  // ステージ内の曲順移動・別ステージへの移動・除外
+  document.querySelectorAll('.ev-stg-song-up').forEach(b => b.addEventListener('click', () => {
+    const draft = syncEventDraftInputs();
+    const [stId, rawIdx] = String(b.dataset.stgSongUp || '').split(':');
+    const idx = Number(rawIdx);
+    const st = draft.stages.find(x => x.id === stId);
+    if (st && idx > 0 && idx < st.songIds.length) {
+      [st.songIds[idx - 1], st.songIds[idx]] = [st.songIds[idx], st.songIds[idx - 1]];
+      renderView();
+    }
+  }));
+
+  document.querySelectorAll('.ev-stg-song-down').forEach(b => b.addEventListener('click', () => {
+    const draft = syncEventDraftInputs();
+    const [stId, rawIdx] = String(b.dataset.stgSongDown || '').split(':');
+    const idx = Number(rawIdx);
+    const st = draft.stages.find(x => x.id === stId);
+    if (st && idx >= 0 && idx < st.songIds.length - 1) {
+      [st.songIds[idx], st.songIds[idx + 1]] = [st.songIds[idx + 1], st.songIds[idx]];
+      renderView();
+    }
+  }));
+
+  document.querySelectorAll('.ev-stg-song-rm').forEach(b => b.addEventListener('click', () => {
+    const draft = syncEventDraftInputs();
+    const [stId, songId] = String(b.dataset.stgSongRm || '').split(':');
+    const st = draft.stages.find(x => x.id === stId);
+    if (st) {
+      st.songIds = st.songIds.filter(id => id !== songId);
+      renderView();
+    }
+  }));
+
+  document.querySelectorAll('.ev-move-stg-sel').forEach(sel => sel.addEventListener('change', () => {
+    const draft = syncEventDraftInputs();
+    const fromId = sel.dataset.moveFrom;
+    const songId = sel.dataset.moveSong;
+    const toId = sel.value;
+    if (!fromId || !toId || fromId === toId) return;
+    const fromSt = draft.stages.find(x => x.id === fromId);
+    const toSt = draft.stages.find(x => x.id === toId);
+    if (!fromSt || !toSt) return;
+    fromSt.songIds = fromSt.songIds.filter(id => id !== songId);
+    if (!toSt.songIds.includes(songId)) toSt.songIds.push(songId);
+    draft.activeStageId = toId;
+    renderView();
+    showToast(`🗂️「${toSt.label}」へ移動しました`, 'info');
+  }));
+
+  document.getElementById('ev-toggle-reuse-btn')?.addEventListener('click', () => {
+    const draft = syncEventDraftInputs();
+    draft.showReuseSongs = !draft.showReuseSongs;
+    renderView();
+  });
+
+  // 新規曲のクイック登録・曲管理モーダル
   document.getElementById('ev-quick-add-song-btn')?.addEventListener('click', () => {
     syncEventDraftInputs();
     if (typeof openSongFormModal === 'function') {
       openSongFormModal(null, newSong => {
-        if (newSong && ui.evDraft && !ui.evDraft.songIds.includes(newSong.id)) {
+        if (!newSong || !ui.evDraft) return;
+        if (ui.evDraft.useStages) {
+          const target = ui.evDraft.stages.find(st => st.id === ui.evDraft.activeStageId) || ui.evDraft.stages[0];
+          if (target && !target.songIds.includes(newSong.id)) target.songIds.push(newSong.id);
+        } else if (!ui.evDraft.songIds.includes(newSong.id)) {
           ui.evDraft.songIds.push(newSong.id);
-          renderView();
         }
+        renderView();
       });
     }
   });
@@ -361,24 +883,44 @@ function bindManageEventsEvents() {
     if (typeof openSongManagerModal === 'function') openSongManagerModal();
   });
 
+  // 曲の追加（ステージ制なら現在選択中のステージへ追加、通常ならフラット配列へ追加）
   document.querySelectorAll('.ev-add-btn').forEach(b => b.addEventListener('click', () => {
     const draft = syncEventDraftInputs();
     const sid = b.dataset.evAdd;
-    if (sid && !draft.songIds.includes(sid)) draft.songIds.push(sid);
+    if (!sid) return;
+    if (draft.useStages) {
+      const target = draft.stages.find(st => st.id === draft.activeStageId) || draft.stages[0];
+      if (target && !target.songIds.includes(sid)) target.songIds.push(sid);
+    } else if (!draft.songIds.includes(sid)) {
+      draft.songIds.push(sid);
+    }
     renderView();
   }));
 
+  // 組曲まとめて追加
   document.querySelectorAll('.ev-add-suite-btn').forEach(b => b.addEventListener('click', () => {
     const draft = syncEventDraftInputs();
     const suiteName = b.dataset.addSuite;
     const suiteSongs = sortSongsBySuite((db.songs || []).filter(s => getSongAttrs(s.id).suiteName === suiteName));
-    suiteSongs.forEach(s => {
-      if (!draft.songIds.includes(s.id)) draft.songIds.push(s.id);
-    });
-    renderView();
-    showToast(`📚 組曲『${suiteName}』を追加しました`, 'success');
+    if (draft.useStages) {
+      const target = draft.stages.find(st => st.id === draft.activeStageId) || draft.stages[0];
+      if (target) {
+        suiteSongs.forEach(s => {
+          if (!target.songIds.includes(s.id)) target.songIds.push(s.id);
+        });
+        renderView();
+        showToast(`📚 組曲『${suiteName}』を「${target.label}」へ追加しました`, 'success');
+      }
+    } else {
+      suiteSongs.forEach(s => {
+        if (!draft.songIds.includes(s.id)) draft.songIds.push(s.id);
+      });
+      renderView();
+      showToast(`📚 組曲『${suiteName}』を追加しました`, 'success');
+    }
   }));
 
+  // 単一リストモード用の曲順移動・削除・組曲整列
   document.querySelectorAll('.ev-up-btn').forEach(b => b.addEventListener('click', () => {
     const draft = syncEventDraftInputs();
     const idx = Number(b.dataset.evUp);
@@ -406,24 +948,12 @@ function bindManageEventsEvents() {
 
   document.getElementById('ev-sort-suite-btn')?.addEventListener('click', () => {
     const draft = syncEventDraftInputs();
-    const result = [];
-    const placedSuites = new Set();
-    draft.songIds.forEach(sid => {
-      const sn = getSongAttrs(sid).suiteName;
-      if (!sn) {
-        result.push(sid);
-      } else if (!placedSuites.has(sn)) {
-        placedSuites.add(sn);
-        const sameIds = draft.songIds.filter(id => getSongAttrs(id).suiteName === sn);
-        sameIds.sort((a, b) => (getSongAttrs(a).suiteOrder ?? 9999) - (getSongAttrs(b).suiteOrder ?? 9999));
-        result.push(...sameIds);
-      }
-    });
-    draft.songIds = result;
+    draft.songIds = sortSongIdArrayBySuite(draft.songIds);
     renderView();
     showToast('📚 同じ組曲の曲を曲順どおりに整列しました', 'info');
   });
 
+  // 本番データの保存
   document.getElementById('event-form')?.addEventListener('submit', async e => {
     e.preventDefault();
     const draft = syncEventDraftInputs();
@@ -432,11 +962,24 @@ function bindManageEventsEvents() {
     const venue = draft.venue.trim();
     const note = draft.note.trim();
     if (!name) return;
-    const songIds = [...draft.songIds];
+
+    const cleanedStages = draft.useStages
+      ? draft.stages.map((st, idx) => ({
+          id: st.id || genId('stg'),
+          label: String(st.label || '').trim() || `第${idx + 1}ステージ`,
+          title: String(st.title || '').trim(),
+          songIds: Array.isArray(st.songIds) ? [...st.songIds] : []
+        }))
+      : [];
+
+    const songIds = draft.useStages
+      ? flattenEventStageSongIds(cleanedStages)
+      : [...draft.songIds];
+
     const current = getEventsList();
     const isEdit = Boolean(ui.editingEventId);
     const targetId = isEdit ? ui.editingEventId : genId('ev');
-    const nextItem = { id: targetId, name, date, venue, note, songIds };
+    const nextItem = { id: targetId, name, date, venue, note, stages: cleanedStages, songIds };
     const nextList = isEdit
       ? current.map(ev => ev.id === targetId ? nextItem : ev)
       : [...current, nextItem];
@@ -446,7 +989,7 @@ function bindManageEventsEvents() {
       ui.evDraft = null;
       ui.selectedEventId = targetId;
       renderView();
-      showToast(isEdit ? `✅ 本番「${name}」と曲順を更新しました` : `🎤 本番「${name}」を登録しました`, 'success');
+      showToast(isEdit ? `✅ 本番「${name}」の構成を更新しました` : `🎤 本番「${name}」を登録しました`, 'success');
     } catch (err) {
       showToast(`保存エラー: ${err.message || err}`, 'error');
     }
@@ -500,4 +1043,3 @@ window.ChoirViews.manageEvents = {
   render: renderManageEventsView,
   bind: bindManageEventsEvents
 };
-// --- End of events.js ---
