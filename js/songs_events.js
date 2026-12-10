@@ -1,7 +1,7 @@
 // ============================================================================
-// ChoirLog 機能モジュール：曲・マイルストーン / 組曲整理 / パート割 / 曲管理 [v12]
+// ChoirLog 機能モジュール：曲・マイルストーン / 組曲整理 / パート割 / 曲管理 [v16]
 // ============================================================================
-// 配置先：js/songs_events.js（※本番予定・曲順管理は js/events.js へ分離済み）
+// 配置先：js/songs_events.js（※本番予定・ステージ区分管理は js/events.js へ分離済み）
 // ============================================================================
 
 window.ChoirViews = window.ChoirViews || {};
@@ -238,9 +238,13 @@ function renderSongsView() {
             <span class="text-[10px] font-bold text-indigo-300">🎤 出演ステージ：</span>
             ${songEvents.map(ev => {
               const cd = countdownBadge(daysUntil(ev.date));
+              const stgLabels = typeof getSongStageLabelsInEvent === 'function'
+                ? getSongStageLabelsInEvent(ev, song.id)
+                : [];
+              const stgText = stgLabels.length ? `【${stgLabels.join('・')}】` : '';
               return `
                 <button type="button" data-jump-ev="${esc(ev.id)}" class="jump-ev-btn px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-extrabold text-white flex items-center gap-1">
-                  <span>${esc(ev.name)}（${formatShortDate(ev.date)}）</span>
+                  <span>${esc(ev.name)}${esc(stgText)}（${formatShortDate(ev.date)}）</span>
                   <span class="px-1 rounded text-[9px] ${cd.cls}">${cd.text}</span>
                 </button>
               `;
@@ -646,7 +650,7 @@ function openAddMilestoneModal(song) {
 }
 
 /**
- * 曲をデータベースおよび関連メタ情報（組曲属性・本番の曲リスト等）から安全に完全削除する
+ * 曲をデータベースおよび関連メタ情報（組曲属性・本番の曲リスト・各ステージ区分）から安全に完全削除する
  */
 async function deleteSongCompletely(targetSong) {
   if (!sb || !targetSong) return false;
@@ -669,12 +673,29 @@ async function deleteSongCompletely(targetSong) {
     }
   }
 
-  // 本番ステージの演奏曲リストに含まれていれば自動で外す（顧問ログイン時）
-  if (isAdvisor() && Array.isArray(db.events) && db.events.some(ev => Array.isArray(ev.songIds) && ev.songIds.includes(targetSong.id))) {
-    const nextEvents = db.events.map(ev => ({
-      ...ev,
-      songIds: Array.isArray(ev.songIds) ? ev.songIds.filter(id => id !== targetSong.id) : []
-    }));
+  // 本番ステージの演奏曲リスト・ステージ区分に含まれていれば自動で外す（顧問ログイン時）
+  const eventContainsSong = ev => {
+    if (Array.isArray(ev.songIds) && ev.songIds.includes(targetSong.id)) return true;
+    if (Array.isArray(ev.stages) && ev.stages.some(st => Array.isArray(st.songIds) && st.songIds.includes(targetSong.id))) return true;
+    return false;
+  };
+  if (isAdvisor() && Array.isArray(db.events) && db.events.some(eventContainsSong)) {
+    const nextEvents = db.events.map(ev => {
+      const nextStages = Array.isArray(ev.stages)
+        ? ev.stages.map(st => ({
+            ...st,
+            songIds: Array.isArray(st.songIds) ? st.songIds.filter(id => id !== targetSong.id) : []
+          }))
+        : [];
+      const nextSongIds = nextStages.length > 0 && typeof flattenEventStageSongIds === 'function'
+        ? flattenEventStageSongIds(nextStages)
+        : (Array.isArray(ev.songIds) ? ev.songIds.filter(id => id !== targetSong.id) : []);
+      return {
+        ...ev,
+        stages: nextStages,
+        songIds: nextSongIds
+      };
+    });
     try {
       await saveEventsToSupabase(nextEvents);
     } catch (_) {
@@ -683,8 +704,17 @@ async function deleteSongCompletely(targetSong) {
   }
 
   // 選択状態や作成中ドラフトからも外す
-  if (ui.evDraft && Array.isArray(ui.evDraft.songIds)) {
-    ui.evDraft.songIds = ui.evDraft.songIds.filter(id => id !== targetSong.id);
+  if (ui.evDraft) {
+    if (Array.isArray(ui.evDraft.songIds)) {
+      ui.evDraft.songIds = ui.evDraft.songIds.filter(id => id !== targetSong.id);
+    }
+    if (Array.isArray(ui.evDraft.stages)) {
+      ui.evDraft.stages.forEach(st => {
+        if (Array.isArray(st.songIds)) {
+          st.songIds = st.songIds.filter(id => id !== targetSong.id);
+        }
+      });
+    }
   }
   if (ui.selectedSongId === targetSong.id) ui.selectedSongId = '';
   if (Array.isArray(ui.recordTargets)) {
@@ -1039,4 +1069,3 @@ window.ChoirViews.songs = {
   render: renderSongsView,
   bind: bindSongsEvents
 };
-// --- End of songs_events.js ---
