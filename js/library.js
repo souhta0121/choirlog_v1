@@ -587,20 +587,40 @@ function openLibraryFormModal(existingItem) {
 function bindLibraryEvents() {
   document.getElementById('lib-add-btn')?.addEventListener('click', () => openLibraryFormModal(null));
 
-  document.getElementById('lib-search-in')?.addEventListener('input', e => {
-    const pos = e.target.selectionStart;
-    ui.libQuery = e.target.value;
-    renderView();
-    const nextEl = document.getElementById('lib-search-in');
-    if (nextEl) {
-      nextEl.focus();
-      if (typeof pos === 'number') nextEl.setSelectionRange(pos, pos);
-    }
-  });
+  const libSearchIn = document.getElementById('lib-search-in');
+  if (libSearchIn) {
+    let isComposing = false;
+    const applyLibSearch = target => {
+      const nextVal = target.value;
+      if (ui.libQuery === nextVal) return;
+      const pos = target.selectionStart;
+      ui.libQuery = nextVal;
+      renderView();
+      const nextEl = document.getElementById('lib-search-in');
+      if (nextEl) {
+        nextEl.focus();
+        if (typeof pos === 'number') {
+          try { nextEl.setSelectionRange(pos, pos); } catch (_) {}
+        }
+      }
+    };
+    libSearchIn.addEventListener('compositionstart', () => {
+      isComposing = true;
+    });
+    libSearchIn.addEventListener('compositionend', e => {
+      isComposing = false;
+      applyLibSearch(e.target);
+    });
+    libSearchIn.addEventListener('input', e => {
+      if (isComposing || e.isComposing) return;
+      applyLibSearch(e.target);
+    });
+  }
 
   document.getElementById('lib-clear-q')?.addEventListener('click', () => {
     ui.libQuery = '';
     renderView();
+    document.getElementById('lib-search-in')?.focus();
   });
 
   document.querySelectorAll('.lib-cat-btn').forEach(b => b.addEventListener('click', () => {
