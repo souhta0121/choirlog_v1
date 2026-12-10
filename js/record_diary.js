@@ -1,5 +1,6 @@
 // ============================================================================
-// ChoirLog 機能モジュール③：つぶやく・録音 / みんなのつぶやき / 練習日誌・過去検索
+// ChoirLog 機能モジュール③：つぶやく・録音 / みんなのつぶやき / 練習日誌・過去検索 [v10]
+// ============================================================================
 // 配置先：js/record_diary.js
 // ============================================================================
 
@@ -558,7 +559,7 @@ function renderDiaryAndSearchView() {
 
         <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-2.5 shadow-sm">
           <h3 class="text-xs font-extrabold text-slate-900">✍️ 実施記録・振り返りメモ</h3>
-          <textarea id="diary-actual-in" rows="3" placeholder="実際にやったこと・変更点・反省など（幹部・顧問が追記できます）"
+          <textarea id="diary-actual-in" rows="3" ${canEditPlan() ? '' : 'readonly'} placeholder="実際にやったこと・変更点・反省など（幹部・顧問が追記できます）"
             class="w-full p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs leading-relaxed">${esc(dp.actual_log || '')}</textarea>
           ${canEditPlan() ? `<button type="button" id="save-diary-log-btn" class="w-full py-2.5 rounded-2xl bg-navy-900 text-white text-xs font-extrabold">💾 日誌メモを保存する</button>` : ''}
         </section>
@@ -682,3 +683,4 @@ window.ChoirViews.diary = {
   render: renderDiaryAndSearchView,
   bind: bindDiaryAndSearchEvents
 };
+// --- End of record_diary.js ---
