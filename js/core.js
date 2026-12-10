@@ -105,6 +105,8 @@ const ui = {
   diaryActualDrafts: {},
   advReplyDrafts: {},
   advIntDrafts: {},
+  absDraft: null,
+  advStudentDraft: null,
   recordTargets: [],
   recDraftRaw: '',
   recDraftSection: '',
@@ -197,6 +199,8 @@ function resetSessionState() {
   ui.diaryActualDrafts = {};
   ui.advReplyDrafts = {};
   ui.advIntDrafts = {};
+  ui.absDraft = null;
+  ui.advStudentDraft = null;
   ui.evDraft = null;
   ui.editingEventId = '';
   ui.recordTargets = [];
@@ -794,17 +798,37 @@ function getDefaultPracticeWindow(dateIso = getTodayISO()) {
 function isExplicitOffPlan(dp) {
   if (!dp || typeof dp !== 'object') return false;
   const noSlots = !Array.isArray(dp.timetable) || dp.timetable.length === 0;
-  return noSlots && /^(🌿\s*)?(練習なし|練習休み|本日は練習休み|本日は休み|部活休み|OFF\b|オフ\b)/i.test(String(dp.goal || '').trim());
+  if (!noSlots) return false;
+  const g = String(dp.goal || '').trim();
+  if (!g) return false;
+  if (g.startsWith('🌿')) return true;
+  if (/(休み明け|オフ明け)/.test(g)) return false;
+  return /(練習なし|練習休み|練習お休み|本日は休み|部活なし|部活休み|テスト休み|臨時休|OFF\b|オフ\b)/i.test(g);
+}
+
+function normalizeOffPlanGoal(rawGoal) {
+  const clean = String(rawGoal || '').trim();
+  if (!clean) return '🌿 本日は練習休み（OFF）';
+  if (clean.startsWith('🌿')) return clean;
+  if (isExplicitOffPlan({ timetable: [], goal: clean })) return `🌿 ${clean}`;
+  return `🌿 練習休み（${clean}）`;
 }
 
 function hasActivePracticePlan(dateIso = getTodayISO()) {
   const clean = String(dateIso || '').slice(0, 10);
   const p = db.dailyPlans && db.dailyPlans[clean];
-  if (!p || isExplicitOffPlan(p)) return false;
-  if (Array.isArray(p.timetable) && p.timetable.length > 0) return true;
-  if (String(p.goal || '').trim()) return true;
-  if (p.part_plans && Object.values(p.part_plans).some(v => String(v || '').trim())) return true;
-  if (['pending', 'approved', 'revision'].includes(p.status)) return true;
+  if (isExplicitOffPlan(p)) return false;
+  if (p) {
+    if (Array.isArray(p.timetable) && p.timetable.length > 0) return true;
+    if (String(p.goal || '').trim()) return true;
+    if (p.part_plans && Object.values(p.part_plans).some(v => String(v || '').trim())) return true;
+    if (['pending', 'approved', 'revision'].includes(p.status)) return true;
+  }
+  const ex = db.exercises && db.exercises[clean];
+  if (ex) {
+    if (Array.isArray(ex.items) && ex.items.length > 0) return true;
+    if (['pending', 'approved', 'revision'].includes(ex.status)) return true;
+  }
   return false;
 }
 
@@ -820,7 +844,7 @@ function getNextPracticeDateISO(fromIso = getTodayISO()) {
   if (!isEffectiveOffDay(baseClean)) return baseClean;
   const baseDate = new Date(`${baseClean}T00:00:00`);
   if (Number.isNaN(baseDate.getTime())) return baseClean;
-  for (let i = 1; i <= 7; i++) {
+  for (let i = 1; i <= 14; i++) {
     const d = new Date(baseDate);
     d.setDate(d.getDate() + i);
     const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;

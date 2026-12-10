@@ -226,19 +226,24 @@ function openDrawer() {
       const isOpen = ui.drawerOpenGroup === g.id;
       return `
         <div class="rounded-2xl border border-slate-200 overflow-hidden bg-slate-50/70">
-          <button type="button" data-dgrp="${g.id}" class="dgrp-btn w-full px-3 py-2.5 flex items-center justify-between text-xs font-extrabold text-slate-800 bg-white">
-            <span>${g.label}</span>
+          <button type="button" data-dgrp="${esc(g.id)}" class="dgrp-btn w-full px-3 py-2.5 flex items-center justify-between text-xs font-extrabold text-slate-800 bg-white">
+            <span>${esc(g.label)}</span>
             <span class="text-[10px] text-slate-400">${isOpen ? '▲' : '▼'}</span>
           </button>
           ${isOpen ? `
             <div class="p-1.5 space-y-1">
               ${g.items.map(it => {
-                const active = it.tab && it.tab === ui.tab;
+                const active = Boolean(it.tab && it.tab === ui.tab);
+                const badgeCls = it.badgeTone === 'amber'
+                  ? 'bg-amber-400 text-navy-950'
+                  : (it.badgeTone === 'indigo'
+                      ? (active ? 'bg-white/20 text-white' : 'bg-indigo-100 text-indigo-800')
+                      : (active ? 'bg-rose-500 text-white' : 'bg-rose-100 text-rose-800'));
                 return `
-                  <button type="button" ${it.tab ? `data-dtab="${it.tab}"` : `data-dact="${it.action}"`}
-                    class="ditem-btn w-full px-3 py-2 rounded-xl text-left text-xs font-extrabold flex items-center justify-between ${active ? 'bg-indigo-600 text-white' : 'hover:bg-white text-slate-700'}">
-                    <span>${it.label}</span>
-                    ${it.badge ? `<span class="px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[9px] font-extrabold">${it.badge}</span>` : ''}
+                  <button type="button" ${it.tab ? `data-dtab="${esc(it.tab)}"` : `data-dact="${esc(it.action)}"`}
+                    class="ditem-btn w-full px-3 py-2 rounded-xl text-left text-xs font-extrabold flex items-center justify-between gap-2 ${active ? 'bg-indigo-600 text-white' : 'hover:bg-white text-slate-700'}">
+                    <span class="truncate">${esc(it.label)}</span>
+                    ${it.badge ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-extrabold shrink-0 ${badgeCls}">${esc(it.badge)}</span>` : ''}
                   </button>
                 `;
               }).join('')}

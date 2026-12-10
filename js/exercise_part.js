@@ -43,6 +43,7 @@ function syncExerciseFormToState() {
 }
 
 function renderCreateExerciseView() {
+  const today = getTodayISO();
   const dp = getTodayPlan();
   const ex = getTodayExercise();
   const catalog = db.catalog.length ? db.catalog : DEFAULT_CATALOG;
@@ -52,6 +53,9 @@ function renderCreateExerciseView() {
   const totalMin = items.reduce((sum, it) => sum + parseMin(it.minNum || it.min), 0);
   const slotMin = parseSlotDuration(dp.exercise_time_range);
   const libCount = (db.voiceLibrary || []).length;
+  const isOffToday = typeof isEffectiveOffDay === 'function' && isEffectiveOffDay(today);
+  const isExplicitOff = typeof isExplicitOffPlan === 'function' && isExplicitOffPlan(dp);
+  const todayWd = typeof getWeekdayJP === 'function' ? getWeekdayJP(today) : '';
 
   return `
     <div class="space-y-3.5 animate-fade">
@@ -59,7 +63,7 @@ function renderCreateExerciseView() {
       <section class="p-4 rounded-3xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white shadow-md flex items-center justify-between gap-2 flex-wrap">
         <div>
           <p class="text-[10px] font-bold text-emerald-100">本日の体操・発声時間枠</p>
-          <p class="text-lg font-extrabold mt-0.5">🕒 ${esc(dp.exercise_time_range || '時間枠未指定')}</p>
+          <p class="text-lg font-extrabold mt-0.5">${isOffToday && !dp.exercise_time_range ? '🌿 定休日／練習お休み中' : `🕒 ${esc(dp.exercise_time_range || '時間枠未指定')}`}</p>
         </div>
         <div class="px-3 py-1.5 rounded-2xl bg-white/15 text-right">
           <p class="text-[10px] font-bold text-emerald-100">作成中メニュー合計</p>
@@ -68,6 +72,14 @@ function renderCreateExerciseView() {
           </p>
         </div>
       </section>
+
+      ${isOffToday ? `
+        <div class="p-3 rounded-2xl ${isExplicitOff ? 'bg-amber-50 border-amber-300 text-amber-950' : 'bg-emerald-50 border-emerald-200 text-emerald-950'} border text-[11px] font-bold leading-relaxed">
+          ${isExplicitOff
+            ? '⚠️ 本日の全体予定は「🌿 練習休み（OFF）」に設定されています。練習ありに変更する場合は「📝 今日の予定を作る」から時間枠を切り替えてください。'
+            : `🌿 本日（${esc(todayWd)}曜）は通常の定休日です。<strong>例外・臨時練習がある日</strong>はこのまま発声メニューを作成・保存すると当日の練習計画に反映されます。`}
+        </div>
+      ` : ''}
 
       <!-- モバイル・タブレット縦画面専用：ページ内切替タブ（メニュー作成 ⇔ 参考資料ライブラリ） -->
       <div class="lg:hidden grid grid-cols-2 gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm sticky top-[3.65rem] z-20">
@@ -371,19 +383,30 @@ function renderCreatePartView() {
   const partIssues = (db.memos || [])
     .filter(m => m.kind !== 'exercise' && m.status !== 'cleared' && m.target_part === targetPt)
     .slice(0, 5);
+  const isOffToday = typeof isEffectiveOffDay === 'function' && isEffectiveOffDay(today);
+  const isExplicitOff = typeof isExplicitOffPlan === 'function' && isExplicitOffPlan(dp);
+  const todayWd = typeof getWeekdayJP === 'function' ? getWeekdayJP(today) : '';
 
   return `
     <div class="space-y-3.5 animate-fade">
       <section class="p-4 rounded-3xl bg-gradient-to-br from-violet-600 to-indigo-700 text-white shadow-md flex items-center justify-between gap-2 flex-wrap">
         <div>
           <p class="text-[10px] font-bold text-violet-100">本日のパート練習時間枠</p>
-          <p class="text-xl font-extrabold mt-0.5">🕒 ${esc(dp.part_practice_time_range || '時間枠未指定')}</p>
+          <p class="text-xl font-extrabold mt-0.5">${isOffToday && !dp.part_practice_time_range ? '🌿 定休日／練習お休み中' : `🕒 ${esc(dp.part_practice_time_range || '時間枠未指定')}`}</p>
           ${dp.part_practice_note ? `<p class="text-[11px] text-violet-100 mt-1">${esc(dp.part_practice_note)}</p>` : ''}
         </div>
         <span class="px-3 py-1.5 rounded-2xl bg-white/15 text-xs font-extrabold">
           入力済 ${PARTS.filter(pt => Boolean((dp.part_plans && dp.part_plans[pt] || '').trim())).length} / ${PARTS.length} パート
         </span>
       </section>
+
+      ${isOffToday ? `
+        <div class="p-3 rounded-2xl ${isExplicitOff ? 'bg-amber-50 border-amber-300 text-amber-950' : 'bg-emerald-50 border-emerald-200 text-emerald-950'} border text-[11px] font-bold leading-relaxed">
+          ${isExplicitOff
+            ? '⚠️ 本日の全体予定は「🌿 練習休み（OFF）」に設定されています。練習ありに変更する場合は学指揮・顧問が「📝 今日の予定を作る」から切り替えます。'
+            : `🌿 本日（${esc(todayWd)}曜）は通常の定休日です。<strong>例外・臨時練習がある日</strong>はこのままパート練習メニューを保存すると当日の練習計画に反映されます。`}
+        </div>
+      ` : ''}
 
       <div class="space-y-3.5 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-5 items-start">
         <section class="lg:col-span-7 bg-white rounded-3xl border border-slate-200 p-4 md:p-5 space-y-3 shadow-sm">

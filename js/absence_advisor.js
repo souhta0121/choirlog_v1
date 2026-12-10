@@ -122,6 +122,12 @@ function renderAbsenceView() {
   const defaultMemberName = isAdvisor() ? '' : (profile?.nickname || '');
   const defaultAbsDate = typeof getNextPracticeDateISO === 'function' ? getNextPracticeDateISO(today) : today;
   const todayWd = typeof getWeekdayJP === 'function' ? getWeekdayJP(today) : '';
+  const absDraft = (ui.absDraft && ui.absDraft.baseToday === today) ? ui.absDraft : null;
+  const curAbsName = absDraft ? absDraft.name : defaultMemberName;
+  const curAbsDate = absDraft ? absDraft.date : defaultAbsDate;
+  const curAbsType = absDraft ? absDraft.type : '欠席';
+  const curAbsNote = absDraft ? absDraft.note : '';
+  const absTypes = ['欠席', '遅刻', '早退', '途中抜け', '見学'];
 
   return `
     <div class="space-y-3.5 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-5 items-start animate-fade">
@@ -134,12 +140,12 @@ function renderAbsenceView() {
           <div class="grid grid-cols-2 gap-2">
             <div>
               <label for="abs-name" class="block text-[10px] font-extrabold text-slate-600 mb-1">名前</label>
-              <input id="abs-name" type="text" required maxlength="24" value="${esc(defaultMemberName)}" placeholder="例：佐藤"
+              <input id="abs-name" type="text" required maxlength="24" value="${esc(curAbsName)}" placeholder="例：佐藤"
                 class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
             </div>
             <div>
               <label for="abs-date" class="block text-[10px] font-extrabold text-slate-600 mb-1">日にち</label>
-              <input id="abs-date" type="date" required value="${esc(defaultAbsDate)}"
+              <input id="abs-date" type="date" required value="${esc(curAbsDate)}"
                 class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
             </div>
           </div>
@@ -152,16 +158,12 @@ function renderAbsenceView() {
             <div>
               <label for="abs-type" class="block text-[10px] font-extrabold text-slate-600 mb-1">種別</label>
               <select id="abs-type" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
-                <option value="欠席">欠席</option>
-                <option value="遅刻">遅刻</option>
-                <option value="早退">早退</option>
-                <option value="途中抜け">途中抜け</option>
-                <option value="見学">見学</option>
+                ${absTypes.map(tp => `<option value="${esc(tp)}" ${curAbsType === tp ? 'selected' : ''}>${esc(tp)}</option>`).join('')}
               </select>
             </div>
             <div>
               <label for="abs-note" class="block text-[10px] font-extrabold text-slate-600 mb-1">備考（理由・時間など）</label>
-              <input id="abs-note" type="text" maxlength="80" placeholder="例：7限のため16:35参加 / 16:30早退 / 通院"
+              <input id="abs-note" type="text" maxlength="80" value="${esc(curAbsNote)}" placeholder="例：7限のため16:35参加 / 16:30早退 / 通院"
                 class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
             </div>
           </div>
@@ -206,7 +208,28 @@ function renderAbsenceView() {
 }
 
 function bindAbsenceEvents() {
+  const syncAbsDraftFromDOM = () => {
+    const nameEl = document.getElementById('abs-name');
+    const dateEl = document.getElementById('abs-date');
+    const typeEl = document.getElementById('abs-type');
+    const noteEl = document.getElementById('abs-note');
+    if (!nameEl && !dateEl && !typeEl && !noteEl) return;
+    ui.absDraft = {
+      baseToday: getTodayISO(),
+      name: nameEl ? nameEl.value : '',
+      date: dateEl ? dateEl.value : getTodayISO(),
+      type: typeEl ? typeEl.value : '欠席',
+      note: noteEl ? noteEl.value : ''
+    };
+  };
+
+  document.getElementById('abs-name')?.addEventListener('input', syncAbsDraftFromDOM);
+  document.getElementById('abs-date')?.addEventListener('change', syncAbsDraftFromDOM);
+  document.getElementById('abs-type')?.addEventListener('change', syncAbsDraftFromDOM);
+  document.getElementById('abs-note')?.addEventListener('input', syncAbsDraftFromDOM);
+
   document.querySelectorAll('.abs-f-btn').forEach(b => b.addEventListener('click', () => {
+    syncAbsDraftFromDOM();
     ui.absenceFilter = b.dataset.absF;
     renderView();
   }));
@@ -240,6 +263,7 @@ function bindAbsenceEvents() {
         return;
       }
       db.absences.unshift(row);
+      ui.absDraft = null;
       renderView();
       showToast(`🗓️ ${formatShortDateWithDay(target_date)} の${absence_type}予定を登録しました`, 'success');
     } catch (err) {
@@ -351,6 +375,15 @@ function renderAdvisorBoxView() {
   }
 
   const myMsgs = allMsgs.filter(m => m.author_id === currentUser?.id);
+  const stuDraft = ui.advStudentDraft || null;
+  const curAdvCat = stuDraft?.category || '発声・体調の相談';
+  const curAdvBody = stuDraft?.body || '';
+  const advCategories = [
+    { val: '発声・体調の相談', label: '🎤 発声・体調の相談' },
+    { val: '練習進行・運営', label: '🎼 練習進行・運営の相談' },
+    { val: 'パートの相談', label: '🎵 パート内の相談' },
+    { val: 'その他・個別の連絡', label: '✉️ その他・個別の連絡' }
+  ];
   return `
     <div class="space-y-3.5 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-5 items-start animate-fade">
       <section class="lg:col-span-5 lg:sticky lg:top-20 bg-white rounded-3xl border border-slate-200 p-4 md:p-5 space-y-3 shadow-sm">
@@ -360,12 +393,9 @@ function renderAdvisorBoxView() {
         </div>
         <form id="adv-form" class="space-y-2.5">
           <select id="adv-cat" class="w-full px-3 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold">
-            <option value="発声・体調の相談">🎤 発声・体調の相談</option>
-            <option value="練習進行・運営">🎼 練習進行・運営の相談</option>
-            <option value="パートの相談">🎵 パート内の相談</option>
-            <option value="その他・個別の連絡">✉️ その他・個別の連絡</option>
+            ${advCategories.map(c => `<option value="${esc(c.val)}" ${curAdvCat === c.val ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}
           </select>
-          <textarea id="adv-body" rows="4" required placeholder="顧問の先生へ伝えたいことを入力..." class="w-full p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs leading-relaxed"></textarea>
+          <textarea id="adv-body" rows="4" required placeholder="顧問の先生へ伝えたいことを入力..." class="w-full p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs leading-relaxed">${esc(curAdvBody)}</textarea>
           <button type="submit" id="adv-submit-btn" class="w-full py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-md transition">📨 顧問へ送信する</button>
         </form>
       </section>
@@ -419,6 +449,18 @@ function bindAdvisorBoxEvents() {
     renderView();
   }));
 
+  const syncAdvStudentDraftFromDOM = () => {
+    const catEl = document.getElementById('adv-cat');
+    const bodyEl = document.getElementById('adv-body');
+    if (!catEl && !bodyEl) return;
+    ui.advStudentDraft = {
+      category: catEl ? catEl.value : '発声・体調の相談',
+      body: bodyEl ? bodyEl.value : ''
+    };
+  };
+  document.getElementById('adv-cat')?.addEventListener('change', syncAdvStudentDraftFromDOM);
+  document.getElementById('adv-body')?.addEventListener('input', syncAdvStudentDraftFromDOM);
+
   document.getElementById('adv-form')?.addEventListener('submit', async e => {
     e.preventDefault();
     if (!sb || !currentUser?.id) {
@@ -449,6 +491,7 @@ function bindAdvisorBoxEvents() {
       const { error } = await sb.from('advisor_messages').insert(row);
       if (error) { showToast(error.message, 'error'); return; }
       db.advisorMessages.unshift(row);
+      ui.advStudentDraft = null;
       renderView();
       showToast('📨 顧問へ送信しました！', 'success');
     } catch (err) {
