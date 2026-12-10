@@ -1,0 +1,382 @@
+// ============================================================================
+// ChoirLog 機能モジュール：今日の発声作成（ライブラリタブ直結）＆ パート練習作成 [v12]
+// ============================================================================
+// 配置先：js/exercise_part.js
+// ============================================================================
+
+window.ChoirViews = window.ChoirViews || {};
+
+// ----------------------------------------------------------------------------
+// 1. 画面①：🤸 今日の発声を作る（発声・体操担当・学指揮・顧問）
+// ----------------------------------------------------------------------------
+
+function syncExerciseFormToState() {
+  const cards = document.querySelectorAll('.cex-card');
+  if (!cards.length) return;
+  const catalog = db.catalog.length ? db.catalog : DEFAULT_CATALOG;
+  const items = Array.from(cards).map(card => {
+    const minNum = parseInt(card.querySelector('.cex-min')?.value || '5', 10);
+    const menuId = card.querySelector('.cex-menu')?.value || '';
+    const point = card.querySelector('.cex-point')?.value.trim() || '';
+    if (menuId.startsWith('__custom__:')) {
+      return { id: genId('exi'), minNum, min: `${minNum}分`, menuId: '', name: menuId.replace('__custom__:', ''), point };
+    }
+    const cat = catalog.find(c => c.id === menuId);
+    return { id: genId('exi'), minNum, min: `${minNum}分`, menuId, name: cat?.label || '発声・体操', point };
+  });
+  const ex = getTodayExercise();
+  ex.items = items;
+  db.exercises[getTodayISO()] = ex;
+}
+
+function renderCreateExerciseView() {
+  const dp = getTodayPlan();
+  const ex = getTodayExercise();
+  const catalog = db.catalog.length ? db.catalog : DEFAULT_CATALOG;
+  const items = (Array.isArray(ex.items) && ex.items.length)
+    ? ex.items
+    : [{ id: genId('exi'), minNum: 5, menuId: catalog[0]?.id || 'ex_stretch', name: catalog[0]?.label || '', point: '' }];
+  const subTab = ui.createExerciseSubTab || 'edit';
+  const totalMin = items.reduce((sum, it) => sum + parseMin(it.minNum || it.min), 0);
+  const slotMin = parseSlotDuration(dp.exercise_time_range);
+  const libCount = (db.voiceLibrary || []).length;
+
+  return `
+    <div class="space-y-3.5 animate-fade">
+      <!-- 時間枠＆合計時間サマリー -->
+      <section class="p-4 rounded-3xl bg-gradient-to-br from-emerald-600 to-teal-700 text-white shadow-md flex items-center justify-between gap-2 flex-wrap">
+        <div>
+          <p class="text-[10px] font-bold text-emerald-100">本日の体操・発声時間枠</p>
+          <p class="text-lg font-extrabold mt-0.5">🕒 ${esc(dp.exercise_time_range || '時間枠未指定')}</p>
+        </div>
+        <div class="px-3 py-1.5 rounded-2xl bg-white/15 text-right">
+          <p class="text-[10px] font-bold text-emerald-100">作成中メニュー合計</p>
+          <p class="text-sm font-extrabold">
+            ${items.length}種目・${totalMin}分${slotMin ? ` <span class="text-[10px] ${totalMin > slotMin ? 'text-amber-300' : 'text-emerald-100'}">/ 枠${slotMin}分</span>` : ''}
+          </p>
+        </div>
+      </section>
+
+      <!-- ページ内切替タブ（メニュー作成 ⇔ 参考資料ライブラリ） -->
+      <div class="grid grid-cols-2 gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm sticky top-14 z-20">
+        <button type="button" data-cex-sub="edit"
+          class="cex-subtab-btn py-2 px-2 rounded-xl text-xs font-extrabold transition ${subTab === 'edit' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'}">
+          🤸 メニュー作成 (${items.length}種目・${totalMin}分)
+        </button>
+        <button type="button" data-cex-sub="library"
+          class="cex-subtab-btn py-2 px-2 rounded-xl text-xs font-extrabold transition ${subTab === 'library' ? 'bg-indigo-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'}">
+          📚 参考資料ライブラリ (${libCount})
+        </button>
+      </div>
+
+      ${subTab === 'library' ? `
+        ${typeof renderLibraryView === 'function'
+          ? renderLibraryView({ embedded: true })
+          : '<div class="p-6 rounded-3xl bg-white border border-slate-200 text-center text-xs text-slate-400">ライブラリモジュール（js/library.js）を読み込み中です…</div>'}
+      ` : `
+        <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="flex items-center gap-1.5">
+              <h2 class="text-sm font-extrabold text-slate-900">🤸 今日の発声メニュー</h2>
+              ${statusBadge(ex.status)}
+            </div>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <button type="button" id="ai-ex-btn" class="px-2.5 py-1 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-extrabold">✨ AI提案</button>
+              <button type="button" id="open-cat-btn" class="px-2.5 py-1 rounded-xl bg-slate-100 text-slate-700 text-[10px] font-extrabold">⚙️ 種目編集</button>
+            </div>
+          </div>
+
+          <form id="cex-form" class="space-y-3">
+            <div id="cex-items-wrap" class="space-y-2">
+              ${items.map((it, idx) => {
+                const inCatalog = catalog.some(c => c.id === it.menuId || c.label === it.name);
+                return `
+                  <div class="cex-card p-3 rounded-2xl bg-emerald-50/60 border border-emerald-200 space-y-2">
+                    <div class="flex items-center justify-between">
+                      <span class="text-[10px] font-extrabold text-emerald-900">種目 #${idx + 1}</span>
+                      ${items.length > 1 ? `<button type="button" data-cex-del="${idx}" class="cex-del-btn text-[10px] font-extrabold text-rose-600">削除</button>` : ''}
+                    </div>
+                    <div class="grid grid-cols-[88px_1fr] gap-1.5">
+                      <select class="cex-min px-2 py-2 rounded-xl bg-white border border-emerald-200 text-xs font-extrabold">${buildMinuteOptions(parseMin(it.minNum || it.min))}</select>
+                      <select class="cex-menu px-2 py-2 rounded-xl bg-white border border-emerald-200 text-xs font-extrabold">
+                        ${(!inCatalog && it.name) ? `<option value="__custom__:${esc(it.name)}" selected>📚 ${esc(it.name)}</option>` : ''}
+                        ${catalog.map(c => `<option value="${esc(c.id)}" ${it.menuId === c.id || it.name === c.label ? 'selected' : ''}>${esc(c.label)}</option>`).join('')}
+                      </select>
+                    </div>
+                    <input type="text" class="cex-point w-full px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs" value="${esc(it.point || '')}" placeholder="意識するポイント（任意）">
+                  </div>
+                `;
+              }).join('')}
+            </div>
+
+            <div class="grid grid-cols-2 gap-1.5">
+              <button type="button" id="cex-add-btn" class="py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-extrabold">＋ 種目を追加</button>
+              <button type="button" data-cex-sub="library" class="cex-subtab-btn py-2 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800 text-xs font-extrabold">📚 資料から選ぶ</button>
+            </div>
+
+            <div class="grid grid-cols-2 gap-2">
+              <button type="submit" data-cexmode="draft" class="cex-sub-btn py-3 rounded-2xl bg-slate-100 text-slate-800 text-xs font-extrabold">💾 下書き</button>
+              <button type="submit" data-cexmode="${isAdvisor() ? 'approved' : 'pending'}" class="cex-sub-btn py-3 rounded-2xl bg-emerald-600 text-white text-xs font-extrabold shadow-md">
+                ${isAdvisor() ? '✅ 承認・公開' : '📨 顧問へ申請'}
+              </button>
+            </div>
+          </form>
+        </section>
+      `}
+    </div>
+  `;
+}
+
+function openExerciseCatalogModal() {
+  const catalog = [...(db.catalog.length ? db.catalog : DEFAULT_CATALOG)];
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-extrabold text-slate-900">⚙️ 発声・体操 種目リスト編集</h2>
+        <button type="button" data-close-modal="1" class="w-8 h-8 rounded-full bg-slate-100 font-bold">×</button>
+      </div>
+      <div class="flex gap-1.5">
+        <input id="cat-new-label" type="text" placeholder="新しい種目名（例：🦄 ユニコーン）" class="flex-1 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
+        <button type="button" id="cat-add-btn" class="px-3 py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold shrink-0">＋追加</button>
+      </div>
+      <div id="cat-list-wrap" class="space-y-1.5 max-h-60 overflow-y-auto"></div>
+    </div>
+  `, root => {
+    const wrap = root.querySelector('#cat-list-wrap');
+    const drawList = () => {
+      wrap.innerHTML = catalog.map((c, idx) => `
+        <div class="p-2.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+          <span class="text-xs font-bold text-slate-800 truncate">${idx + 1}. ${esc(c.label)}</span>
+          <button type="button" data-cat-del="${esc(c.id)}" class="cat-del-btn px-2 py-1 rounded-lg bg-rose-50 text-rose-600 text-[10px] font-extrabold shrink-0">削除</button>
+        </div>
+      `).join('');
+      wrap.querySelectorAll('.cat-del-btn').forEach(b => b.addEventListener('click', async () => {
+        if (!sb) return;
+        const id = b.dataset.catDel;
+        const { error } = await sb.from('exercise_catalog').delete().eq('id', id);
+        if (error) { showToast(error.message, 'error'); return; }
+        const idx = catalog.findIndex(x => x.id === id);
+        if (idx >= 0) catalog.splice(idx, 1);
+        db.catalog = [...catalog];
+        drawList();
+        renderView();
+        showToast('種目を削除しました', 'info');
+      }));
+    };
+    drawList();
+
+    root.querySelector('#cat-add-btn').addEventListener('click', async () => {
+      if (!sb) return;
+      const inp = root.querySelector('#cat-new-label');
+      const label = inp.value.trim();
+      if (!label) return;
+      const row = { id: genId('excat'), label, default_min: 5, sort_order: catalog.length + 1 };
+      const { error } = await sb.from('exercise_catalog').insert(row);
+      if (error) { showToast(error.message, 'error'); return; }
+      catalog.push(row);
+      db.catalog = [...catalog];
+      inp.value = '';
+      drawList();
+      renderView();
+      showToast(`「${label}」を追加しました`, 'success');
+    });
+  });
+}
+
+function bindCreateExerciseEvents() {
+  document.querySelectorAll('.cex-subtab-btn').forEach(b => b.addEventListener('click', () => {
+    if (ui.createExerciseSubTab !== 'library') syncExerciseFormToState();
+    ui.createExerciseSubTab = b.dataset.cexSub || 'edit';
+    renderView();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }));
+
+  if (ui.createExerciseSubTab === 'library') {
+    if (typeof bindLibraryEvents === 'function') bindLibraryEvents();
+    return;
+  }
+
+  document.getElementById('open-cat-btn')?.addEventListener('click', () => {
+    syncExerciseFormToState();
+    openExerciseCatalogModal();
+  });
+
+  document.querySelectorAll('.cex-min').forEach(sel => sel.addEventListener('change', () => {
+    syncExerciseFormToState();
+    renderView();
+  }));
+
+  document.getElementById('ai-ex-btn')?.addEventListener('click', () => {
+    const dp = getTodayPlan();
+    const targetMin = parseSlotDuration(dp.exercise_time_range) || 30;
+    const catalog = db.catalog.length ? db.catalog : DEFAULT_CATALOG;
+    const picks = catalog.slice(0, 4);
+    let remain = targetMin;
+    const items = picks.map((c, idx) => {
+      const m = idx === picks.length - 1 ? Math.max(5, remain) : Math.min(c.default_min || 5, Math.max(5, remain - 5));
+      remain = Math.max(5, remain - m);
+      return { id: genId('exi'), minNum: m, min: `${m}分`, menuId: c.id, name: c.label, point: '深いブレスと共鳴位置を意識する' };
+    });
+    const ex = getTodayExercise();
+    ex.items = items;
+    db.exercises[getTodayISO()] = ex;
+    renderView();
+    showToast(`✨ ${targetMin}分枠に合わせたおすすめメニューを提案しました`, 'success');
+  });
+
+  document.getElementById('cex-add-btn')?.addEventListener('click', () => {
+    syncExerciseFormToState();
+    const ex = getTodayExercise();
+    const catalog = db.catalog.length ? db.catalog : DEFAULT_CATALOG;
+    const first = catalog[0] || { id: 'ex_stretch', label: '🧘 動的ストレッチ' };
+    ex.items = [...(ex.items || []), { id: genId('exi'), minNum: 5, menuId: first.id, name: first.label, point: '' }];
+    db.exercises[getTodayISO()] = ex;
+    renderView();
+  });
+
+  document.querySelectorAll('.cex-del-btn').forEach(b => b.addEventListener('click', () => {
+    syncExerciseFormToState();
+    const ex = getTodayExercise();
+    if (Array.isArray(ex.items)) {
+      ex.items.splice(Number(b.dataset.cexDel), 1);
+    }
+    renderView();
+  }));
+
+  let cexMode = 'draft';
+  document.querySelectorAll('.cex-sub-btn').forEach(b => b.addEventListener('click', () => { cexMode = b.dataset.cexmode || 'draft'; }));
+
+  document.getElementById('cex-form')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!sb) return;
+    const today = getTodayISO();
+    const catalog = db.catalog.length ? db.catalog : DEFAULT_CATALOG;
+    const items = Array.from(document.querySelectorAll('.cex-card')).map(card => {
+      const minNum = parseInt(card.querySelector('.cex-min').value || '5', 10);
+      const menuId = card.querySelector('.cex-menu').value;
+      const point = card.querySelector('.cex-point').value.trim();
+      if (menuId.startsWith('__custom__:')) {
+        return { id: genId('exi'), minNum, min: `${minNum}分`, menuId: '', name: menuId.replace('__custom__:', ''), point };
+      }
+      const cat = catalog.find(c => c.id === menuId);
+      return { id: genId('exi'), minNum, min: `${minNum}分`, menuId, name: cat?.label || '発声・体操', point };
+    });
+    const row = {
+      date: today,
+      status: cexMode,
+      updated_by: profile?.nickname || '発声担当',
+      items,
+      updated_at: new Date().toISOString()
+    };
+    const { error } = await sb.from('exercises').upsert(row);
+    if (error) { showToast(error.message, 'error'); return; }
+    db.exercises[today] = row;
+    renderView();
+    showToast('✅ 発声・体操メニューを保存しました！', 'success');
+  });
+}
+
+// ----------------------------------------------------------------------------
+// 2. 画面②：🎵 パート練習を作る（パーリー・学指揮・顧問）
+// ----------------------------------------------------------------------------
+
+function renderCreatePartView() {
+  const dp = getTodayPlan();
+  const targetPt = ui.createPartTarget || (PARTS.includes(profile?.part) ? profile.part : 'ソプラノ');
+  ui.createPartTarget = targetPt;
+  const curText = (dp.part_plans && dp.part_plans[targetPt]) || '';
+  const partIssues = (db.memos || [])
+    .filter(m => m.kind !== 'exercise' && m.status !== 'cleared' && m.target_part === targetPt)
+    .slice(0, 5);
+
+  return `
+    <div class="space-y-3.5 animate-fade">
+      <section class="p-4 rounded-3xl bg-gradient-to-br from-violet-600 to-indigo-700 text-white shadow-md">
+        <p class="text-[10px] font-bold text-violet-100">本日のパート練習時間枠</p>
+        <p class="text-xl font-extrabold mt-0.5">🕒 ${esc(dp.part_practice_time_range || '時間枠未指定')}</p>
+        ${dp.part_practice_note ? `<p class="text-[11px] text-violet-100 mt-1">${esc(dp.part_practice_note)}</p>` : ''}
+      </section>
+
+      <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm">
+        <h2 class="text-sm font-extrabold text-slate-900">🎵 パート練習メニューを作る</h2>
+        <div class="grid grid-cols-4 gap-1.5">
+          ${PARTS.map(pt => {
+            const hasSaved = Boolean((dp.part_plans && dp.part_plans[pt] || '').trim());
+            return `
+              <button type="button" data-cpart-pt="${pt}"
+                class="cpart-pt-btn py-2 rounded-xl text-xs font-extrabold border ${pt === targetPt ? 'bg-violet-600 text-white border-violet-600 shadow-sm' : 'bg-slate-50 text-slate-700 border-slate-200'}">
+                ${pt}${hasSaved ? ' ✓' : ''}
+              </button>
+            `;
+          }).join('')}
+        </div>
+
+        ${partIssues.length ? `
+          <div class="p-2.5 rounded-2xl bg-violet-50/60 border border-violet-200 space-y-1.5">
+            <p class="text-[10px] font-extrabold text-violet-950">💡 ${esc(targetPt)}の未解決つぶやき（タップで引用）</p>
+            <div class="flex flex-wrap gap-1">
+              ${partIssues.map(m => {
+                const st = (db.songs || []).find(s => s.id === m.song_id)?.title || '';
+                const line = `・${st ? `[${st} ${parseMeasureInfo(m.section).badge}] ` : ''}${m.summary || m.raw_text}`;
+                return `<button type="button" data-cpart-quote="${esc(line)}" class="cpart-quote-btn px-2 py-1 rounded-lg bg-white hover:bg-violet-100 border border-violet-200 text-[10px] font-bold text-slate-700 truncate max-w-full">＋ ${esc(line.slice(1, 28))}</button>`;
+              }).join('')}
+            </div>
+          </div>
+        ` : ''}
+
+        <form id="cpart-form" class="space-y-3">
+          <textarea id="cpart-text" rows="5" placeholder="${esc(targetPt)}の今日のパート練習メニューを入力..."
+            class="w-full p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs leading-relaxed">${esc(curText)}</textarea>
+          <button type="submit" class="w-full py-3 rounded-2xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-extrabold shadow-md">✅ ${esc(targetPt)}のパート練習を保存する</button>
+        </form>
+      </section>
+    </div>
+  `;
+}
+
+function bindCreatePartEvents() {
+  document.querySelectorAll('.cpart-pt-btn').forEach(b => b.addEventListener('click', () => {
+    ui.createPartTarget = b.dataset.cpartPt;
+    renderView();
+  }));
+
+  document.querySelectorAll('.cpart-quote-btn').forEach(b => b.addEventListener('click', () => {
+    const area = document.getElementById('cpart-text');
+    if (!area) return;
+    const q = b.dataset.cpartQuote || '';
+    area.value = area.value.trim() ? `${area.value.trim()}\n${q}` : q;
+    area.focus();
+  }));
+
+  document.getElementById('cpart-form')?.addEventListener('submit', async e => {
+    e.preventDefault();
+    if (!sb) return;
+    const today = getTodayISO();
+    const targetPt = ui.createPartTarget || 'ソプラノ';
+    const txt = document.getElementById('cpart-text')?.value.trim() || '';
+    const existing = db.dailyPlans[today] || getTodayPlan();
+    const nextPartPlans = { ...(existing.part_plans || {}), [targetPt]: txt };
+    const row = { ...existing, date: today, part_plans: nextPartPlans, updated_at: new Date().toISOString() };
+    const { error } = await sb.from('daily_plans').upsert(row);
+    if (error) { showToast(error.message, 'error'); return; }
+    db.dailyPlans[today] = row;
+    renderView();
+    showToast(`✅ ${targetPt}のパート練習を保存しました！`, 'success');
+  });
+}
+
+// ----------------------------------------------------------------------------
+// 3. 画面レジストリへ登録
+// ----------------------------------------------------------------------------
+window.ChoirViews.createExercise = {
+  title: '🤸 今日の発声を作る',
+  render: renderCreateExerciseView,
+  bind: bindCreateExerciseEvents
+};
+
+window.ChoirViews.createPart = {
+  title: '🎵 パート練習を作る',
+  render: renderCreatePartView,
+  bind: bindCreatePartEvents
+};
+// --- End of exercise_part.js ---
