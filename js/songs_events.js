@@ -1,6 +1,6 @@
 /** ChoirLog Songs, Milestones & Part Roster Module */
 // ============================================================================
-// ChoirLog 機能モジュール：曲・マイルストーン / 組曲整理 / パート割 / 曲管理 [v17]
+// ChoirLog 機能モジュール：曲・マイルストーン / 組曲整理 / パート割 / 曲管理 [v18]
 // ============================================================================
 // 配置先：js/songs_events.js（※本番予定・ステージ区分管理は js/events.js へ分離済み）
 // ============================================================================
@@ -30,7 +30,7 @@ function resolvePartGroupName(partName) {
 }
 
 /**
- * 曲の使用パート一覧を大分類（「ソプラノ群」など）ごとに束ねて返す（左右比較表示用）
+ * 曲の使用パート一覧を大分類（「ソプラノ群」など）ごとに束ね、総譜順（高音→低音）に整列して返す
  */
 function groupSongPartsByMajor(song) {
   const parts = getSongParts(song);
@@ -53,10 +53,16 @@ function groupSongPartsByMajor(song) {
     bucket.get(matchedGroup).push(pt);
   });
 
-  return [...bucket.entries()].map(([groupLabel, subParts]) => ({
-    groupLabel,
-    subParts
-  }));
+  return [...bucket.entries()]
+    .sort((a, b) => {
+      const ia = groupOrder.indexOf(a[0]);
+      const ib = groupOrder.indexOf(b[0]);
+      return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+    })
+    .map(([groupLabel, subParts]) => ({
+      groupLabel,
+      subParts
+    }));
 }
 
 // ----------------------------------------------------------------------------
@@ -64,10 +70,12 @@ function groupSongPartsByMajor(song) {
 // ----------------------------------------------------------------------------
 
 function renderSongsView() {
+  const totalSongsCount = (db.songs || []).length;
   const allActiveSongs = getActiveSongs();
+  const archivedCount = Math.max(0, totalSongsCount - allActiveSongs.length);
   const sortMode = ui.songSortMode || 'suite';
   const orderedSongs = sortMode === 'suite' ? sortSongsBySuite(allActiveSongs) : allActiveSongs;
-  let song = orderedSongs.find(s => s.id === ui.selectedSongId) || orderedSongs[0] || null;
+  const song = orderedSongs.find(s => s.id === ui.selectedSongId) || orderedSongs[0] || null;
   if (song) ui.selectedSongId = song.id;
 
   if (!song) {
@@ -75,10 +83,11 @@ function renderSongsView() {
       <div class="p-6 rounded-3xl bg-white border border-slate-200 text-center space-y-3 animate-fade">
         <p class="text-2xl">🎼</p>
         <p class="text-xs font-extrabold text-slate-700">現在取り組み中の曲が登録されていません</p>
+        ${archivedCount > 0 ? `<p class="text-[11px] font-bold text-slate-500">※非表示中の曲が ${archivedCount}曲 あります（「⚙️ 曲一覧・削除」から再表示できます）</p>` : ''}
         ${canEditPartPlan() ? `
-          <div class="flex justify-center gap-2">
-            <button type="button" id="empty-add-song-btn" class="px-4 py-2 rounded-2xl bg-indigo-600 text-white text-xs font-extrabold shadow-sm">＋ 新しい曲を追加する</button>
-            <button type="button" id="open-song-mgr-btn" class="px-3 py-2 rounded-2xl bg-slate-100 text-slate-700 text-xs font-extrabold">⚙️ 曲一覧・削除</button>
+          <div class="flex justify-center gap-2 flex-wrap">
+            <button type="button" id="empty-add-song-btn" class="px-4 py-2 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm">＋ 新しい曲を追加する</button>
+            <button type="button" id="open-song-mgr-btn" class="px-3 py-2 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold">⚙️ 曲一覧・削除</button>
           </div>
         ` : ''}
       </div>
@@ -104,8 +113,9 @@ function renderSongsView() {
     .sort((a, b) => String(a.due || '').localeCompare(String(b.due || '')));
   const doneMsCount = milestones.filter(m => m.done).length;
 
+  // 他の部員の個人メモ（scope === 'personal'）は全体共有の曲ページには混在させない（画面共有時のプライバシー保護）
   const allIssues = (db.memos || [])
-    .filter(m => m.kind !== 'exercise' && m.song_id === song.id)
+    .filter(m => m.kind !== 'exercise' && m.song_id === song.id && (m.scope !== 'personal' || m.author_id === currentUser?.id))
     .sort((a, b) => (a.measure_num ?? 9999) - (b.measure_num ?? 9999));
 
   const shownIssues = allIssues.filter(m => {
@@ -149,7 +159,7 @@ function renderSongsView() {
           <div class="p-2.5 rounded-2xl bg-indigo-50/50 border border-indigo-200/80 space-y-1.5">
             <div class="flex items-center justify-between gap-2">
               <span class="text-[11px] font-extrabold text-indigo-950">📚 組曲『${esc(suiteName)}』</span>
-              <span class="text-[10px] font-bold text-indigo-600">${list.length}曲</span>
+              <span class="text-[10px] font-bold text-indigo-600 shrink-0">${list.length}曲</span>
             </div>
             <div class="flex flex-wrap gap-1.5">
               ${list.map(s => {
@@ -171,7 +181,7 @@ function renderSongsView() {
               ${standaloneSongs.map(s => {
                 const picked = s.id === song.id;
                 return `
-                  <button type="button" data-pick-song="${esc(s.id)}" class="pick-song-btn px-2.5 py-1.5 rounded-xl border text-xs font-extrabold transition ${picked ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm' : 'bg-white hover:bg-indigo-50 text-slate-800 border-slate-200'}">
+                  <button type="button" data-pick-song="${esc(s.id)}" class="pick-song-btn px-2.5 py-1.5 rounded-xl border text-xs font-extrabold transition ${picked ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm' : 'bg-white hover:bg-indigo-50 text-slate-800 border-indigo-200'}">
                     🎼 ${esc(s.title)}
                   </button>
                 `;
@@ -188,13 +198,13 @@ function renderSongsView() {
       <!-- 曲セレクター（組曲順 / 一覧 切替） -->
       <section class="bg-white rounded-3xl border border-slate-200 p-3.5 space-y-2.5 shadow-sm">
         <div class="flex items-center justify-between gap-2 flex-wrap">
-          <span class="text-xs font-extrabold text-slate-800">🎼 曲を選ぶ（全${allActiveSongs.length}曲）</span>
+          <span class="text-xs font-extrabold text-slate-800">🎼 曲を選ぶ（取り組み中 ${allActiveSongs.length}曲${archivedCount ? `・非表示${archivedCount}` : ''}）</span>
           <div class="flex items-center gap-1.5">
             <div class="inline-flex bg-slate-100 p-0.5 rounded-xl">
               <button type="button" data-song-sort="suite" class="song-sort-btn px-2 py-1 rounded-lg text-[10px] font-extrabold ${sortMode === 'suite' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500'}">📚 組曲順</button>
               <button type="button" data-song-sort="flat" class="song-sort-btn px-2 py-1 rounded-lg text-[10px] font-extrabold ${sortMode === 'flat' ? 'bg-white text-navy-900 shadow-sm' : 'text-slate-500'}">📋 一覧</button>
             </div>
-            ${canEditPartPlan() ? `<button type="button" id="open-song-mgr-btn" class="px-2.5 py-1 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-extrabold">⚙️ 曲の追加・削除</button>` : ''}
+            ${canEditPartPlan() ? `<button type="button" id="open-song-mgr-btn" class="px-2.5 py-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[10px] font-extrabold">⚙️ 曲の追加・削除</button>` : ''}
           </div>
         </div>
         ${renderSongSelectorHTML()}
@@ -210,8 +220,8 @@ function renderSongsView() {
                 ${accLabel ? `<span class="px-2 py-0.5 rounded-lg bg-white/15 text-slate-100 text-[10px] font-extrabold">${esc(accLabel)}</span>` : ''}
               </div>
             ` : ''}
-            <h2 class="text-base font-extrabold">${esc(song.title)}</h2>
-            <p class="text-[11px] text-indigo-200 mt-0.5">
+            <h2 class="text-base font-extrabold break-words">${esc(song.title)}</h2>
+            <p class="text-[11px] text-indigo-200 mt-0.5 break-words">
               ${songAttrs.lyricist ? `作詩：${esc(songAttrs.lyricist)} ／ ` : ''}作曲：${esc(song.composer || '未設定')}
             </p>
           </div>
@@ -244,9 +254,9 @@ function renderSongsView() {
                 : [];
               const stgText = stgLabels.length ? `【${stgLabels.join('・')}】` : '';
               return `
-                <button type="button" data-jump-ev="${esc(ev.id)}" class="jump-ev-btn px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-extrabold text-white flex items-center gap-1">
+                <button type="button" data-jump-ev="${esc(ev.id)}" class="jump-ev-btn px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-extrabold text-white flex items-center gap-1 text-left">
                   <span>${esc(ev.name)}${esc(stgText)}（${formatShortDate(ev.date)}）</span>
-                  <span class="px-1 rounded text-[9px] ${cd.cls}">${cd.text}</span>
+                  <span class="px-1 rounded text-[9px] shrink-0 ${cd.cls}">${cd.text}</span>
                 </button>
               `;
             }).join('')}
@@ -254,12 +264,12 @@ function renderSongsView() {
         ` : ''}
       </section>
 
-      <!-- 自分のこの曲での担当パート選択（部員用） -->
+      <!-- 自分のこの曲での担当パート選択（部員用・再タップで未選択へ戻せる） -->
       ${!isAdvisor() ? `
         <section class="bg-white rounded-3xl border border-slate-200 p-3.5 space-y-2 shadow-sm">
           <div class="flex items-center justify-between gap-2">
             <span class="text-xs font-extrabold text-slate-900">🎵 この曲のあなたの担当パート</span>
-            <button type="button" id="open-part-roster-sub-btn" class="text-[10px] font-extrabold text-indigo-600">👥 全員のパート割 ›</button>
+            <button type="button" id="open-part-roster-sub-btn" class="text-[10px] font-extrabold text-indigo-600 shrink-0">👥 全員のパート割 ›</button>
           </div>
           <div class="flex flex-wrap gap-1.5">
             ${songParts.map(pt => {
@@ -273,9 +283,10 @@ function renderSongsView() {
             }).join('')}
             <button type="button" data-my-song-part="__none__"
               class="my-song-part-btn px-2.5 py-1.5 rounded-xl border text-xs font-extrabold transition ${myAssignedPart === '__none__' ? 'bg-slate-700 text-white border-slate-700' : 'bg-slate-50 text-slate-500 border-slate-200'}">
-              🚫 不参加
+              ${myAssignedPart === '__none__' ? '✓ ' : ''}🚫 不参加
             </button>
           </div>
+          ${myAssignedPart ? '<p class="text-[10px] text-slate-400">※選択中のボタンをもう一度押すと「未選択」に戻せます</p>' : ''}
         </section>
       ` : ''}
 
@@ -286,7 +297,7 @@ function renderSongsView() {
             <h3 class="text-xs font-extrabold text-slate-900">🚩 目標マイルストーン</h3>
             <span class="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 text-[10px] font-extrabold">${doneMsCount}/${milestones.length} 達成</span>
           </div>
-          ${canEditPartPlan() ? `<button type="button" id="add-ms-btn" class="px-2.5 py-1 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10px] font-extrabold">＋ 目標を追加</button>` : ''}
+          ${canEditPartPlan() ? `<button type="button" id="add-ms-btn" class="px-2.5 py-1 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10px] font-extrabold shrink-0">＋ 目標を追加</button>` : ''}
         </div>
 
         ${milestones.length ? `
@@ -306,15 +317,15 @@ function renderSongsView() {
                           <span class="text-[10px] font-extrabold text-slate-600">📅 ${formatShortDate(ms.due)}締切</span>
                           ${!ms.done ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-extrabold ${cd.cls}">${cd.text}</span>` : '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-extrabold">達成済</span>'}
                         </div>
-                        <p class="text-xs font-extrabold text-slate-900 mt-0.5 ${ms.done ? 'line-through text-slate-500' : ''}">${esc(ms.label)}</p>
+                        <p class="text-xs font-extrabold text-slate-900 mt-0.5 break-words ${ms.done ? 'line-through text-slate-500' : ''}">${esc(ms.label)}</p>
                       </div>
                     </div>
-                    ${canEditPartPlan() ? `<button type="button" data-del-ms="${esc(ms.id)}" class="del-ms-btn text-[10px] font-extrabold text-rose-500 hover:text-rose-700 shrink-0">削除</button>` : ''}
+                    ${canEditPartPlan() ? `<button type="button" data-del-ms="${esc(ms.id)}" class="del-ms-btn px-2 py-0.5 rounded-lg text-[10px] font-extrabold text-rose-500 hover:bg-rose-50 hover:text-rose-700 shrink-0">削除</button>` : ''}
                   </div>
                   ${linked.length ? `
                     <div class="pl-7 space-y-1">
                       ${linked.map(li => `
-                        <p class="text-[11px] text-slate-700 bg-white/80 px-2 py-1 rounded-xl border border-slate-200/80">
+                        <p class="text-[11px] text-slate-700 bg-white/80 px-2 py-1 rounded-xl border border-slate-200/80 break-words">
                           <span class="font-extrabold text-indigo-800">${esc(li.badge || '全体')}</span> ${esc(li.summary)}
                         </p>
                       `).join('')}
@@ -327,11 +338,11 @@ function renderSongsView() {
         ` : '<p class="text-center text-xs text-slate-400 py-3">まだ目標マイルストーンが登録されていません</p>'}
       </section>
 
-      <!-- この曲の課題・つぶやき一覧（編成に存在するパート群のみフィルター表示） -->
+      <!-- この曲の課題・つぶやき・録音一覧（編成に存在するパート群のみフィルター表示） -->
       <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-3 shadow-sm">
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <h3 class="text-xs font-extrabold text-slate-900">💭 この曲の課題・つぶやき（小節順 ${shownIssues.length}件）</h3>
-          <button type="button" id="song-quick-record-btn" class="px-2.5 py-1 rounded-xl bg-indigo-600 text-white text-[10px] font-extrabold">✏️ この曲をつぶやく</button>
+          <button type="button" id="song-quick-record-btn" class="px-2.5 py-1 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-extrabold shrink-0">✏️ この曲をつぶやく</button>
         </div>
 
         <div class="flex flex-wrap gap-1">
@@ -346,12 +357,18 @@ function renderSongsView() {
           ${shownIssues.length ? shownIssues.map(m => {
             const isCleared = m.status === 'cleared';
             const canToggle = typeof canManageMemo === 'function' ? canManageMemo(m) : canEditPartPlan();
+            const isPersonalMemo = m.scope === 'personal';
+            const scopeBadgeCls = isPersonalMemo
+              ? 'bg-slate-200 text-slate-700'
+              : (m.scope === 'all' ? 'bg-indigo-50 text-indigo-800' : 'bg-violet-50 text-violet-800');
+            const scopeBadgeText = isPersonalMemo ? '👤 個人メモ' : (m.target_part || '全体');
             return `
               <div class="p-3 rounded-2xl border ${isCleared ? 'bg-slate-50 border-slate-200 opacity-60' : 'bg-slate-50/70 border-slate-200'} space-y-1.5">
                 <div class="flex items-center justify-between gap-2 flex-wrap">
                   <div class="flex items-center gap-1.5 flex-wrap">
                     <span class="px-2 py-0.5 rounded-lg bg-navy-900 text-amber-300 text-[10px] font-extrabold">${esc(parseMeasureInfo(m.section).badge)}</span>
-                    <span class="px-2 py-0.5 rounded-lg ${m.scope === 'all' ? 'bg-indigo-50 text-indigo-800' : 'bg-violet-50 text-violet-800'} text-[10px] font-extrabold">${esc(m.target_part || '全体')}</span>
+                    <span class="px-2 py-0.5 rounded-lg ${scopeBadgeCls} text-[10px] font-extrabold">${esc(scopeBadgeText)}</span>
+                    ${m.pinned ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[9px] font-extrabold">⭐ 重要</span>' : ''}
                   </div>
                   <div class="flex items-center gap-1.5">
                     <span class="text-[10px] text-slate-400">${esc(m.author_name)}・${formatShortDate(m.practice_date)}</span>
@@ -360,7 +377,8 @@ function renderSongsView() {
                       : (isCleared ? '<span class="px-2 py-0.5 rounded-lg bg-slate-200 text-slate-600 text-[9px] font-extrabold">解決済</span>' : '')}
                   </div>
                 </div>
-                <p class="text-xs font-bold text-slate-800 leading-relaxed ${isCleared ? 'line-through' : ''}">${esc(m.summary || m.raw_text)}</p>
+                <p class="text-xs font-bold text-slate-800 leading-relaxed whitespace-pre-wrap break-words ${isCleared ? 'line-through' : ''}">${esc(m.summary || m.raw_text)}</p>
+                ${typeof renderMediaPlayerHTML === 'function' ? renderMediaPlayerHTML(m) : ''}
               </div>
             `;
           }).join('') : '<p class="text-center text-xs text-slate-400 py-4">該当するつぶやき・課題はありません</p>'}
@@ -405,22 +423,44 @@ function bindSongsEvents() {
     if (song) openSongFormModal(song);
   });
 
-  // 自分の曲別担当パート保存（db.members にも即時反映）
-  document.querySelectorAll('.my-song-part-btn').forEach(b => b.addEventListener('click', async () => {
+  // 自分の曲別担当パート保存（再タップで未選択へ戻せる＆連打保護）
+  const partBtns = document.querySelectorAll('.my-song-part-btn');
+  partBtns.forEach(b => b.addEventListener('click', async () => {
     if (!sb || !song || !currentUser) return;
     const picked = b.dataset.mySongPart;
     const curMap = { ...(profile?.song_parts || {}) };
-    curMap[song.id] = picked;
-    const { error } = await sb.from('profiles').update({
-      song_parts: curMap,
-      updated_at: new Date().toISOString()
-    }).eq('id', currentUser.id);
-    if (error) { showToast(error.message, 'error'); return; }
-    profile.song_parts = curMap;
-    const meInMembers = (db.members || []).find(m => m.id === currentUser.id);
-    if (meInMembers) meInMembers.song_parts = curMap;
-    renderView();
-    showToast(picked === '__none__' ? '🚫 不参加に設定しました' : `🎵 担当パートを「${picked}」に更新しました`, 'success');
+    const isUnselecting = curMap[song.id] === picked;
+    if (isUnselecting) {
+      delete curMap[song.id];
+    } else {
+      curMap[song.id] = picked;
+    }
+
+    partBtns.forEach(el => { el.disabled = true; });
+    try {
+      const { error } = await sb.from('profiles').update({
+        song_parts: curMap,
+        updated_at: new Date().toISOString()
+      }).eq('id', currentUser.id);
+      if (error) {
+        showToast(error.message, 'error');
+        return;
+      }
+      profile.song_parts = curMap;
+      const meInMembers = (db.members || []).find(m => m.id === currentUser.id);
+      if (meInMembers) meInMembers.song_parts = curMap;
+      renderView();
+      showToast(
+        isUnselecting
+          ? '担当パートを「未選択」に戻しました'
+          : (picked === '__none__' ? '🚫 不参加に設定しました' : `🎵 担当パートを「${picked}」に更新しました`),
+        isUnselecting ? 'info' : 'success'
+      );
+    } catch (err) {
+      showToast(`通信エラー：${err?.message || err}`, 'error');
+    } finally {
+      partBtns.forEach(el => { el.disabled = false; });
+    }
   }));
 
   document.getElementById('add-ms-btn')?.addEventListener('click', () => {
@@ -431,21 +471,45 @@ function bindSongsEvents() {
     if (!sb || !song || !canEditPartPlan()) return;
     const msId = b.dataset.toggleMs;
     const nextMs = (song.milestones || []).map(m => m.id === msId ? { ...m, done: !m.done } : m);
-    const { error } = await sb.from('songs').update({ milestones: nextMs, updated_at: new Date().toISOString() }).eq('id', song.id);
-    if (error) { showToast(error.message, 'error'); return; }
-    song.milestones = nextMs;
-    renderView();
+    b.disabled = true;
+    try {
+      const { error } = await sb.from('songs').update({ milestones: nextMs, updated_at: new Date().toISOString() }).eq('id', song.id);
+      if (error) { showToast(error.message, 'error'); return; }
+      song.milestones = nextMs;
+      renderView();
+    } catch (err) {
+      showToast(`更新エラー：${err?.message || err}`, 'error');
+    } finally {
+      b.disabled = false;
+    }
   }));
 
+  // 目標マイルストーンの削除（誤タップ防止の2段階確認付き）
   document.querySelectorAll('.del-ms-btn').forEach(b => b.addEventListener('click', async () => {
     if (!sb || !song || !canEditPartPlan()) return;
+    if (b.dataset.confirmStep !== '1') {
+      b.dataset.confirmStep = '1';
+      b.textContent = '本当に削除？';
+      b.className = 'del-ms-btn px-2 py-0.5 rounded-lg bg-rose-600 text-white text-[10px] font-extrabold shrink-0';
+      return;
+    }
     const msId = b.dataset.delMs;
     const nextMs = (song.milestones || []).filter(m => m.id !== msId);
-    const { error } = await sb.from('songs').update({ milestones: nextMs, updated_at: new Date().toISOString() }).eq('id', song.id);
-    if (error) { showToast(error.message, 'error'); return; }
-    song.milestones = nextMs;
-    renderView();
-    showToast('目標を削除しました', 'info');
+    b.disabled = true;
+    try {
+      const { error } = await sb.from('songs').update({ milestones: nextMs, updated_at: new Date().toISOString() }).eq('id', song.id);
+      if (error) {
+        showToast(error.message, 'error');
+        b.disabled = false;
+        return;
+      }
+      song.milestones = nextMs;
+      renderView();
+      showToast('目標を削除しました', 'info');
+    } catch (err) {
+      b.disabled = false;
+      showToast(`削除エラー：${err?.message || err}`, 'error');
+    }
   }));
 
   document.querySelectorAll('.sfilter-btn').forEach(b => b.addEventListener('click', () => {
@@ -467,9 +531,23 @@ function bindSongsEvents() {
     const m = (db.memos || []).find(x => x.id === id);
     if (!m) return;
     const next = m.status === 'cleared' ? 'active' : 'cleared';
-    const { error } = await sb.from('memos').update({ status: next }).eq('id', id);
-    if (error) { showToast(error.message, 'error'); return; }
-    m.status = next;
+    b.disabled = true;
+    try {
+      const { error } = await sb.from('memos').update({ status: next }).eq('id', id);
+      if (error) { showToast(error.message, 'error'); return; }
+      m.status = next;
+      renderView();
+    } catch (err) {
+      showToast(`更新エラー：${err?.message || err}`, 'error');
+    } finally {
+      b.disabled = false;
+    }
+  }));
+
+  // 曲ページ内での録音・動画プレイヤー開閉
+  document.querySelectorAll('.toggle-play-btn').forEach(b => b.addEventListener('click', () => {
+    const id = b.dataset.togglePlay;
+    ui.playingMemoId = ui.playingMemoId === id ? '' : id;
     renderView();
   }));
 }
@@ -510,8 +588,8 @@ function openPartRosterModal(song) {
   openModal(`
     <div class="space-y-3">
       <div class="flex items-center justify-between gap-2">
-        <div>
-          <h2 class="text-sm font-extrabold text-slate-900">👥 パート割一覧：${esc(song.title)}</h2>
+        <div class="min-w-0">
+          <h2 class="text-sm font-extrabold text-slate-900 break-words">👥 パート割一覧：${esc(song.title)}</h2>
           <p class="text-[10px] font-bold text-slate-500">参加 ${assignedSet.size}名 ／ 不参加 ${noneMembers.length}名 ／ 未選択 ${undecidedMembers.length}名</p>
         </div>
         <button type="button" data-close-modal="1" class="w-8 h-8 rounded-full bg-slate-100 font-bold shrink-0">×</button>
@@ -576,11 +654,11 @@ function openPartRosterModal(song) {
 }
 
 /**
- * 🚩 マイルストーン（中間目標）追加モーダル
+ * 🚩 マイルストーン（中間目標）追加モーダル（個人メモは公開目標の紐づけ候補から除外）
  */
 function openAddMilestoneModal(song) {
   const activeIssues = (db.memos || [])
-    .filter(m => m.kind !== 'exercise' && m.song_id === song.id && m.status !== 'cleared')
+    .filter(m => m.kind !== 'exercise' && m.scope !== 'personal' && m.song_id === song.id && m.status !== 'cleared')
     .sort((a, b) => (a.measure_num ?? 9999) - (b.measure_num ?? 9999))
     .slice(0, 12);
 
@@ -608,13 +686,13 @@ function openAddMilestoneModal(song) {
               ${activeIssues.map(m => `
                 <label class="flex items-start gap-1.5 p-1.5 rounded-xl bg-white border border-slate-200 text-[11px] cursor-pointer">
                   <input type="checkbox" class="ms-issue-chk mt-0.5" value="${esc(m.id)}">
-                  <span><strong class="text-indigo-800">${esc(parseMeasureInfo(m.section).badge)}</strong> ${esc(m.summary || m.raw_text)}</span>
+                  <span class="break-words"><strong class="text-indigo-800">${esc(parseMeasureInfo(m.section).badge)}</strong> ${esc(m.summary || m.raw_text)}</span>
                 </label>
               `).join('')}
             </div>
           </div>
         ` : ''}
-        <button type="submit" class="w-full py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-md">
+        <button type="submit" id="ms-submit-btn" class="w-full py-2.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-md">
           🚩 この目標を追加する
         </button>
       </form>
@@ -627,9 +705,12 @@ function openAddMilestoneModal(song) {
       const label = root.querySelector('#ms-label').value.trim();
       if (!due || !label) return;
 
+      const submitBtn = root.querySelector('#ms-submit-btn');
+      if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = '追加中...'; }
+
       const checkedIds = Array.from(root.querySelectorAll('.ms-issue-chk:checked')).map(el => el.value);
       const linkedIssues = checkedIds.map(id => {
-        const m = (db.memos || []).find(x => x.id === id);
+        const m = (db.memos || []).find(x => x.id === id && x.scope !== 'personal');
         if (!m) return null;
         const mi = parseMeasureInfo(m.section);
         return { memoId: m.id, measureNum: mi.num, badge: mi.badge, summary: m.summary || m.raw_text };
@@ -640,21 +721,27 @@ function openAddMilestoneModal(song) {
         { id: genId('ms'), due, label, done: false, linkedIssues }
       ];
 
-      const { error } = await sb.from('songs').update({
-        milestones: nextMs,
-        updated_at: new Date().toISOString()
-      }).eq('id', song.id);
-      if (error) { showToast(error.message, 'error'); return; }
-      song.milestones = nextMs;
-      closeModal();
-      renderView();
-      showToast('🚩 目標マイルストーンを追加しました！', 'success');
+      try {
+        const { error } = await sb.from('songs').update({
+          milestones: nextMs,
+          updated_at: new Date().toISOString()
+        }).eq('id', song.id);
+        if (error) { showToast(error.message, 'error'); return; }
+        song.milestones = nextMs;
+        closeModal();
+        renderView();
+        showToast('🚩 目標マイルストーンを追加しました！', 'success');
+      } catch (err) {
+        showToast(`保存エラー：${err?.message || err}`, 'error');
+      } finally {
+        if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = '🚩 この目標を追加する'; }
+      }
     });
   });
 }
 
 /**
- * 曲をデータベースおよび関連メタ情報（組曲属性・本番の曲リスト・各ステージ区分）から安全に完全削除する
+ * 曲をデータベースおよび関連メタ情報（組曲属性・本番の曲リスト・各ステージ区分・作成中ドラフト）から安全に完全削除する
  */
 async function deleteSongCompletely(targetSong) {
   if (!sb || !targetSong) return false;
@@ -677,13 +764,13 @@ async function deleteSongCompletely(targetSong) {
     }
   }
 
-  // 本番ステージの演奏曲リスト・ステージ区分に含まれていれば自動で外す（顧問ログイン時）
+  // 本番ステージの演奏曲リスト・ステージ区分に含まれていればメモリ上＆DB（顧問ログイン時）から外す
   const eventContainsSong = ev => {
     if (Array.isArray(ev.songIds) && ev.songIds.includes(targetSong.id)) return true;
     if (Array.isArray(ev.stages) && ev.stages.some(st => Array.isArray(st.songIds) && st.songIds.includes(targetSong.id))) return true;
     return false;
   };
-  if (isAdvisor() && Array.isArray(db.events) && db.events.some(eventContainsSong)) {
+  if (Array.isArray(db.events) && db.events.some(eventContainsSong)) {
     const nextEvents = db.events.map(ev => {
       const nextStages = Array.isArray(ev.stages)
         ? ev.stages.map(st => ({
@@ -700,10 +787,11 @@ async function deleteSongCompletely(targetSong) {
         songIds: nextSongIds
       };
     });
-    try {
-      await saveEventsToSupabase(nextEvents);
-    } catch (_) {
-      db.events = nextEvents;
+    db.events = nextEvents;
+    if (isAdvisor()) {
+      try {
+        await saveEventsToSupabase(nextEvents);
+      } catch (_) {}
     }
   }
 
@@ -720,7 +808,12 @@ async function deleteSongCompletely(targetSong) {
       });
     }
   }
-  if (ui.selectedSongId === targetSong.id) ui.selectedSongId = '';
+  if (ui.planDraft && Array.isArray(ui.planDraft.timetable)) {
+    ui.planDraft.timetable.forEach(slot => {
+      if (slot.songId === targetSong.id) slot.songId = '';
+    });
+  }
+  if (ui.selectedSongId === targetSong.id) ui.selectedSongId = getActiveSongs()[0]?.id || '';
   if (Array.isArray(ui.recordTargets)) {
     ui.recordTargets = ui.recordTargets.filter(id => id !== targetSong.id);
   }
@@ -736,7 +829,7 @@ async function deleteSongCompletely(targetSong) {
 function openSongFormModal(existingSong, onDone) {
   let workingParts = existingSong ? [...getSongParts(existingSong)] : ['ソプラノ', 'アルト', 'テノール', 'バス'];
   let showExtraGroups = workingParts.some(p => p.includes('メゾ') || p.includes('バリトン'));
-  let isActiveSong = existingSong ? existingSong.active !== false : true;
+  const isActiveSong = existingSong ? existingSong.active !== false : true;
   const curAttrs = existingSong ? getSongAttrs(existingSong.id) : { suiteName: '', suiteOrder: null, lyricist: '', accompaniment: '' };
   const existingSuites = getAllSuiteNames();
 
@@ -770,7 +863,7 @@ function openSongFormModal(existingSong, onDone) {
           ${existingSuites.length ? `
             <div class="flex flex-wrap gap-1 items-center">
               <span class="text-[9px] font-bold text-indigo-700">登録済みの組曲：</span>
-              ${existingSuites.map(sn => `<button type="button" data-pick-suite="${esc(sn)}" class="sf-pick-suite px-2 py-0.5 rounded-lg bg-white border border-indigo-200 text-indigo-800 text-[10px] font-extrabold">${esc(sn)}</button>`).join('')}
+              ${existingSuites.map(sn => `<button type="button" data-pick-suite="${esc(sn)}" class="sf-pick-suite px-2 py-0.5 rounded-lg bg-white hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[10px] font-extrabold">${esc(sn)}</button>`).join('')}
             </div>
           ` : ''}
           <select id="sf-acc" class="w-full px-3 py-2 rounded-xl bg-white border border-indigo-200 text-xs font-bold">
@@ -806,14 +899,14 @@ function openSongFormModal(existingSong, onDone) {
 
         <div class="flex items-center gap-2 pt-1">
           ${(existingSong && canEditPartPlan()) ? `<button type="button" id="sf-del-song-btn" class="px-3 py-2.5 rounded-2xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-extrabold shrink-0 transition">🗑️ 削除</button>` : ''}
-          <button type="submit" class="flex-1 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-md">
+          <button type="submit" id="sf-submit-btn" class="flex-1 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-md transition">
             ${existingSong ? '✅ 曲の変更を保存する' : '🎼 この曲を登録する'}
           </button>
         </div>
 
         ${(existingSong && canEditPartPlan()) ? `
           <div id="sf-del-confirm-box" class="hidden p-3 rounded-2xl bg-rose-50 border border-rose-300 space-y-2">
-            <p class="text-[11px] font-extrabold text-rose-900">⚠️『${esc(existingSong.title)}』を完全に削除しますか？</p>
+            <p class="text-[11px] font-extrabold text-rose-900 break-words">⚠️『${esc(existingSong.title)}』を完全に削除しますか？</p>
             <p class="text-[10px] text-rose-700 leading-relaxed">間違えて追加した曲や不要なデモ曲を完全に消去します（※歌い終わった曲を残したまま隠したい場合は、上のチェックを外して保存してください）。</p>
             <div class="grid grid-cols-2 gap-2">
               <button type="button" id="sf-del-cancel-btn" class="py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-xs font-extrabold">キャンセル</button>
@@ -858,7 +951,11 @@ function openSongFormModal(existingSong, onDone) {
       groupsWrap.querySelectorAll('.sf-pt-chip').forEach(btn => btn.addEventListener('click', () => {
         const pt = btn.dataset.sfPt;
         if (workingParts.includes(pt)) {
-          if (workingParts.length > 1) workingParts = workingParts.filter(x => x !== pt);
+          if (workingParts.length <= 1) {
+            showToast('最低1つは使用パートを選択してください', 'warn');
+            return;
+          }
+          workingParts = workingParts.filter(x => x !== pt);
         } else {
           workingParts.push(pt);
         }
@@ -876,8 +973,19 @@ function openSongFormModal(existingSong, onDone) {
     });
 
     root.querySelectorAll('.sf-pick-suite').forEach(b => b.addEventListener('click', () => {
+      const sn = b.dataset.pickSuite || '';
       const inp = root.querySelector('#sf-suite');
-      if (inp) inp.value = b.dataset.pickSuite;
+      const ordInp = root.querySelector('#sf-suite-order');
+      if (inp) inp.value = sn;
+      // 曲順が空欄の場合は、その組曲の次の番号を自動補完
+      if (ordInp && !ordInp.value && sn) {
+        const maxOrder = (db.songs || [])
+          .filter(s => !existingSong || s.id !== existingSong.id)
+          .map(s => getSongAttrs(s.id))
+          .filter(a => a.suiteName === sn)
+          .reduce((mx, a) => Math.max(mx, a.suiteOrder || 0), 0);
+        ordInp.value = String(maxOrder + 1);
+      }
     }));
 
     root.querySelectorAll('.sfpr-btn').forEach(b => b.addEventListener('click', () => {
@@ -917,10 +1025,19 @@ function openSongFormModal(existingSong, onDone) {
       e.preventDefault();
       if (!sb) return;
       const title = root.querySelector('#sf-title').value.trim();
-      if (!title) return;
+      if (!title) {
+        showToast('曲名を入力してください', 'warn');
+        return;
+      }
       const composer = root.querySelector('#sf-comp').value.trim() || '未設定';
       const activeChk = root.querySelector('#sf-active');
       const active = activeChk ? Boolean(activeChk.checked) : true;
+
+      const submitBtn = root.querySelector('#sf-submit-btn');
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = '保存中...';
+      }
 
       const row = {
         id: existingSong ? existingSong.id : genId('song'),
@@ -934,44 +1051,60 @@ function openSongFormModal(existingSong, onDone) {
         updated_at: new Date().toISOString()
       };
 
-      const { error } = await sb.from('songs').upsert(row);
-      if (error) { showToast(error.message, 'error'); return; }
-      const idx = db.songs.findIndex(s => s.id === row.id);
-      if (idx >= 0) db.songs[idx] = row;
-      else db.songs.push(row);
-
-      const nextAttrs = {
-        ...(db.songAttrs || {}),
-        [row.id]: {
-          suiteName: root.querySelector('#sf-suite')?.value.trim() || '',
-          suiteOrder: parseInt(root.querySelector('#sf-suite-order')?.value || '', 10) || null,
-          lyricist: root.querySelector('#sf-lyricist')?.value.trim() || '',
-          accompaniment: root.querySelector('#sf-acc')?.value || ''
-        }
-      };
-      let attrWarn = false;
       try {
-        await saveSongAttrsToSupabase(nextAttrs);
-      } catch (attrErr) {
-        attrWarn = true;
-      }
+        const { error } = await sb.from('songs').upsert(row);
+        if (error) {
+          showToast(error.message, 'error');
+          return;
+        }
+        const idx = db.songs.findIndex(s => s.id === row.id);
+        if (idx >= 0) db.songs[idx] = row;
+        else db.songs.push(row);
 
-      ui.selectedSongId = row.id;
-      closeModal();
-      renderView();
-      showToast(
-        attrWarn
-          ? `『${title}』を保存しました（※組曲属性の保存は顧問権限またはSQL反映後に有効）`
-          : `『${title}』を保存しました！`,
-        attrWarn ? 'warn' : 'success'
-      );
-      if (typeof onDone === 'function') onDone(row);
+        const suiteName = root.querySelector('#sf-suite')?.value.trim() || '';
+        const parsedOrder = parseInt(root.querySelector('#sf-suite-order')?.value || '', 10);
+        const suiteOrder = (suiteName && parsedOrder > 0) ? parsedOrder : null;
+
+        const nextAttrs = {
+          ...(db.songAttrs || {}),
+          [row.id]: {
+            suiteName,
+            suiteOrder,
+            lyricist: root.querySelector('#sf-lyricist')?.value.trim() || '',
+            accompaniment: root.querySelector('#sf-acc')?.value || ''
+          }
+        };
+        let attrWarn = false;
+        try {
+          await saveSongAttrsToSupabase(nextAttrs);
+        } catch (_) {
+          attrWarn = true;
+        }
+
+        ui.selectedSongId = active ? row.id : (getActiveSongs()[0]?.id || '');
+        closeModal();
+        renderView();
+        showToast(
+          attrWarn
+            ? `『${title}』を保存しました（※組曲属性の保存は顧問権限またはSQL反映後に有効）`
+            : `『${title}』を保存しました！`,
+          attrWarn ? 'warn' : 'success'
+        );
+        if (typeof onDone === 'function') onDone(row);
+      } catch (err) {
+        showToast(`通信エラー：${err?.message || err}`, 'error');
+      } finally {
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = existingSong ? '✅ 曲の変更を保存する' : '🎼 この曲を登録する';
+        }
+      }
     });
   });
 }
 
 /**
- * ⚙️ 曲一覧・追加・削除モーダル（一覧から連続削除＆アーカイブ曲の再表示に対応）
+ * ⚙️ 曲一覧・追加・削除モーダル（一覧から連続削除＆非表示曲のワンタップ再表示に対応）
  */
 function openSongManagerModal() {
   let pendingDeleteId = '';
@@ -1007,7 +1140,7 @@ function openSongManagerModal() {
         const isArchived = s.active === false;
         const isConfirming = pendingDeleteId === s.id;
         return `
-          <div class="p-3 rounded-2xl ${isConfirming ? 'bg-rose-50 border-rose-300' : (isArchived ? 'bg-slate-100 opacity-75 border-slate-200' : 'bg-slate-50 border-slate-200')} border space-y-2">
+          <div class="p-3 rounded-2xl ${isConfirming ? 'bg-rose-50 border-rose-300' : (isArchived ? 'bg-slate-100 opacity-80 border-slate-200' : 'bg-slate-50 border-slate-200')} border space-y-2">
             <div class="flex items-center justify-between gap-2">
               <div class="min-w-0">
                 <div class="flex items-center gap-1 flex-wrap">
@@ -1015,23 +1148,42 @@ function openSongManagerModal() {
                   ${at.suiteName ? `<span class="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-900 text-[9px] font-extrabold">📚 ${esc(at.suiteName)}${at.suiteOrder ? ` #${at.suiteOrder}` : ''}</span>` : ''}
                   ${acc ? `<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[9px] font-extrabold">${esc(acc)}</span>` : ''}
                 </div>
-                <p class="text-xs font-extrabold text-slate-900 truncate mt-0.5">${esc(s.title)}</p>
+                <p class="text-xs font-extrabold text-slate-900 break-words mt-0.5">${esc(s.title)}</p>
                 <p class="text-[10px] text-slate-500 truncate">${esc(getSongParts(s).join('・'))}</p>
               </div>
               <div class="flex items-center gap-1 shrink-0">
+                ${(isArchived && canManage) ? `<button type="button" data-sm-restore="${esc(s.id)}" class="sm-restore-btn px-2 py-1 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[10px] font-extrabold">再表示</button>` : ''}
                 <button type="button" data-sm-ed="${esc(s.id)}" class="sm-ed-btn px-2.5 py-1 rounded-xl bg-white border border-slate-300 text-slate-800 text-[10px] font-extrabold">編集</button>
                 ${canManage ? `<button type="button" data-sm-del="${esc(s.id)}" class="sm-del-btn px-2 py-1 rounded-xl ${isConfirming ? 'bg-slate-200 text-slate-700' : 'bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700'} text-[10px] font-extrabold">${isConfirming ? '戻す' : '🗑️ 削除'}</button>` : ''}
               </div>
             </div>
             ${isConfirming ? `
               <div class="pt-1.5 border-t border-rose-200 flex items-center justify-between gap-2">
-                <span class="text-[10px] font-extrabold text-rose-800">『${esc(s.title)}』を完全に削除しますか？</span>
+                <span class="text-[10px] font-extrabold text-rose-800 break-words">『${esc(s.title)}』を完全に削除しますか？</span>
                 <button type="button" data-sm-del-exec="${esc(s.id)}" class="sm-del-exec-btn px-3 py-1 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-extrabold shrink-0 shadow-sm">本当に削除する</button>
               </div>
             ` : ''}
           </div>
         `;
       }).join('');
+
+      listWrap.querySelectorAll('.sm-restore-btn').forEach(b => b.addEventListener('click', async () => {
+        if (!sb) return;
+        const target = (db.songs || []).find(s => s.id === b.dataset.smRestore);
+        if (!target) return;
+        b.disabled = true;
+        const { error } = await sb.from('songs').update({ active: true, updated_at: new Date().toISOString() }).eq('id', target.id);
+        if (error) {
+          b.disabled = false;
+          showToast(error.message, 'error');
+          return;
+        }
+        target.active = true;
+        ui.selectedSongId = target.id;
+        drawList();
+        renderView();
+        showToast(`🎼『${target.title}』を再表示しました`, 'success');
+      }));
 
       listWrap.querySelectorAll('.sm-ed-btn').forEach(b => b.addEventListener('click', () => {
         const target = (db.songs || []).find(s => s.id === b.dataset.smEd);
@@ -1073,4 +1225,5 @@ window.ChoirViews.songs = {
   render: renderSongsView,
   bind: bindSongsEvents
 };
+// ============================================================================
 // End of js/songs_events.js
