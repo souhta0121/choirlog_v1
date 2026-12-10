@@ -1,22 +1,56 @@
 <!DOCTYPE html>
-<!-- ChoirLog Web Application v17 -->
+<!-- ChoirLog Web Application v18 -->
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <title>ChoirLog｜合唱部 練習・運営アプリ</title>
+
+  <!-- CDNや各JSモジュールの読込失敗・構文エラー・非同期エラーを最初から捕捉する初期フック -->
+  <script>
+    window.__choirBootErrors = [];
+    window.__recordChoirError = function (msg) {
+      if (!msg) return;
+      if (window.__choirBootErrors.indexOf(msg) === -1) {
+        window.__choirBootErrors.push(msg);
+      }
+      if (typeof window.__renderChoirBootErrors === 'function') {
+        window.__renderChoirBootErrors();
+      }
+    };
+    window.addEventListener('error', function (e) {
+      if (e && e.target && e.target !== window) {
+        if (e.target.tagName === 'SCRIPT') {
+          window.__recordChoirError('スクリプトファイルが見つからないか読み込めません: ' + (e.target.getAttribute('src') || '不明'));
+        }
+        return;
+      }
+      var src = (e && e.filename) ? e.filename.split('/').slice(-2).join('/') : '';
+      var loc = src ? '[' + src + ':' + (e.lineno || 0) + '] ' : '';
+      window.__recordChoirError(loc + ((e && e.message) ? e.message : 'スクリプトエラーが発生しました'));
+    }, true);
+    window.addEventListener('unhandledrejection', function (e) {
+      var reason = e && e.reason;
+      var msg = (reason && reason.message) ? reason.message : String(reason || '非同期処理エラーが発生しました');
+      window.__recordChoirError('[非同期エラー] ' + msg);
+    });
+  </script>
+
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          colors: { navy: { 800: '#1e293b', 900: '#0f172a', 950: '#090e1a' } }
+    if (window.tailwind) {
+      tailwind.config = {
+        theme: {
+          extend: {
+            colors: { navy: { 800: '#1e293b', 900: '#0f172a', 950: '#090e1a' } }
+          }
         }
-      }
-    };
+      };
+    }
   </script>
   <style>
     body {
@@ -26,6 +60,16 @@
     }
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+    .modal-max-h {
+      max-height: calc(100vh - 2rem);
+      max-height: calc(100dvh - 2rem);
+    }
+    .pb-safe-nav {
+      padding-bottom: calc(0.375rem + env(safe-area-inset-bottom, 0px));
+    }
+    .pb-safe-main {
+      padding-bottom: calc(6rem + env(safe-area-inset-bottom, 0px));
+    }
     @keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
     .animate-fade { animation: fadeIn 0.16s ease-out forwards; }
     @keyframes pulseRec { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
@@ -157,7 +201,7 @@
           アカウント作成は完了しています。最後に部員合言葉（顧問の先生は顧問パスワード）を入力して有効化してください。
         </div>
         <div class="relative">
-          <input id="act-passcode" type="password" required placeholder="部員合言葉 / 顧問パスワードを入力" class="w-full pl-3.5 pr-11 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-semibold">
+          <input id="act-passcode" type="password" autocomplete="off" required placeholder="部員合言葉 / 顧問パスワードを入力" class="w-full pl-3.5 pr-11 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-semibold">
           <button type="button" data-toggle-pw="act-passcode" class="pw-eye-btn absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-xl text-slate-500 hover:bg-slate-200/70 flex items-center justify-center text-sm" aria-label="表示切替">👁️</button>
         </div>
         <input id="act-nick" type="text" maxlength="16" placeholder="表示名（例：佐藤 / 顧問）" class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-semibold">
@@ -191,11 +235,11 @@
       </div>
     </header>
 
-    <main id="main-root" class="flex-1 w-full max-w-lg mx-auto px-3.5 pt-3.5 pb-24"></main>
+    <main id="main-root" class="flex-1 w-full max-w-lg mx-auto px-3.5 pt-3.5 pb-24 pb-safe-main"></main>
 
-    <!-- ボトムナビゲーション -->
+    <!-- ボトムナビゲーション（iPhoneホームバー重なり防止のセーフエリア対応） -->
     <nav class="fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur border-t border-slate-200 shadow-lg">
-      <div class="max-w-lg mx-auto grid grid-cols-5 px-1 py-1.5">
+      <div class="max-w-lg mx-auto grid grid-cols-5 px-1 pt-1.5 pb-safe-nav">
         <button type="button" data-nav="today" class="nav-btn flex flex-col items-center py-1 rounded-xl text-[10px] font-extrabold"><span class="text-base leading-none">🏠</span><span class="mt-0.5">今日</span></button>
         <button type="button" data-nav="record" class="nav-btn flex flex-col items-center py-1 rounded-xl text-[10px] font-extrabold"><span class="text-base leading-none">✏️</span><span class="mt-0.5">つぶやく</span></button>
         <button type="button" data-nav="voices" class="nav-btn flex flex-col items-center py-1 rounded-xl text-[10px] font-extrabold"><span class="text-base leading-none">💭</span><span class="mt-0.5">みんな</span></button>
@@ -225,15 +269,26 @@
 
   <!-- 汎用モーダル -->
   <div id="modal-overlay" class="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm hidden items-center justify-center p-3 sm:p-4 overflow-y-auto">
-    <div id="modal-box" style="max-height: calc(100dvh - 2rem);" class="w-full max-w-md bg-white rounded-3xl p-4 sm:p-5 shadow-2xl max-h-[calc(100vh-2rem)] overflow-y-auto overscroll-contain my-auto animate-fade">
+    <div id="modal-box" class="w-full max-w-md bg-white rounded-3xl p-4 sm:p-5 shadow-2xl modal-max-h overflow-y-auto overscroll-contain my-auto animate-fade">
       <div id="modal-body"></div>
     </div>
   </div>
 
-  <!-- トースト通知 -->
-  <div id="toast-wrap" class="fixed top-16 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-sm pointer-events-none flex flex-col gap-2"></div>
+  <!-- トースト通知（モーダルや認証画面より常に手前に出るよう z-[60] に設定） -->
+  <div id="toast-wrap" class="fixed top-16 left-1/2 -translate-x-1/2 z-[60] w-[92%] max-w-sm pointer-events-none flex flex-col gap-2"></div>
 
-  <!-- 起動中ローダー ＆ スクリプト読込エラー自己診断表示 -->
+  <!-- 最前面エラー診断バナー（ログイン画面が開いた後でもJSエラーが隠れず確認できる） -->
+  <div id="boot-error-banner" class="fixed top-3 left-1/2 -translate-x-1/2 z-[70] w-[94%] max-w-md hidden">
+    <div class="p-3.5 rounded-2xl bg-rose-50 border-2 border-rose-300 shadow-xl space-y-2">
+      <div class="flex items-center justify-between gap-2">
+        <p class="text-xs font-extrabold text-rose-900">⚠️ プログラムの読み込み・構文エラー</p>
+        <button type="button" id="boot-error-close-btn" class="px-2 py-0.5 rounded-lg bg-white border border-rose-200 text-[10px] font-extrabold text-rose-700">閉じる</button>
+      </div>
+      <pre id="boot-error-banner-text" class="p-2 rounded-xl bg-white border border-rose-200 text-[11px] font-bold text-rose-700 whitespace-pre-wrap break-all max-h-40 overflow-y-auto"></pre>
+    </div>
+  </div>
+
+  <!-- 起動中ローダー -->
   <div id="boot-status" class="fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-100">
     <div class="w-full max-w-sm p-5 rounded-3xl bg-white border border-slate-200 shadow-sm text-center space-y-2">
       <p id="boot-status-title" class="text-xs font-extrabold text-slate-700">🎼 ChoirLog を起動しています…</p>
@@ -242,36 +297,50 @@
   </div>
 
   <script>
-    window.__choirBootErrors = [];
-    window.addEventListener('error', function (e) {
-      if (e && e.target && e.target !== window) {
-        if (e.target.tagName !== 'SCRIPT') return;
-      }
+    window.__renderChoirBootErrors = function () {
+      if (!window.__choirBootErrors || !window.__choirBootErrors.length) return;
+      var joined = window.__choirBootErrors.join('\n');
       var box = document.getElementById('boot-status-err');
       var title = document.getElementById('boot-status-title');
-      var src = (e && e.filename) ? e.filename.split('/').slice(-2).join('/') : '';
-      var msg = (e && e.message) ? (src ? '[' + src + ':' + (e.lineno || 0) + '] ' : '') + e.message : 'スクリプトの読み込みに失敗しました';
-      if (e && e.target && e.target.tagName === 'SCRIPT') {
-        msg = 'スクリプトファイルが見つからないか読み込めません: ' + (e.target.getAttribute('src') || '');
-      }
-      window.__choirBootErrors.push(msg);
+      var banner = document.getElementById('boot-error-banner');
+      var bannerText = document.getElementById('boot-error-banner-text');
       if (title) title.textContent = '⚠️ プログラムの読み込みエラー';
       if (box) {
-        box.textContent = window.__choirBootErrors.join('\n');
+        box.textContent = joined;
         box.classList.remove('hidden');
       }
-    }, true);
+      if (banner && bannerText) {
+        bannerText.textContent = joined;
+        banner.classList.remove('hidden');
+      }
+    };
+    document.getElementById('boot-error-close-btn')?.addEventListener('click', function () {
+      document.getElementById('boot-error-banner')?.classList.add('hidden');
+    });
+    // すでに<head>内で記録されたエラーがあれば即表示
+    window.__renderChoirBootErrors();
+    // 6秒経過しても認証画面・本体画面のどちらも開かない場合のスタック検知
+    setTimeout(function () {
+      var bootEl = document.getElementById('boot-status');
+      var authEl = document.getElementById('auth-gate');
+      var appEl = document.getElementById('app-shell');
+      if (bootEl && !bootEl.classList.contains('hidden') &&
+          authEl && authEl.classList.contains('hidden') &&
+          appEl && appEl.classList.contains('hidden')) {
+        window.__recordChoirError('アプリの初期化が完了しませんでした（js/app.js または js/core.js の構文エラー・通信状態を確認してください）');
+      }
+    }, 6000);
   </script>
 
   <!-- ==================== JavaScript モジュール群 ==================== -->
-  <script src="js/core.js?v=17"></script>
-  <script src="js/absence_advisor.js?v=17"></script>
-  <script src="js/events.js?v=17"></script>
-  <script src="js/songs_events.js?v=17"></script>
-  <script src="js/record_diary.js?v=17"></script>
-  <script src="js/today_plans.js?v=17"></script>
-  <script src="js/exercise_part.js?v=17"></script>
-  <script src="js/library.js?v=17"></script>
-  <script src="js/app.js?v=17"></script>
+  <script src="js/core.js?v=18"></script>
+  <script src="js/absence_advisor.js?v=18"></script>
+  <script src="js/events.js?v=18"></script>
+  <script src="js/songs_events.js?v=18"></script>
+  <script src="js/record_diary.js?v=18"></script>
+  <script src="js/today_plans.js?v=18"></script>
+  <script src="js/exercise_part.js?v=18"></script>
+  <script src="js/library.js?v=18"></script>
+  <script src="js/app.js?v=18"></script>
 </body>
 </html>
