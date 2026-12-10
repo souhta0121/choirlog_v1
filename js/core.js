@@ -80,6 +80,8 @@ const db = {
   events: [],
   eventsInitialized: false,
   voiceLibrary: [],
+  songDatabase: [],
+  songDatabaseInitialized: false,
   dailyPlans: {},
   exercises: {},
   catalog: [],
@@ -147,6 +149,16 @@ const ui = {
   libOnlyPinned: false,
   libQuery: '',
   playingLibId: '',
+  repQuery: '',
+  repUsage: 'all',
+  repVoicing: 'all',
+  repAccomp: 'all',
+  repComposer: '',
+  repOnlySheet: false,
+  repOnlyPracticeAudio: false,
+  repOnlyRefAudio: false,
+  repSort: 'default',
+  playingRepId: '',
   drawerOpenGroup: ''
 };
 
@@ -177,6 +189,8 @@ function resetSessionState() {
   db.events = [];
   db.eventsInitialized = false;
   db.voiceLibrary = [];
+  db.songDatabase = [];
+  db.songDatabaseInitialized = false;
   db.dailyPlans = {};
   db.exercises = {};
   db.catalog = [];
@@ -237,6 +251,16 @@ function resetSessionState() {
   ui.libOnlyPinned = false;
   ui.libQuery = '';
   ui.playingLibId = '';
+  ui.repQuery = '';
+  ui.repUsage = 'all';
+  ui.repVoicing = 'all';
+  ui.repAccomp = 'all';
+  ui.repComposer = '';
+  ui.repOnlySheet = false;
+  ui.repOnlyPracticeAudio = false;
+  ui.repOnlyRefAudio = false;
+  ui.repSort = 'default';
+  ui.playingRepId = '';
   ui.drawerOpenGroup = '';
 }
 
@@ -366,6 +390,8 @@ async function loadAllData() {
     db.events = [];
     db.eventsInitialized = false;
     db.voiceLibrary = [];
+    db.songDatabase = [];
+    db.songDatabaseInitialized = false;
     db.songAttrs = {};
     db.driveGasUrl = '';
 
@@ -378,6 +404,10 @@ async function loadAllData() {
       db.eventsInitialized = true;
     }
     if (Array.isArray(metaMap.voice_library)) db.voiceLibrary = metaMap.voice_library;
+    if (Array.isArray(metaMap.song_database)) {
+      db.songDatabase = metaMap.song_database;
+      db.songDatabaseInitialized = true;
+    }
     if (metaMap.song_attrs && typeof metaMap.song_attrs === 'object' && !Array.isArray(metaMap.song_attrs)) {
       db.songAttrs = metaMap.song_attrs;
     }
@@ -494,6 +524,45 @@ async function mutateVoiceLibraryInSupabase(mutator) {
   const baseList = Array.isArray(latest) ? latest : (Array.isArray(db.voiceLibrary) ? db.voiceLibrary : []);
   const nextList = mutator([...baseList]);
   await saveVoiceLibraryToSupabase(nextList);
+}
+
+/**
+ * 楽曲データベース（デジタル書庫）一覧を取得する（DB未保存時は初期収録147曲を返す）
+ */
+function getSongDatabaseList() {
+  if (db.songDatabaseInitialized && Array.isArray(db.songDatabase)) {
+    return db.songDatabase;
+  }
+  return Array.isArray(window.DEFAULT_SONG_DATABASE) ? window.DEFAULT_SONG_DATABASE : [];
+}
+
+/**
+ * 楽曲データベース（デジタル書庫）を app_meta(song_database) へ保存する（顧問専用）
+ */
+async function saveSongDatabaseToSupabase(nextList) {
+  if (!sb) throw new Error('データベース未接続です');
+  const safeList = Array.isArray(nextList) ? nextList : [];
+  const { error } = await sb.from('app_meta').upsert({
+    key: 'song_database',
+    value: safeList,
+    updated_at: new Date().toISOString()
+  });
+  if (error) throw error;
+  db.songDatabase = safeList;
+  db.songDatabaseInitialized = true;
+}
+
+/**
+ * 楽曲データベース（デジタル書庫）を最新の app_meta(song_database) とマージして追加・更新・削除する
+ */
+async function mutateSongDatabaseInSupabase(mutator) {
+  if (!sb) throw new Error('データベース未接続です');
+  const latest = await fetchLatestAppMetaValue('song_database', null);
+  const baseList = Array.isArray(latest)
+    ? latest
+    : getSongDatabaseList().map(item => ({ ...item }));
+  const nextList = mutator([...baseList]);
+  await saveSongDatabaseToSupabase(nextList);
 }
 
 // ----------------------------------------------------------------------------

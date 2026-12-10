@@ -84,12 +84,13 @@ function renderSongsView() {
         <p class="text-2xl">🎼</p>
         <p class="text-xs font-extrabold text-slate-700">現在取り組み中の曲が登録されていません</p>
         ${archivedCount > 0 ? `<p class="text-[11px] font-bold text-slate-500">※非表示中の曲が ${archivedCount}曲 あります（「⚙️ 曲一覧・削除」から再表示できます）</p>` : ''}
-        ${canEditPartPlan() ? `
-          <div class="flex justify-center gap-2 flex-wrap">
+        <div class="flex justify-center gap-2 flex-wrap">
+          <button type="button" data-jump-tab="repertoire" class="jump-tab-btn px-4 py-2 rounded-2xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-extrabold shadow-sm">🗄️ 楽曲データベース（書庫）から探す</button>
+          ${canEditPartPlan() ? `
             <button type="button" id="empty-add-song-btn" class="px-4 py-2 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm">＋ 新しい曲を追加する</button>
             <button type="button" id="open-song-mgr-btn" class="px-3 py-2 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold">⚙️ 曲一覧・削除</button>
-          </div>
-        ` : ''}
+          ` : ''}
+        </div>
       </div>
     `;
   }
@@ -97,6 +98,9 @@ function renderSongsView() {
   const songEvents = typeof getEventsForSong === 'function' ? getEventsForSong(song.id) : [];
   const songAttrs = getSongAttrs(song.id);
   const accLabel = formatAccompanimentLabel(songAttrs.accompaniment);
+  const linkedReps = typeof findRepertoireEntriesForSong === 'function' ? findRepertoireEntriesForSong(song) : [];
+  const repFolderUrl = linkedReps.find(x => x.folderUrl)?.folderUrl || '';
+  const repRefUrl = linkedReps.find(x => x.referenceUrl)?.referenceUrl || '';
   const sameSuiteSongs = songAttrs.suiteName
     ? sortSongsBySuite(allActiveSongs.filter(s => getSongAttrs(s.id).suiteName === songAttrs.suiteName))
     : [];
@@ -201,11 +205,12 @@ function renderSongsView() {
         <section class="bg-white rounded-3xl border border-slate-200 p-3.5 md:p-4 space-y-2.5 shadow-sm">
           <div class="flex items-center justify-between gap-2 flex-wrap">
             <span class="text-xs font-extrabold text-slate-800">🎼 曲を選ぶ（取り組み中 ${allActiveSongs.length}曲${archivedCount ? `・非表示${archivedCount}` : ''}）</span>
-            <div class="flex items-center gap-1.5">
+            <div class="flex items-center gap-1.5 flex-wrap">
               <div class="inline-flex bg-slate-100 p-0.5 rounded-xl">
                 <button type="button" data-song-sort="suite" class="song-sort-btn px-2 py-1 rounded-lg text-[10px] font-extrabold ${sortMode === 'suite' ? 'bg-white text-indigo-700 shadow-sm' : 'text-slate-500'}">📚 組曲順</button>
                 <button type="button" data-song-sort="flat" class="song-sort-btn px-2 py-1 rounded-lg text-[10px] font-extrabold ${sortMode === 'flat' ? 'bg-white text-navy-900 shadow-sm' : 'text-slate-500'}">📋 一覧</button>
               </div>
+              <button type="button" data-jump-tab="repertoire" class="jump-tab-btn px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-extrabold">🗄️ 楽曲DB</button>
               ${canEditPartPlan() ? `<button type="button" id="open-song-mgr-btn" class="px-2.5 py-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[10px] font-extrabold">⚙️ 曲の追加・削除</button>` : ''}
             </div>
           </div>
@@ -293,9 +298,28 @@ function renderSongsView() {
               }).join('')}
             </div>
           ` : ''}
+          ${linkedReps.length ? `
+            <div class="pt-1.5 border-t border-white/10 flex items-center gap-1.5 flex-wrap">
+              <span class="text-[10px] font-bold text-indigo-300">🗄️ デジタル書庫：</span>
+              ${repFolderUrl ? `
+                <a href="${esc(repFolderUrl)}" target="_blank" rel="noopener noreferrer"
+                  class="px-2.5 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-navy-950 text-[10px] font-extrabold transition">
+                  📁 楽譜・音源フォルダ ↗
+                </a>
+              ` : ''}
+              ${repRefUrl ? `
+                <a href="${esc(repRefUrl)}" target="_blank" rel="noopener noreferrer"
+                  class="px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[10px] font-extrabold transition">
+                  ▶️ 参考音源 ↗
+                </a>
+              ` : ''}
+              <button type="button" id="jump-song-rep-btn"
+                class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-indigo-100 text-[10px] font-extrabold transition">
+                🗄️ 書庫詳細を見る ›
+              </button>
+            </div>
+          ` : ''}
         </section>
-
-        <!-- モバイル・タブレット縦画面用：自分の担当パート選択 -->
         ${!isAdvisor() ? `
           <section class="lg:hidden bg-white rounded-3xl border border-slate-200 p-3.5 space-y-2 shadow-sm">
             <div class="flex items-center justify-between gap-2">
@@ -454,6 +478,21 @@ function bindSongsEvents() {
 
   document.getElementById('edit-cur-song-btn')?.addEventListener('click', () => {
     if (song) openSongFormModal(song);
+  });
+
+  document.getElementById('jump-song-rep-btn')?.addEventListener('click', () => {
+    if (!song) return;
+    ui.repUsage = 'all';
+    ui.repVoicing = 'all';
+    ui.repAccomp = 'all';
+    ui.repComposer = '';
+    ui.repOnlySheet = false;
+    ui.repOnlyPracticeAudio = false;
+    ui.repOnlyRefAudio = false;
+    ui.repQuery = song.title || '';
+    ui.tab = 'repertoire';
+    renderView();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   });
 
   // 自分の曲別担当パート保存（再タップで未選択へ戻せる＆連打保護）
@@ -870,28 +909,39 @@ async function deleteSongCompletely(targetSong) {
 /**
  * 🎼 曲・組曲属性・使用パート編成 追加／編集モーダル
  */
-function openSongFormModal(existingSong, onDone) {
-  let workingParts = existingSong ? [...getSongParts(existingSong)] : ['ソプラノ', 'アルト', 'テノール', 'バス'];
+function openSongFormModal(existingSong, onDone, prefill = null) {
+  let workingParts = existingSong
+    ? [...getSongParts(existingSong)]
+    : (Array.isArray(prefill?.parts) && prefill.parts.length ? [...prefill.parts] : ['ソプラノ', 'アルト', 'テノール', 'バス']);
   let showExtraGroups = workingParts.some(p => p.includes('メゾ') || p.includes('バリトン'));
   const isActiveSong = existingSong ? existingSong.active !== false : true;
-  const curAttrs = existingSong ? getSongAttrs(existingSong.id) : { suiteName: '', suiteOrder: null, lyricist: '', accompaniment: '' };
+  const curAttrs = existingSong
+    ? getSongAttrs(existingSong.id)
+    : {
+        suiteName: String(prefill?.suiteName || '').trim(),
+        suiteOrder: Number(prefill?.suiteOrder) > 0 ? Number(prefill.suiteOrder) : null,
+        lyricist: String(prefill?.lyricist || '').trim(),
+        accompaniment: String(prefill?.accompaniment || '').trim()
+      };
+  const initTitle = existingSong ? (existingSong.title || '') : (prefill?.title || '');
+  const initComposer = existingSong ? (existingSong.composer || '') : (prefill?.composer || '');
   const existingSuites = getAllSuiteNames();
 
   openModal(`
     <div class="space-y-3">
       <div class="flex items-center justify-between">
-        <h2 class="text-sm font-extrabold text-slate-900">${existingSong ? '✏️ 曲・組曲属性・パート編成の編集' : '🎼 新しい曲を追加'}</h2>
+        <h2 class="text-sm font-extrabold text-slate-900">${existingSong ? '✏️ 曲・組曲属性・パート編成の編集' : (prefill ? '🗄️ 書庫から練習中の曲として採用' : '🎼 新しい曲を追加')}</h2>
         <button type="button" data-close-modal="1" class="w-8 h-8 rounded-full bg-slate-100 font-bold">×</button>
       </div>
 
       <form id="song-modal-form" class="space-y-2.5">
-        <input id="sf-title" type="text" required value="${esc(existingSong?.title || '')}" placeholder="曲名 *（例：雨 / 信じる）"
+        <input id="sf-title" type="text" required value="${esc(initTitle)}" placeholder="曲名 *（例：雨 / 信じる）"
           class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
 
         <div class="grid grid-cols-2 gap-1.5">
           <input id="sf-lyricist" type="text" value="${esc(curAttrs.lyricist || '')}" placeholder="作詩（任意）"
             class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
-          <input id="sf-comp" type="text" value="${esc(existingSong?.composer || '')}" placeholder="作曲（例：髙田三郎）"
+          <input id="sf-comp" type="text" value="${esc(initComposer)}" placeholder="作曲（例：髙田三郎）"
             class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
         </div>
 

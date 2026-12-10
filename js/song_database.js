@@ -1,0 +1,3370 @@
+/** ChoirLog Song Database (Digital Archive) Module */
+// ============================================================================
+// ChoirLog 機能モジュール⑥：楽曲データベース（デジタル書庫・選曲DB）[v19]
+// ============================================================================
+// 配置先：js/song_database.js
+// ・閲覧／多軸検索／参考音源試聴／Drive楽譜フォルダ起動：部員全員が利用可能
+// ・楽曲の追加／編集／削除／CSV・スプレッドシート一括取込：顧問専用（isAdvisor()）
+// ============================================================================
+
+window.ChoirViews = window.ChoirViews || {};
+
+// ----------------------------------------------------------------------------
+// 1. 初期収録データ（合唱部デジタル書庫 147曲）
+// ----------------------------------------------------------------------------
+window.DEFAULT_SONG_DATABASE = [
+  {
+    "id": "rep_001",
+    "usage": "アンサンブル",
+    "voicing": "女声",
+    "title": "鴎",
+    "composer": "木下牧子",
+    "duration": "3:20",
+    "note": "4声",
+    "folderUrl": "https://drive.google.com/drive/folders/13oER_VmAvUOhe3LQ21YVqkNgc-LX6ar9?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "〇",
+    "referenceUrl": "https://youtu.be/ilIYzWG8APc?si=avG9c4OkSokQ7XJN"
+  },
+  {
+    "id": "rep_002",
+    "usage": "アンサンブル",
+    "voicing": "混声",
+    "title": "鴎",
+    "composer": "木下牧子",
+    "duration": "3:20",
+    "note": "",
+    "folderUrl": "https://drive.google.com/drive/folders/1a8FhX9fJ8TJw_6jfENGZsEIaqgLaEhgi?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "△（一部あり）",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_003",
+    "usage": "アンサンブル",
+    "voicing": "女声",
+    "title": "みえないはばたき",
+    "composer": "信長貴富",
+    "duration": "2:20",
+    "note": "",
+    "folderUrl": "https://drive.google.com/drive/folders/13g7RrN7jeCF3NP3BSwGXhpFyjMO4Th5j?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "〇",
+    "referenceUrl": "https://www.youtube.com/watch?v=pM5vJomqS-g&list=RDpM5vJomqS-g&start_radio=1"
+  },
+  {
+    "id": "rep_004",
+    "usage": "アンサンブル/コンクール",
+    "voicing": "女声",
+    "title": "Miserere",
+    "composer": "Eva Ugalde",
+    "duration": "4:20",
+    "note": "埼玉芸総 2026冬関東\n早稲田女子 2025夏 関東\n最大8声、約20人程度は必須\nトロサール国際合唱コンクール課題曲",
+    "folderUrl": "https://drive.google.com/drive/folders/12SAFQoSBrhqKbBu4WnbuUatTccIJvDxV?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/5rYuUfYNQQQ?si=fIHylTMoZtqOtz4_"
+  },
+  {
+    "id": "rep_005",
+    "usage": "アンサンブル",
+    "voicing": "女声",
+    "title": "にじいろの魚",
+    "composer": "木下牧子",
+    "duration": "3:20",
+    "note": "",
+    "folderUrl": "https://drive.google.com/drive/folders/1p2UOu1EaKJpR32EfCptcoHLcjtolcjkq?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "〇",
+    "referenceUrl": "https://youtu.be/cefIotfxKcU?si=H-wdw4-IiWCozB0k"
+  },
+  {
+    "id": "rep_006",
+    "usage": "アンサンブル/コンクール",
+    "voicing": "女声",
+    "title": "逝く夏の歌",
+    "composer": "信長貴富",
+    "duration": "3:40",
+    "note": "５パート（本来は６）\n2022冬？関東",
+    "folderUrl": "https://drive.google.com/drive/folders/1lCr9mRryRIRiWDSbSXoo8guTkO54SFmx?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "〇",
+    "referenceUrl": "https://www.youtube.com/watch?v=pHJwcXUa5aA&list=RDpHJwcXUa5aA&start_radio=1"
+  },
+  {
+    "id": "rep_007",
+    "usage": "アンサンブル",
+    "voicing": "混声",
+    "title": "Ⅳ 花と画家（「そのあと」より）",
+    "composer": "上田真樹",
+    "duration": "3:30",
+    "note": "2026 弥栄校外",
+    "folderUrl": "https://drive.google.com/drive/folders/1pEstCdgTu2S6PJ63CmhmSeEgi6wqFrrv?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/GmbI0f8w2H4?si=JDnZqFuRfca7sd3V&t=436"
+  },
+  {
+    "id": "rep_008",
+    "usage": "アンサンブル",
+    "voicing": "混声",
+    "title": "Ⅰ.はる（「そのあと」より）",
+    "composer": "上田真樹",
+    "duration": "2:40",
+    "note": "",
+    "folderUrl": "https://drive.google.com/drive/folders/1pEstCdgTu2S6PJ63CmhmSeEgi6wqFrrv?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/GmbI0f8w2H4?si=M2yFaTEN_hc6YGS1&t=2"
+  },
+  {
+    "id": "rep_009",
+    "usage": "コンクール",
+    "voicing": "混声、ピアノ",
+    "title": "風のうた",
+    "composer": "三宅悠太",
+    "duration": "6:00",
+    "note": "2023高文連\n最初にボカリーゼあり。除くと5:00",
+    "folderUrl": "https://drive.google.com/drive/folders/1fpihTSoKDh3f2m34F3Yt1nmaju0LmZRi?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": "https://www.youtube.com/watch?v=V1f4eHVw7W4&list=RDV1f4eHVw7W4&start_radio=1"
+  },
+  {
+    "id": "rep_010",
+    "usage": "コンクール",
+    "voicing": "女声、ピアノ",
+    "title": "風のうた",
+    "composer": "三宅悠太",
+    "duration": "6:00",
+    "note": "2025武庫川（全国A）\n2025坂出（全国B）\n最初にボカリーゼあり。除くと5:00",
+    "folderUrl": "",
+    "sheetStatus": "available",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_011",
+    "usage": "コンクール〇",
+    "voicing": "混声、ピアノ",
+    "title": "明るさ",
+    "composer": "土田豊貴",
+    "duration": "5:10",
+    "note": "2024夏",
+    "folderUrl": "https://drive.google.com/drive/folders/1-yRxqVvaRV9SV2ZPJVZYnpPCvbI20boc?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": "https://www.youtube.com/watch?v=5BSS01mjsk4&list=RD5BSS01mjsk4&start_radio=1"
+  },
+  {
+    "id": "rep_012",
+    "usage": "",
+    "voicing": "混声、ピアノ",
+    "title": "原文 国破れて山河在り （超訳恋愛詩集Ⅰ）",
+    "composer": "信長貴富",
+    "duration": "",
+    "note": "",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_013",
+    "usage": "",
+    "voicing": "混声、ピアノ",
+    "title": "超訳 国破れて山河あり（超訳恋愛詩集Ⅰ）",
+    "composer": "信長貴富",
+    "duration": "",
+    "note": "",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_014",
+    "usage": "",
+    "voicing": "混声、ピアノ",
+    "title": "原文 夜露のように消え失せろ （「超訳 恋愛詩集１より」）",
+    "composer": "信長貴富",
+    "duration": "2:50",
+    "note": "",
+    "folderUrl": "",
+    "sheetStatus": "available",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/jYJPDOZgny4?si=PuFdbAy_HED7o9kz"
+  },
+  {
+    "id": "rep_015",
+    "usage": "コンクール",
+    "voicing": "混声、ピアノ",
+    "title": "超訳 夜露のように消え失せろ（「超訳 恋愛詩集１より」）",
+    "composer": "信長貴富",
+    "duration": "5:00",
+    "note": "2025夏多摩 \n2025出雲北稜（全国）",
+    "folderUrl": "https://drive.google.com/drive/folders/1MhrHnupm1XfWHNmGiWmnVdiCkROXqiyQ?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/jYJPDOZgny4?si=ZA_jgymN2nCxSPOf&t=169"
+  },
+  {
+    "id": "rep_016",
+    "usage": "コンクール〇",
+    "voicing": "女声、ピアノ",
+    "title": "冬の底で",
+    "composer": "宮本正太郎",
+    "duration": "2:20",
+    "note": "2025大綱（全国中）\n変拍子を自分たちで練習できるか。１曲はとても短い",
+    "folderUrl": "https://drive.google.com/drive/folders/1k8_q-uewYYGbL4tLwd0sUE8tnH0DGsdt?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/0LZPfHmst6E?si=BoEUocJAdDiFLI4O"
+  },
+  {
+    "id": "rep_017",
+    "usage": "コンクール",
+    "voicing": "混声、ピアノ",
+    "title": "冬の底で",
+    "composer": "宮本正太郎",
+    "duration": "2:20",
+    "note": "2025伏見（全国中）\n2025専修大松戸（全国中）\n変拍子を自分たちで練習できるか。１曲はとても短い",
+    "folderUrl": "",
+    "sheetStatus": "available",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/qc1dhRqAWv0?si=KHQD_lq30NHSs-Jd"
+  },
+  {
+    "id": "rep_018",
+    "usage": "アンサンブル",
+    "voicing": "混声",
+    "title": "小さな空",
+    "composer": "武満徹",
+    "duration": "5:00",
+    "note": "",
+    "folderUrl": "https://drive.google.com/drive/folders/1_XwUSExBwZO4QP14JZ6SfqNNswkjCVQw?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/D3cnK19n_NE?si=wjqx21GSYdCOrYN3"
+  },
+  {
+    "id": "rep_019",
+    "usage": "愛唱歌",
+    "voicing": "",
+    "title": "ちゅーる",
+    "composer": "",
+    "duration": "",
+    "note": "伴奏譜のみ",
+    "folderUrl": "https://drive.google.com/drive/folders/1vDP1ClkmeIXxDClntE2hLm01HjB1ZGe1?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_020",
+    "usage": "愛唱歌",
+    "voicing": "",
+    "title": "アパラチ",
+    "composer": "",
+    "duration": "",
+    "note": "",
+    "folderUrl": "https://drive.google.com/drive/folders/1lpzcKMcup5PXJWoDFk--gYEBOii3-mle?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_021",
+    "usage": "愛唱歌",
+    "voicing": "",
+    "title": "swing",
+    "composer": "",
+    "duration": "",
+    "note": "",
+    "folderUrl": "https://drive.google.com/drive/folders/13MVG10tAF11t-gCAVL9R5-kirA-vzoY4?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "△（一部あり）",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_022",
+    "usage": "アンサンブル",
+    "voicing": "男声",
+    "title": "虹（いつからか野に立って）",
+    "composer": "木下牧子",
+    "duration": "3:00",
+    "note": "2025アンコン",
+    "folderUrl": "https://drive.google.com/drive/folders/1gaqUUlYnvEJXI2BuxyEVunnrl0KWH2bj?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/KSX0x0Uf_XM?si=hHKn0hoHDQLhgukI"
+  },
+  {
+    "id": "rep_023",
+    "usage": "アンサンブル",
+    "voicing": "女声",
+    "title": "リフレイン (等圧線）",
+    "composer": "信長貴富",
+    "duration": "5:00",
+    "note": "",
+    "folderUrl": "https://drive.google.com/drive/folders/1iZnL3nTYghyRCTB2WZe1gjjD4k-rDCJ4?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "〇",
+    "referenceUrl": "https://youtu.be/z3UAZL7Z9U0?si=iQ1LkqdUQfsLkGXM"
+  },
+  {
+    "id": "rep_024",
+    "usage": "",
+    "voicing": "女声",
+    "title": "たたえよ、シオン",
+    "composer": "土田豊貴",
+    "duration": "",
+    "note": "2025清泉（全国A）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_025",
+    "usage": "コンクール",
+    "voicing": "混声、ピアノ",
+    "title": "Ⅰ 恋唄・空 「こいうた」より",
+    "composer": "信長貴富",
+    "duration": "4:40",
+    "note": "2025松江北（全国A）",
+    "folderUrl": "",
+    "sheetStatus": "available",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/RvVL6YwMDwU?si=XU_5f0XefG9xya-b"
+  },
+  {
+    "id": "rep_026",
+    "usage": "",
+    "voicing": "混声",
+    "title": "ぼくの村は戦場だった",
+    "composer": "信長貴富",
+    "duration": "",
+    "note": "2025熊本合同（全国A）\n2025盛岡第四（全国A）\n講評で選曲が酷評。",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_027",
+    "usage": "",
+    "voicing": "女声",
+    "title": "火のツィテラ",
+    "composer": "コチャール",
+    "duration": "",
+    "note": "2025桜花（全国A）\n普段からハンガリー語に親しんでいると良い。",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_028",
+    "usage": "",
+    "voicing": "女声",
+    "title": "火へのオード",
+    "composer": "鈴木輝昭",
+    "duration": "",
+    "note": "2025帯広三条（全国A）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_029",
+    "usage": "",
+    "voicing": "女声",
+    "title": "さすらいおもいで",
+    "composer": "宮本正太郎",
+    "duration": "",
+    "note": "2025国府台（全国A）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_030",
+    "usage": "",
+    "voicing": "女声",
+    "title": "yes",
+    "composer": "信長貴富",
+    "duration": "",
+    "note": "2025豊島岡女子（全国A）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_031",
+    "usage": "",
+    "voicing": "女声",
+    "title": "女の肖像",
+    "composer": "高嶋みどり",
+    "duration": "",
+    "note": "2025豊島岡女子（全国A）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_032",
+    "usage": "",
+    "voicing": "女声",
+    "title": "さようならのように",
+    "composer": "信長貴富",
+    "duration": "",
+    "note": "2025必由館（全国A）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_033",
+    "usage": "",
+    "voicing": "女声",
+    "title": "太陽の娘",
+    "composer": "鈴木輝昭",
+    "duration": "",
+    "note": "2025安積黎明（全国A）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_034",
+    "usage": "△",
+    "voicing": "女声、ピアノ",
+    "title": "定点観測",
+    "composer": "宮本正太郎",
+    "duration": "4:30",
+    "note": "2025盛岡第四（全国A）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/PyrYAhRthVM?si=OmqGozXBh3M8PDFu"
+  },
+  {
+    "id": "rep_035",
+    "usage": "",
+    "voicing": "混声",
+    "title": "Ave Maria",
+    "composer": "ストラヴィンスキー",
+    "duration": "",
+    "note": "2025南昌みらい（全国A）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_036",
+    "usage": "",
+    "voicing": "混声",
+    "title": "「ミサ」/「古い詩文による歌」",
+    "composer": "ヒンデミット",
+    "duration": "",
+    "note": "2025南昌みらい（全国A）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_037",
+    "usage": "",
+    "voicing": "女声",
+    "title": "木とともに 人ともに",
+    "composer": "三善晃",
+    "duration": "",
+    "note": "2025日向学院（全国A）\n2025綾川（全国中）\n「無窮連祷」の副題。それを意味するピアノが脈々と弾かれているため、言葉だけでどう動かしたいかだけではなく、ピアノを感じられると良い。二度ほど山場がある。「くしゃみ」を実際に寄せる工夫も面白い。",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_038",
+    "usage": "コンクール",
+    "voicing": "女声、ピアノ",
+    "title": "「影絵」たましいのスケジュール",
+    "composer": "横山潤子",
+    "duration": "5:40",
+    "note": "2025仁愛女子（全国A）",
+    "folderUrl": "",
+    "sheetStatus": "available",
+    "practiceAudio": "",
+    "referenceUrl": "https://www.youtube.com/watch?v=v41k4VYnS-o&list=RDhdfZR2x6vzo&index=3"
+  },
+  {
+    "id": "rep_039",
+    "usage": "",
+    "voicing": "女声",
+    "title": "ガブリエラ・ミストラルの二つの詩",
+    "composer": "信長貴富",
+    "duration": "",
+    "note": "2025高知学芸（全国A）\n2025松山女子（全国B）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_040",
+    "usage": "△",
+    "voicing": "女声",
+    "title": "ひとめぐり",
+    "composer": "三宅悠太",
+    "duration": "",
+    "note": "2025大妻中野（全国B）\nレガート、カンタービレがポイント",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_041",
+    "usage": "",
+    "voicing": "混声",
+    "title": "どんな鳥も・・・",
+    "composer": "土田豊貴",
+    "duration": "",
+    "note": "2025鹿児島（全国B）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_042",
+    "usage": "",
+    "voicing": "混声",
+    "title": "ミサ・ブレヴィス”クワトロ・ラガッツィ”",
+    "composer": "千原英喜",
+    "duration": "",
+    "note": "2025埼玉栄（全国B）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_043",
+    "usage": "",
+    "voicing": "混声",
+    "title": "春と修羅",
+    "composer": "信長貴富",
+    "duration": "",
+    "note": "2025北海道科学（全国B）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_044",
+    "usage": "",
+    "voicing": "混声",
+    "title": "神の威厳",
+    "composer": "バーバー",
+    "duration": "",
+    "note": "2025岡山東（全国B）\n歌詞への感性を高める",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_045",
+    "usage": "難曲",
+    "voicing": "混声",
+    "title": "愛の天文学",
+    "composer": "土田豊貴",
+    "duration": "",
+    "note": "2025神戸大付属（全国B）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_046",
+    "usage": "",
+    "voicing": "混声",
+    "title": "五つの願い",
+    "composer": "三善晃",
+    "duration": "",
+    "note": "2025郡山（全国B）\nsmorz.は綺麗に",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_047",
+    "usage": "",
+    "voicing": "女声",
+    "title": "譚詩頌五花",
+    "composer": "鈴木輝昭",
+    "duration": "",
+    "note": "2025浦和第一（全国B）\npのオスティナートが聴きどころ",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_048",
+    "usage": "",
+    "voicing": "混声",
+    "title": "青いメッセージ",
+    "composer": "高嶋みどり",
+    "duration": "",
+    "note": "2025岡崎（全国B）\nC-durからのDes-durの変化が面白い",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_049",
+    "usage": "",
+    "voicing": "女声",
+    "title": "神経細胞",
+    "composer": "宮本正太郎",
+    "duration": "",
+    "note": "2025星野（全国B）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_050",
+    "usage": "",
+    "voicing": "女声",
+    "title": "神々の母に捧げる詩",
+    "composer": "信長貴富",
+    "duration": "",
+    "note": "2025清教（全国B）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_051",
+    "usage": "演奏会",
+    "voicing": "混声",
+    "title": "だいたい茜いろ",
+    "composer": "土田豊貴",
+    "duration": "",
+    "note": "2025安岡（全国中）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_052",
+    "usage": "難曲",
+    "voicing": "混声",
+    "title": "恋の色彩（全曲）",
+    "composer": "田畠佑一",
+    "duration": "",
+    "note": "迫力があって楽しいですが、\n難しいです。やるのは厳しい。",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/MC7nqfAny5Q?si=HC_8EcF-M2kKEARA"
+  },
+  {
+    "id": "rep_053",
+    "usage": "演奏会",
+    "voicing": "混声",
+    "title": "はる",
+    "composer": "信長貴富",
+    "duration": "",
+    "note": "",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_054",
+    "usage": "",
+    "voicing": "混声",
+    "title": "地球へのバラード",
+    "composer": "三善晃",
+    "duration": "",
+    "note": "2025郡山（全国中）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_055",
+    "usage": "",
+    "voicing": "混声",
+    "title": "５つの讃歌",
+    "composer": "ラインベルガー",
+    "duration": "",
+    "note": "2025郡山（全国中）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_056",
+    "usage": "難曲",
+    "voicing": "混声",
+    "title": "「鋸曳き唄」あやとりの記",
+    "composer": "荻久保和明",
+    "duration": "",
+    "note": "2025府中第四（全国中）\nこの学校の十八番。\n大人数かつ深い発声が必要。\n民謡的な要素が多い。\n固めの発声ができるとよい。",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/S_SFWnkLFLQ?si=TTklygwrPZAUVJM3"
+  },
+  {
+    "id": "rep_057",
+    "usage": "アンサンブル/コンクール",
+    "voicing": "混声",
+    "title": "Ⅰ．日ごとに　天草雅歌（第二集）",
+    "composer": "千原英喜",
+    "duration": "4:30",
+    "note": "2025府中第四（全国中）\n\n4度のハモリが多く、民謡的な印象\n難易度は思ったよりは高くない。\nのびやかに歌うことはできそう。\n男声が厚い必要がある。",
+    "folderUrl": "https://drive.google.com/drive/folders/1SUJ1VGO2bsGmYrF5OYprDwqWoQmIxJUo?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/p2nO0L0xC_Y?si=3JfbtGmqBCZ0cH4a"
+  },
+  {
+    "id": "rep_058",
+    "usage": "難曲",
+    "voicing": "混声",
+    "title": "Ⅱ．　鵠　天草雅歌（第二集）",
+    "composer": "千原英喜",
+    "duration": "",
+    "note": "",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_059",
+    "usage": "コンクール",
+    "voicing": "混声",
+    "title": "Ⅲ．さならずば　天草雅歌（第二集）",
+    "composer": "千原英喜",
+    "duration": "",
+    "note": "",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/vsH3_Vk09kk?si=Xj__Til5MLpKCws4"
+  },
+  {
+    "id": "rep_060",
+    "usage": "コンクール",
+    "voicing": "女声",
+    "title": "太陽は宇宙を飛び出した",
+    "composer": "信長貴富",
+    "duration": "3:40",
+    "note": "2025清泉（全国中）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://www.youtube.com/watch?v=-gUKY3ptiuE&list=RD-gUKY3ptiuE&start_radio=1"
+  },
+  {
+    "id": "rep_061",
+    "usage": "",
+    "voicing": "女声",
+    "title": "音楽",
+    "composer": "土田豊貴",
+    "duration": "",
+    "note": "2025清泉（全国中）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_062",
+    "usage": "",
+    "voicing": "女声",
+    "title": "Ave Maria",
+    "composer": "シュトローバッハ",
+    "duration": "",
+    "note": "2025豊岡女子（全国中）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_063",
+    "usage": "",
+    "voicing": "女声",
+    "title": "映像Ⅰ",
+    "composer": "尾形敏幸",
+    "duration": "",
+    "note": "2025豊岡女子（全国中）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_064",
+    "usage": "コンクール〇",
+    "voicing": "女声、ピアノ",
+    "title": "空をかついで",
+    "composer": "三宅悠太",
+    "duration": "4:20",
+    "note": "2025大綱（全国中）\n2025四天王寺（全国中）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/hdfZR2x6vzo?si=f852Fp5v5_hT8O6g"
+  },
+  {
+    "id": "rep_065",
+    "usage": "コンクール〇",
+    "voicing": "女声、ピアノ",
+    "title": "にじ （星の迷い子たち）",
+    "composer": "横山潤子",
+    "duration": "3:30",
+    "note": "2025栄東（全国中）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://www.youtube.com/watch?v=7O7t41gxgV0&list=RD7O7t41gxgV0&start_radio=1"
+  },
+  {
+    "id": "rep_066",
+    "usage": "",
+    "voicing": "女声",
+    "title": "雪は歌う",
+    "composer": "サルマント",
+    "duration": "",
+    "note": "2025栄東（全国中）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_067",
+    "usage": "",
+    "voicing": "女声",
+    "title": "ひかりのものがたり",
+    "composer": "横山潤子",
+    "duration": "",
+    "note": "2025武庫川女子（全国中）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_068",
+    "usage": "",
+    "voicing": "女声",
+    "title": "のはらうた１",
+    "composer": "三宅悠太",
+    "duration": "",
+    "note": "2025武庫川女子（全国中）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_069",
+    "usage": "",
+    "voicing": "女声",
+    "title": "三つの抒情",
+    "composer": "三善晃",
+    "duration": "",
+    "note": "2025郡山第七（全国中）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_070",
+    "usage": "",
+    "voicing": "女声",
+    "title": "主よ讃えよ",
+    "composer": "ジェンジェシ",
+    "duration": "",
+    "note": "2025郡山第七（全国中）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_071",
+    "usage": "難曲",
+    "voicing": "女声",
+    "title": "風紋",
+    "composer": "宮本正太郎",
+    "duration": "",
+    "note": "2025郡山第五（全国中）\nかなり難しい。難曲",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_072",
+    "usage": "",
+    "voicing": "女声",
+    "title": "かなしみについて",
+    "composer": "三善晃",
+    "duration": "",
+    "note": "2025出水（全国中）\n大人よりの発声を",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_073",
+    "usage": "アンサンブル/コンクール",
+    "voicing": "女声",
+    "title": "露営のともしび",
+    "composer": "高嶋みどり",
+    "duration": "3:10",
+    "note": "2025早稲女子（全国）\n2025アンコン銀\n男声も交えてもOK。ゆっくり歌わなければならないが拍節的にはならないように\n年齢層的には結構高めな印象の曲。",
+    "folderUrl": "https://drive.google.com/drive/folders/1sFls8JUMwTfkZXhIGZ4LBJ7rdORjRfam?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/g3DFzAcryH8?si=jCGvyTI8GPepgqlg"
+  },
+  {
+    "id": "rep_074",
+    "usage": "コンクール",
+    "voicing": "混声、ピアノ",
+    "title": "風 （未確認飛行物体）",
+    "composer": "横山潤子",
+    "duration": "4:20",
+    "note": "2024高文連3位\n男声ソロあり",
+    "folderUrl": "",
+    "sheetStatus": "available",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/xsn_-2vF03U?si=qMQaYleGXLwGMAAZ"
+  },
+  {
+    "id": "rep_075",
+    "usage": "演奏会",
+    "voicing": "混声、ピアノ",
+    "title": "あなたのことを　終わりのない歌",
+    "composer": "上田真樹",
+    "duration": "3:20",
+    "note": "",
+    "folderUrl": "https://drive.google.com/drive/folders/1cAGocShPu1SPUujq5yhUq00Ek8jIxFu3?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/O8VrMf82Hxg?si=1x125LvnYit3Fcdf"
+  },
+  {
+    "id": "rep_076",
+    "usage": "アンサンブル",
+    "voicing": "混声",
+    "title": "鳥",
+    "composer": "上田真樹",
+    "duration": "5:30",
+    "note": "全体合唱向け。まあまあ大編成が良い。",
+    "folderUrl": "https://drive.google.com/drive/folders/1cWszQoJnFfbu_wbpmUYRPIyt8oRbWmet?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/Ts_2sxQBwRw?si=JNGE6dJji5dCBpvg"
+  },
+  {
+    "id": "rep_077",
+    "usage": "演奏会",
+    "voicing": "混声、ピアノ",
+    "title": "たましいのスケジュール「たましいのすけじゅーる」",
+    "composer": "横山潤子",
+    "duration": "",
+    "note": "",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/zCbuHqoc0Go?si=vyFRcKcVxeg5JHYj"
+  },
+  {
+    "id": "rep_078",
+    "usage": "コンクール〇",
+    "voicing": "混声、ピアノ",
+    "title": "ここに海があって",
+    "composer": "横山潤子",
+    "duration": "4:20",
+    "note": "少し幼めの印象。（横山作品全般）\n男声が多少薄くても何とかなりそう。ただ、風の方が聴きごたえがあったと思う。",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/LorZTyHFa3s?si=4eOWVJ63CwgozxEd"
+  },
+  {
+    "id": "rep_079",
+    "usage": "アンサンブル",
+    "voicing": "女声",
+    "title": "On suuri sun rantas autius",
+    "composer": "SUOMALAINEN KANSANSAVELMA",
+    "duration": "2:40",
+    "note": "最小５人。ソロ二人。",
+    "folderUrl": "https://drive.google.com/drive/folders/1Vv6jIPLIKeFkRjWJdKIv6JOlxBteXN7u?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/JvezeDomChk?si=MiN7rOJMs7lnngPA"
+  },
+  {
+    "id": "rep_080",
+    "usage": "アンサンブル/コンクール",
+    "voicing": "女声",
+    "title": "４４わのべにすずめ",
+    "composer": "木下牧子",
+    "duration": "",
+    "note": "2026アンコン相模原中等（関東）",
+    "folderUrl": "",
+    "sheetStatus": "available",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/sdpQmt5U2J8?si=Ny2A78OyMBr5QTTG"
+  },
+  {
+    "id": "rep_081",
+    "usage": "コンクール〇",
+    "voicing": "女声、ピアノ",
+    "title": "明日「不可思議のポルトレ」",
+    "composer": "信長貴富",
+    "duration": "5:40",
+    "note": "2025女子\n発声的にも丁度良いのでは？",
+    "folderUrl": "https://drive.google.com/drive/folders/17zhpzbmPIJy--yIotR9ymywr_pW_bNFv?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/cum9A0tcYBQ?si=f6Vqdlko-wGBSo3M"
+  },
+  {
+    "id": "rep_082",
+    "usage": "アンサンブル/コンクール",
+    "voicing": "女声",
+    "title": "Egyetem, begyetem",
+    "composer": "コダーイ",
+    "duration": "",
+    "note": "2026冬星野（関東）\n2025夏 相模原中等\n弥栄 姉妹校交流\nマジャール語",
+    "folderUrl": "",
+    "sheetStatus": "available",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_083",
+    "usage": "演奏会",
+    "voicing": "混声、ピアノ",
+    "title": "音楽の木",
+    "composer": "三宅悠太",
+    "duration": "",
+    "note": "2022 東京総体\n2025 合唱部定演",
+    "folderUrl": "https://drive.google.com/drive/folders/17zfogzzmVSicCionIwBaoIXvgtYl54AM?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/ethEYt1Z1LQ?si=0cfnORjMuJA8yYbq"
+  },
+  {
+    "id": "rep_084",
+    "usage": "コンクール",
+    "voicing": "混声",
+    "title": "Ⅲ Tempestoso 天使のいる構図",
+    "composer": "松本望",
+    "duration": "",
+    "note": "2025夏 Nコン本選 銅",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_085",
+    "usage": "コンクール",
+    "voicing": "混声",
+    "title": "Ⅴ．Finale",
+    "composer": "松本望",
+    "duration": "",
+    "note": "",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_086",
+    "usage": "アンサンブル",
+    "voicing": "女声",
+    "title": "Ave Maria",
+    "composer": "F. Biebl",
+    "duration": "",
+    "note": "2024弥栄 定演\n2024 弥栄 姉妹校交流\n7パート",
+    "folderUrl": "",
+    "sheetStatus": "available",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_087",
+    "usage": "アンサンブル",
+    "voicing": "混声",
+    "title": "Ave Maria",
+    "composer": "F. Biebl",
+    "duration": "",
+    "note": "7パート",
+    "folderUrl": "",
+    "sheetStatus": "available",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_088",
+    "usage": "アンサンブル",
+    "voicing": "男声",
+    "title": "Ave Maria",
+    "composer": "F. Biebl",
+    "duration": "",
+    "note": "7パート",
+    "folderUrl": "",
+    "sheetStatus": "available",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_089",
+    "usage": "アンサンブル",
+    "voicing": "混声",
+    "title": "海のあなたの",
+    "composer": "上田真樹",
+    "duration": "2:00",
+    "note": "難易度が高めアンサンブル。",
+    "folderUrl": "https://drive.google.com/drive/folders/1t1txMan7CfsrWQkvSlb6CJUfSSNReOWk?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/fa4MIjQIx7Y?si=BOpIbI3WNIt587dB"
+  },
+  {
+    "id": "rep_090",
+    "usage": "△",
+    "voicing": "女声",
+    "title": "海のあなたの",
+    "composer": "上田真樹",
+    "duration": "2:00",
+    "note": "混声の方が良い。印象が薄い。",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_091",
+    "usage": "アンサンブル",
+    "voicing": "混声",
+    "title": "Cantemus！",
+    "composer": "バールドシュ",
+    "duration": "2:30",
+    "note": "カンテムス合唱団に献呈された曲。この曲からCantemus Choirと呼ばれるように。\n演奏会のはじめなどで利用すると迫力と展開のある良い曲。",
+    "folderUrl": "",
+    "sheetStatus": "available",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/wtymLHdGmB4?si=N3Q2kFhZiIpimyeA"
+  },
+  {
+    "id": "rep_092",
+    "usage": "演奏会",
+    "voicing": "混声、ピアノ",
+    "title": "一詩人の最後の歌 新しい歌 より",
+    "composer": "信長貴富",
+    "duration": "5:10",
+    "note": "2024弥栄卒演",
+    "folderUrl": "",
+    "sheetStatus": "available",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/Cf9osAZIVXE?si=OVqLKaTCvVPMj1Dy"
+  },
+  {
+    "id": "rep_093",
+    "usage": "アンサンブル",
+    "voicing": "混声",
+    "title": "うたをうたうとき 「新しい歌」より",
+    "composer": "信長貴富",
+    "duration": "2:30",
+    "note": "",
+    "folderUrl": "",
+    "sheetStatus": "available",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_094",
+    "usage": "アンサンブル",
+    "voicing": "女声",
+    "title": "うたをうたうとき 「新しい歌」より",
+    "composer": "信長貴富",
+    "duration": "2:30",
+    "note": "",
+    "folderUrl": "",
+    "sheetStatus": "available",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_095",
+    "usage": "演奏会",
+    "voicing": "男声",
+    "title": "酒頌",
+    "composer": "上田真樹",
+    "duration": "2:30",
+    "note": "",
+    "folderUrl": "https://drive.google.com/drive/folders/1_9gBNlZqwQjsbZ6JqA5tYsoi3vhl5D0T?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "〇（ショート版）",
+    "referenceUrl": "https://youtu.be/cudBJYLfU64?si=DIybVsZVAGsY37ey"
+  },
+  {
+    "id": "rep_096",
+    "usage": "演奏会",
+    "voicing": "混声",
+    "title": "酒頌",
+    "composer": "上田真樹",
+    "duration": "2:30",
+    "note": "",
+    "folderUrl": "",
+    "sheetStatus": "available",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/eY41m9bvae8?si=-M-OsxhFfW505EbU"
+  },
+  {
+    "id": "rep_097",
+    "usage": "アンサンブル/コンクール",
+    "voicing": "混声",
+    "title": "ヒスイ",
+    "composer": "信長貴富",
+    "duration": "4:03",
+    "note": "2024生田\n和声が分厚く、アカペラで推進力をもって演奏するのが大変。",
+    "folderUrl": "",
+    "sheetStatus": "available",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/ePSCkY8XEWw?si=S_ag4h40PPu2gMcY"
+  },
+  {
+    "id": "rep_098",
+    "usage": "演奏会",
+    "voicing": "混声",
+    "title": "窓のとなりに 「となり」より",
+    "composer": "宮本正太郎",
+    "duration": "4:00",
+    "note": "",
+    "folderUrl": "",
+    "sheetStatus": "available",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_099",
+    "usage": "演奏会",
+    "voicing": "混声、ピアノ",
+    "title": "鳥よ空へ",
+    "composer": "信長貴富",
+    "duration": "5:30",
+    "note": "2023Nコン課題曲",
+    "folderUrl": "https://drive.google.com/drive/folders/105d8ju4wPBm0bpTy6vJy0gmhD4wq_RBB?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/H2f650US7uU?si=YymTrSYKoTlleKnv"
+  },
+  {
+    "id": "rep_100",
+    "usage": "",
+    "voicing": "混声、ピアノ",
+    "title": "明日のノート",
+    "composer": "松下耕",
+    "duration": "5:00",
+    "note": "2024Nコン課題曲",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/wMkmCXYAsw4?si=zSK7583mUmLPqIwt"
+  },
+  {
+    "id": "rep_101",
+    "usage": "演奏会",
+    "voicing": "混声",
+    "title": "こころようたえ",
+    "composer": "信長貴富",
+    "duration": "3:50",
+    "note": "2025弥栄定演",
+    "folderUrl": "",
+    "sheetStatus": "available",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/g6f2fxFXYVY?si=DpGbiZChlqsjYsGR"
+  },
+  {
+    "id": "rep_102",
+    "usage": "",
+    "voicing": "男声",
+    "title": "こころようたえ",
+    "composer": "信長貴富",
+    "duration": "3:50",
+    "note": "",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/Qd8DM1uRQ6U?si=hHxhyA4bOqI6c1Pr"
+  },
+  {
+    "id": "rep_103",
+    "usage": "アンサンブル",
+    "voicing": "混声",
+    "title": "わが抒情詩",
+    "composer": "千原英喜",
+    "duration": "4:00",
+    "note": "",
+    "folderUrl": "",
+    "sheetStatus": "available",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/EAOXWCyLQFE?si=R7DeuhNRzq4__l8_"
+  },
+  {
+    "id": "rep_104",
+    "usage": "演奏会",
+    "voicing": "女声、ピアノ",
+    "title": "アリエッティ",
+    "composer": "",
+    "duration": "",
+    "note": "2026 声楽有志",
+    "folderUrl": "https://drive.google.com/drive/folders/1lKNQFFjt5lSZInPC7p1oLVMJSbnF_vBL?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_105",
+    "usage": "演奏会",
+    "voicing": "女声",
+    "title": "Jubilate Deo",
+    "composer": "コチャール",
+    "duration": "",
+    "note": "弥栄姉妹校 全体合唱\n2群合唱",
+    "folderUrl": "https://drive.google.com/drive/folders/1311ut8dPg67XtbOItwJQldAMxm2yp8qZ?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_106",
+    "usage": "演奏会",
+    "voicing": "混声、ピアノ",
+    "title": "合唱",
+    "composer": "信長貴富",
+    "duration": "3:20",
+    "note": "2026校外",
+    "folderUrl": "",
+    "sheetStatus": "available",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/LEoaNGaeDPU?si=sQeE-md8NI8aTAXC"
+  },
+  {
+    "id": "rep_107",
+    "usage": "コンクール",
+    "voicing": "混声、ピアノ",
+    "title": "帰郷",
+    "composer": "三宅悠太",
+    "duration": "5:30",
+    "note": "",
+    "folderUrl": "https://drive.google.com/drive/folders/10oS5O19pt_CJQwjWOuGuEG9GaLla_Pol?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/n0GYUil0yII?si=yo5mMHRJs2z5WnwS"
+  },
+  {
+    "id": "rep_108",
+    "usage": "アンサンブル",
+    "voicing": "混声",
+    "title": "紙風船",
+    "composer": "上田真樹",
+    "duration": "3:00",
+    "note": "2025 弥栄 定演 姉妹校交流",
+    "folderUrl": "https://drive.google.com/drive/folders/1OS2LZA1jX8TeCUeWQwfgO0Er7H1VlKci?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/5BxHbk_iL34?si=itOKdA3qXiGltam7"
+  },
+  {
+    "id": "rep_109",
+    "usage": "アンサンブル/コンクール",
+    "voicing": "男声",
+    "title": "祝福 ティオの夜の旅",
+    "composer": "木下牧子",
+    "duration": "4:10",
+    "note": "",
+    "folderUrl": "https://drive.google.com/drive/folders/1AnKrQp63wak5weixA_gIe1MyXw5Weiv_?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/EUXc2Aqgj_A?si=ircQL-CJZmEGCf1Q"
+  },
+  {
+    "id": "rep_110",
+    "usage": "アンサンブル/コンクール",
+    "voicing": "混声",
+    "title": "祝福 ティオの夜の旅",
+    "composer": "木下牧子",
+    "duration": "4:10",
+    "note": "",
+    "folderUrl": "https://drive.google.com/drive/folders/1DLbqJA5jYl1FyIws1TsMpZzGdgUeBTyL?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/4TnHUAVUwaA?si=Nxq_nltM9SsJOoi3"
+  },
+  {
+    "id": "rep_111",
+    "usage": "コンクール",
+    "voicing": "混声、ピアノ",
+    "title": "この朝の空は",
+    "composer": "土田豊貴",
+    "duration": "4:55",
+    "note": "",
+    "folderUrl": "https://drive.google.com/drive/folders/1ZUPZzTOlT3-BxUxamywc9b4f6PnMa4cj?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/HRM1h0sWy0s?si=NeebaXmmay-AaP-p"
+  },
+  {
+    "id": "rep_112",
+    "usage": "演奏会",
+    "voicing": "混声",
+    "title": "世界中の幸せの量がいっていだったとしたら",
+    "composer": "宮本正太郎",
+    "duration": "5:15",
+    "note": "",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/RGCWCQ3cMrE?si=nOSJXKWUhlGtqOqt"
+  },
+  {
+    "id": "rep_113",
+    "usage": "コンクール",
+    "voicing": "混声、ピアノ",
+    "title": "意匠、その儚い雪や夢の影に",
+    "composer": "宮本正太郎",
+    "duration": "6:00",
+    "note": "",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/eWIHnS4bXPk?si=tcKVRYTclIuWMlQV"
+  },
+  {
+    "id": "rep_114",
+    "usage": "演奏会",
+    "voicing": "混声、ピアノ",
+    "title": "名前のない空を見上げて",
+    "composer": "宮本正太郎",
+    "duration": "5:50",
+    "note": "作曲：玉置浩二 編曲：宮本 正太郎",
+    "folderUrl": "",
+    "sheetStatus": "none",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/yWXkTbFjhOM?si=RY3NhcyEKz78apbR"
+  },
+  {
+    "id": "rep_115",
+    "usage": "難曲",
+    "voicing": "混声",
+    "title": "生きる理由「二つの理由」",
+    "composer": "三宅悠太",
+    "duration": "5:50",
+    "note": "変拍子＋男性Div Sop Solo",
+    "folderUrl": "",
+    "sheetStatus": "available",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/Wb2Jq_mhi3I?si=pIyopK2GyW2elZqY"
+  },
+  {
+    "id": "rep_116",
+    "usage": "アンサンブル/コンクール",
+    "voicing": "混声",
+    "title": "私が歌う理由 「二つの理由」",
+    "composer": "三宅悠太",
+    "duration": "4:10",
+    "note": "アルトsolo\n2023 弥栄アンコン",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/Wb2Jq_mhi3I?si=s5rO4YQ-lflmHFLr&t=351"
+  },
+  {
+    "id": "rep_117",
+    "usage": "△",
+    "voicing": "混声、ピアノ",
+    "title": "鼓動（全曲）",
+    "composer": "森山至貴",
+    "duration": "",
+    "note": "演奏会のような曲だが、それにしては難しい。\nコスパが悪い",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_118",
+    "usage": "愛唱歌",
+    "voicing": "混声",
+    "title": "A CARIBBEAN PARTY",
+    "composer": "",
+    "duration": "",
+    "note": "",
+    "folderUrl": "https://drive.google.com/drive/folders/175rvDl_atB4SKrVXBKAS2zgTVIY6XWdl?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_119",
+    "usage": "愛唱歌",
+    "voicing": "混声、ピアノ",
+    "title": "愛は時を超えて",
+    "composer": "岩本達明",
+    "duration": "",
+    "note": "編曲：岩本達明",
+    "folderUrl": "https://drive.google.com/drive/folders/1hg_IKeDi4yE1NC-0tlZxkwUjOU9eXHQK?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_120",
+    "usage": "愛唱歌",
+    "voicing": "混声、ピアノ",
+    "title": "虹",
+    "composer": "森山直太朗",
+    "duration": "",
+    "note": "",
+    "folderUrl": "https://drive.google.com/drive/folders/12zT5CpI7PbdtlFNsGN8GJgO6hoqKGpGJ?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_121",
+    "usage": "愛唱歌",
+    "voicing": "混声",
+    "title": "アイノカタチ",
+    "composer": "",
+    "duration": "",
+    "note": "コード譜",
+    "folderUrl": "https://drive.google.com/drive/folders/1CDD2qKHsObv-P4wQ224BMv_fCm4E7pJq?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_122",
+    "usage": "愛唱歌",
+    "voicing": "混声",
+    "title": "自由への讃歌",
+    "composer": "",
+    "duration": "",
+    "note": "コード譜",
+    "folderUrl": "https://drive.google.com/drive/folders/1V9VgUZ18QC9rk0rSK8sXxEYmozavGpu2?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_123",
+    "usage": "愛唱歌",
+    "voicing": "女声、ピアノ",
+    "title": "音楽界のリハーサル",
+    "composer": "",
+    "duration": "",
+    "note": "",
+    "folderUrl": "https://drive.google.com/drive/folders/1naiZYmM64Mr5osoyps6WKt-eMDTR7lxf?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_124",
+    "usage": "演奏会",
+    "voicing": "混声、ピアノ",
+    "title": "Carmina Brana",
+    "composer": "カール・オルフ",
+    "duration": "",
+    "note": "",
+    "folderUrl": "https://drive.google.com/drive/folders/1cDve0NWqR4bN88gg0Alr1Xt3EfqOpXLY?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_125",
+    "usage": "アンサンブル/コンクール",
+    "voicing": "混声",
+    "title": "Il est bel et bon",
+    "composer": "Pierre Passerau",
+    "duration": "1:40",
+    "note": "2026冬 大宮（関東）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://www.youtube.com/watch?v=_oOfKoUlxFg&list=RD_oOfKoUlxFg&start_radio=1"
+  },
+  {
+    "id": "rep_126",
+    "usage": "アンサンブル/コンクール",
+    "voicing": "混声",
+    "title": "Sicut cervus desiderat",
+    "composer": "パレストリーナ",
+    "duration": "3:20",
+    "note": "2026冬 大宮（関東）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://www.youtube.com/watch?v=0yd5EE0hAB8&list=RD0yd5EE0hAB8&start_radio=1"
+  },
+  {
+    "id": "rep_127",
+    "usage": "",
+    "voicing": "女声",
+    "title": "ダナダナ",
+    "composer": "バールドシュ",
+    "duration": "1:40",
+    "note": "2026冬 川越女子（関東）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_128",
+    "usage": "アンサンブル/コンクール",
+    "voicing": "混声",
+    "title": "ダナダナ",
+    "composer": "バールドシュ",
+    "duration": "1:40",
+    "note": "",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://www.youtube.com/watch?v=2ysFzRs5kT4&list=RD2ysFzRs5kT4&start_radio=1"
+  },
+  {
+    "id": "rep_129",
+    "usage": "アンサンブル/コンクール",
+    "voicing": "女声",
+    "title": "平原の岩山",
+    "composer": "バールドシュ",
+    "duration": "4:10",
+    "note": "2026冬 川越女子（関東）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://www.youtube.com/watch?v=ifMwwwajJ1k&list=RDifMwwwajJ1k&start_radio=1"
+  },
+  {
+    "id": "rep_130",
+    "usage": "アンサンブル/コンクール",
+    "voicing": "女声",
+    "title": "Laudate...",
+    "composer": "Dubra",
+    "duration": "1:40",
+    "note": "2026冬 浦和第一（銀）\n2026冬 神奈川学園女子 （関東）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://www.youtube.com/watch?v=VR6HSmihENs&list=RDVR6HSmihENs&start_radio=1"
+  },
+  {
+    "id": "rep_131",
+    "usage": "アンサンブル/コンクール",
+    "voicing": "混声",
+    "title": "Sing a Song of Sixpence",
+    "composer": "ジョン・ルター",
+    "duration": "2:20",
+    "note": "2026冬 大宮（関東）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://www.youtube.com/watch?v=8yi1ODxJI9E&list=RD8yi1ODxJI9E&start_radio=1"
+  },
+  {
+    "id": "rep_132",
+    "usage": "アンサンブル/コンクール",
+    "voicing": "混声",
+    "title": "I Will Lift Mine Eyes",
+    "composer": "ルーンシュタッド",
+    "duration": "3:40",
+    "note": "2026冬 大宮（関東）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://www.youtube.com/watch?v=r_8O_4B5kvs&list=RDr_8O_4B5kvs&start_radio=1"
+  },
+  {
+    "id": "rep_133",
+    "usage": "アンサンブル/コンクール",
+    "voicing": "女声",
+    "title": "Virágsirató",
+    "composer": "カライ",
+    "duration": "5:00",
+    "note": "2026冬 栄東（関東）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://www.youtube.com/watch?v=PeTkJN9aJZg&list=RDPeTkJN9aJZg&start_radio=1"
+  },
+  {
+    "id": "rep_134",
+    "usage": "アンサンブル/コンクール",
+    "voicing": "女声",
+    "title": "Katalinka",
+    "composer": "コダーイ",
+    "duration": "1:00",
+    "note": "2026冬 星野（関東）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/QUFMZNbvmJI?si=1iDmzrYb-94Jneyr"
+  },
+  {
+    "id": "rep_135",
+    "usage": "アンサンブル/コンクール",
+    "voicing": "女声",
+    "title": "turot eszik a cigany",
+    "composer": "コダーイ",
+    "duration": "2:20",
+    "note": "2026冬 星野（関東）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/lcgLk_QojYc?si=YnODrjWBHeLTaXX0"
+  },
+  {
+    "id": "rep_136",
+    "usage": "アンサンブル/コンクール",
+    "voicing": "女声",
+    "title": "雨のあと（なみだうた）",
+    "composer": "信長貴富",
+    "duration": "3:10",
+    "note": "2026冬 松山女子（関東）",
+    "folderUrl": "",
+    "sheetStatus": "available",
+    "practiceAudio": "",
+    "referenceUrl": "https://www.youtube.com/watch?v=9e7JuTERTRM&list=RD9e7JuTERTRM&start_radio=1"
+  },
+  {
+    "id": "rep_137",
+    "usage": "アンサンブル/コンクール",
+    "voicing": "女声",
+    "title": "なみだうた（なみだうた）",
+    "composer": "信長貴富",
+    "duration": "1:30",
+    "note": "",
+    "folderUrl": "https://drive.google.com/drive/folders/16MGppab4SlPAvAPIfn_-ZKAPALrDiwrS?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "〇",
+    "referenceUrl": "https://www.youtube.com/watch?v=bpK0B5zsqP0&list=RDbpK0B5zsqP0&start_radio=1"
+  },
+  {
+    "id": "rep_138",
+    "usage": "アンサンブル/コンクール",
+    "voicing": "女声",
+    "title": "Ave Regina caelorum II",
+    "composer": "Dubra",
+    "duration": "2:30",
+    "note": "2026冬 埼玉芸総（関東）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://www.youtube.com/watch?v=LuPV-H59j4Q&list=RDLuPV-H59j4Q&start_radio=1"
+  },
+  {
+    "id": "rep_139",
+    "usage": "アンサンブル/コンクール",
+    "voicing": "女声",
+    "title": "Salve Regina",
+    "composer": "Elberdin",
+    "duration": "3:20",
+    "note": "2026冬 浦和第一（銀）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://www.youtube.com/watch?v=YjpSApHMUVE&list=RDYjpSApHMUVE&start_radio=1"
+  },
+  {
+    "id": "rep_140",
+    "usage": "アンサンブル/コンクール",
+    "voicing": "女声",
+    "title": "COSY CAT NAP",
+    "composer": "コチャール",
+    "duration": "1:50",
+    "note": "2026冬 松伏（金）",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://www.youtube.com/watch?v=NIRFr10L_ms&list=RDNIRFr10L_ms&start_radio=1"
+  },
+  {
+    "id": "rep_141",
+    "usage": "",
+    "voicing": "混声",
+    "title": "Libera me",
+    "composer": "バールドシュ",
+    "duration": "3:50",
+    "note": "",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://youtu.be/60MLuQ05Tk0?si=Q1Gh-ocPPA0WrsnG"
+  },
+  {
+    "id": "rep_142",
+    "usage": "アンサンブル",
+    "voicing": "重唱",
+    "title": "空の端っこ（うたうたう）",
+    "composer": "信長貴富",
+    "duration": "",
+    "note": "2027 5期成人演奏会",
+    "folderUrl": "https://drive.google.com/drive/folders/16qhPqj6b5RP2JtfuEncUuhXK_WYfA3ng?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_143",
+    "usage": "",
+    "voicing": "混声",
+    "title": "アポロンの竪琴",
+    "composer": "松本望",
+    "duration": "5:10",
+    "note": "",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://www.youtube.com/watch?v=0Di07xbxptI&list=RD7O7t41gxgV0&index=2"
+  },
+  {
+    "id": "rep_144",
+    "usage": "アンサンブル/コンクール",
+    "voicing": "混声",
+    "title": "子守唄 立原道造の詩による小さなレクイエム",
+    "composer": "",
+    "duration": "3:30",
+    "note": "",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://www.youtube.com/watch?v=Yfh9FR6DKaI&list=RDum34i9mVxyA&index=10"
+  },
+  {
+    "id": "rep_145",
+    "usage": "アンサンブル/コンクール",
+    "voicing": "混声",
+    "title": "混声合唱のための「レクイエム」―人麻呂と古代歌謡、ミサ典礼文による― より 「III. 相聞」",
+    "composer": "千原英喜",
+    "duration": "5:30",
+    "note": "",
+    "folderUrl": "",
+    "sheetStatus": "",
+    "practiceAudio": "",
+    "referenceUrl": "https://www.youtube.com/watch?v=76zDt2J3uNQ&list=RDKtNWgsReBO4&index=2"
+  },
+  {
+    "id": "rep_146",
+    "usage": "アンサンブル",
+    "voicing": "女声",
+    "title": "ぜんぶ",
+    "composer": "相澤直人",
+    "duration": "",
+    "note": "",
+    "folderUrl": "https://drive.google.com/drive/folders/1yYzt1wSflcXHwh7f3h1ic-t1UsjIoZQ6?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "〇",
+    "referenceUrl": ""
+  },
+  {
+    "id": "rep_147",
+    "usage": "アンサンブル",
+    "voicing": "男声",
+    "title": "ぜんぶ",
+    "composer": "相澤直人",
+    "duration": "",
+    "note": "",
+    "folderUrl": "https://drive.google.com/drive/folders/15S15JdArUrsDZOoIWXlTtfh1Fq0ionwI?usp=drive_link",
+    "sheetStatus": "drive",
+    "practiceAudio": "〇",
+    "referenceUrl": ""
+  }
+];
+
+// ----------------------------------------------------------------------------
+// 2. 用途・編成・時間・メディアURL解析ヘルパー
+// ----------------------------------------------------------------------------
+
+const REPERTOIRE_USAGE_FILTERS = [
+  { id: 'all',          label: 'すべて' },
+  { id: 'contest_star', label: '⭐ コンクール〇' },
+  { id: 'contest_any',  label: '🏆 コンクール系' },
+  { id: 'ensemble',     label: '🎶 アンサンブル' },
+  { id: 'concert',      label: '🎤 演奏会' },
+  { id: 'favorite',     label: '💚 愛唱歌' },
+  { id: 'hard',         label: '🔥 難曲' },
+  { id: 'hold',         label: '🔺 △・保留' },
+  { id: 'unclassified', label: '📂 未分類' }
+];
+
+const REPERTOIRE_VOICING_FILTERS = [
+  { id: 'all',  label: '編成すべて' },
+  { id: '混声', label: '混声' },
+  { id: '女声', label: '女声' },
+  { id: '男声', label: '男声' },
+  { id: '重唱', label: '重唱' }
+];
+
+const REPERTOIRE_ACCOMP_FILTERS = [
+  { id: 'all',      label: '伴奏すべて' },
+  { id: 'acapella', label: '🎤 無伴奏' },
+  { id: 'piano',    label: '🎹 ピアノあり' }
+];
+
+const REPERTOIRE_USAGE_PRESETS = [
+  'コンクール〇',
+  'コンクール',
+  'アンサンブル/コンクール',
+  'アンサンブル',
+  '演奏会',
+  '愛唱歌',
+  '難曲',
+  '△'
+];
+
+const REPERTOIRE_VOICING_PRESETS = [
+  '混声',
+  '混声、ピアノ',
+  '女声',
+  '女声、ピアノ',
+  '男声',
+  '男声、ピアノ',
+  '重唱'
+];
+
+function getUsageBadgeMeta(usageRaw) {
+  const u = String(usageRaw || '').trim();
+  if (!u) return { label: '未分類', cls: 'bg-slate-100 text-slate-600 border-slate-200' };
+  if (u === 'コンクール〇' || u.includes('〇')) {
+    return { label: `⭐ ${u}`, cls: 'bg-amber-100 text-amber-950 border-amber-300' };
+  }
+  if (u.includes('アンサンブル') && u.includes('コンクール')) {
+    return { label: `🎶🏆 ${u}`, cls: 'bg-indigo-50 text-indigo-900 border-indigo-200' };
+  }
+  if (u.includes('コンクール')) {
+    return { label: `🏆 ${u}`, cls: 'bg-indigo-100 text-indigo-950 border-indigo-300' };
+  }
+  if (u.includes('アンサンブル')) {
+    return { label: `🎶 ${u}`, cls: 'bg-teal-50 text-teal-900 border-teal-200' };
+  }
+  if (u.includes('演奏会')) {
+    return { label: `🎤 ${u}`, cls: 'bg-violet-50 text-violet-900 border-violet-200' };
+  }
+  if (u.includes('愛唱歌')) {
+    return { label: `💚 ${u}`, cls: 'bg-emerald-50 text-emerald-900 border-emerald-200' };
+  }
+  if (u.includes('難曲')) {
+    return { label: `🔥 ${u}`, cls: 'bg-rose-50 text-rose-900 border-rose-200' };
+  }
+  if (u === '△') {
+    return { label: '🔺 △（保留）', cls: 'bg-slate-200 text-slate-700 border-slate-300' };
+  }
+  return { label: u, cls: 'bg-slate-100 text-slate-700 border-slate-200' };
+}
+
+function matchRepertoireUsageFilter(item, filterId) {
+  const u = String(item?.usage || '').trim();
+  switch (filterId) {
+    case 'all': return true;
+    case 'contest_star': return u === 'コンクール〇' || (u.includes('コンクール') && u.includes('〇'));
+    case 'contest_any':  return u.includes('コンクール');
+    case 'ensemble':     return u.includes('アンサンブル');
+    case 'concert':      return u.includes('演奏会');
+    case 'favorite':     return u.includes('愛唱歌');
+    case 'hard':         return u.includes('難曲');
+    case 'hold':         return u === '△';
+    case 'unclassified': return !u;
+    default:             return true;
+  }
+}
+
+function matchRepertoireVoicingFilter(item, voicingFilter) {
+  if (!voicingFilter || voicingFilter === 'all') return true;
+  const v = String(item?.voicing || '');
+  return v.includes(voicingFilter);
+}
+
+function matchRepertoireAccompFilter(item, accompFilter) {
+  if (!accompFilter || accompFilter === 'all') return true;
+  const v = String(item?.voicing || '').trim();
+  const hasPiano = /ピアノ|piano/i.test(v);
+  if (accompFilter === 'piano') return hasPiano;
+  if (accompFilter === 'acapella') return Boolean(v) && !hasPiano;
+  return true;
+}
+
+function hasRepertoireSheet(item) {
+  return Boolean(item?.folderUrl || item?.sheetStatus === 'drive' || item?.sheetStatus === 'available');
+}
+
+function hasRepertoirePracticeAudio(item) {
+  const pa = String(item?.practiceAudio || '').trim();
+  return Boolean(pa && pa !== 'なし' && pa !== '×');
+}
+
+function parseRepertoireDurationSec(durStr) {
+  const s = String(durStr || '').trim();
+  if (!s) return null;
+  const m = s.match(/^(\d{1,2})\s*[:：分]\s*(\d{1,2})/);
+  if (m) return parseInt(m[1], 10) * 60 + parseInt(m[2], 10);
+  const onlyMin = s.match(/^(\d{1,2})\s*分$/);
+  if (onlyMin) return parseInt(onlyMin[1], 10) * 60;
+  return null;
+}
+
+/**
+ * YouTube秒数指定（?t=436 / &t=2m15s / &start=169）やGoogleドライブに対応した参考音源パーサー
+ */
+function parseRepertoireRefMedia(rawUrl) {
+  const u = String(rawUrl || '').trim();
+  if (!u || !/^https?:\/\//i.test(u)) {
+    return { kind: 'none', label: '', embedUrl: '', openUrl: '', startSec: 0 };
+  }
+
+  const parseYtStartSec = urlStr => {
+    const hms = urlStr.match(/[?&](?:t|start)=(?:(\d+)h)?(?:(\d+)m)?(\d+)s?(?:&|#|$)/i);
+    if (hms && (hms[1] || hms[2] || hms[3])) {
+      return (parseInt(hms[1] || '0', 10) * 3600) +
+             (parseInt(hms[2] || '0', 10) * 60) +
+             parseInt(hms[3] || '0', 10);
+    }
+    return 0;
+  };
+
+  const ytMatch = u.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?.*v=|embed\/|shorts\/|live\/))([A-Za-z0-9_-]{11})/);
+  if (ytMatch) {
+    const startSec = parseYtStartSec(u);
+    const startQuery = startSec > 0 ? `&start=${startSec}` : '';
+    const startLabel = startSec > 0
+      ? `（${Math.floor(startSec / 60)}:${String(startSec % 60).padStart(2, '0')}〜）`
+      : '';
+    return {
+      kind: 'iframe',
+      provider: 'youtube',
+      label: `▶️ YouTube参考音源${startLabel}`,
+      embedUrl: `https://www.youtube.com/embed/${ytMatch[1]}?rel=0${startQuery}`,
+      openUrl: u,
+      startSec
+    };
+  }
+
+  const ytListMatch = u.match(/youtube\.com\/playlist\?.*list=([A-Za-z0-9_-]+)/);
+  if (ytListMatch) {
+    return {
+      kind: 'iframe',
+      provider: 'youtube',
+      label: '▶️ YouTube再生リスト',
+      embedUrl: `https://www.youtube.com/embed/videoseries?list=${ytListMatch[1]}`,
+      openUrl: u,
+      startSec: 0
+    };
+  }
+
+  const drvFile = u.match(/drive\.google\.com\/file\/d\/([^/?#]+)/) || u.match(/drive\.google\.com\/open\?id=([^&#]+)/);
+  if (drvFile) {
+    return {
+      kind: 'iframe',
+      provider: 'drive',
+      label: '📁 Drive音源・動画',
+      embedUrl: `https://drive.google.com/file/d/${drvFile[1]}/preview`,
+      openUrl: u,
+      startSec: 0
+    };
+  }
+
+  if (/\.(mp3|m4a|wav|aac|ogg)(\?.*)?$/i.test(u)) {
+    return { kind: 'audio', provider: 'direct_audio', label: '🎵 参考音源ファイル', embedUrl: u, openUrl: u, startSec: 0 };
+  }
+  if (/\.(mp4|webm|mov)(\?.*)?$/i.test(u)) {
+    return { kind: 'video', provider: 'direct_video', label: '🎬 参考動画ファイル', embedUrl: u, openUrl: u, startSec: 0 };
+  }
+
+  return { kind: 'link', provider: 'web', label: '🔗 参考リンク', embedUrl: '', openUrl: u, startSec: 0 };
+}
+
+/**
+ * ローマ数字（Ⅰ〜Ⅹ / I〜X）や算用数字を曲順数値へ変換する
+ */
+function parseRomanOrArabicOrder(token) {
+  const s = String(token || '').trim();
+  if (!s) return null;
+  if (/^\d+$/.test(s)) return parseInt(s, 10);
+  const romanMap = {
+    'Ⅰ': 1, 'Ⅱ': 2, 'Ⅲ': 3, 'Ⅳ': 4, 'Ⅴ': 5, 'Ⅵ': 6, 'Ⅶ': 7, 'Ⅷ': 8, 'Ⅸ': 9, 'Ⅹ': 10,
+    'I': 1, 'II': 2, 'III': 3, 'IV': 4, 'V': 5, 'VI': 6, 'VII': 7, 'VIII': 8, 'IX': 9, 'X': 10
+  };
+  return romanMap[s.toUpperCase()] || romanMap[s] || null;
+}
+
+/**
+ * 書庫の曲データから「🎼 曲・マイルストーン」登録用の初期値（曲名・組曲名・曲順・編成パート・伴奏）を推定する
+ */
+function inferSongPrefillFromRepertoire(rep) {
+  const rawTitle = String(rep?.title || '').trim();
+  let cleanTitle = rawTitle;
+  let suiteName = '';
+  let suiteOrder = null;
+
+  // 先頭の曲番（例：「Ⅳ 花と画家...」「Ⅰ.はる...」「1. ...」）を抽出
+  const leadMatch = cleanTitle.match(/^([ⅠⅡⅢⅣⅤⅥⅦⅧⅨⅩ]|(?:X|IX|IV|V?I{1,3})|\d+)[\.\s．・]+(.+)$/i);
+  if (leadMatch) {
+    const ord = parseRomanOrArabicOrder(leadMatch[1]);
+    if (ord) {
+      suiteOrder = ord;
+      cleanTitle = leadMatch[2].trim();
+    }
+  }
+
+  // 末尾の組曲表記（例：「（「そのあと」より）」「「こいうた」より」「（なみだうた）」「「二つの理由」」）を抽出
+  const parenQuote = cleanTitle.match(/^(.+?)\s*[（(]\s*[「『]([^」』]+)[」』](?:より)?\s*[）)]$/);
+  const quoteMore = cleanTitle.match(/^(.+?)\s+[「『]([^」』]+)[」』]\s*(?:より)?$/);
+  const parenPlain = cleanTitle.match(/^(.+?)\s*[（(]([^）)]+)[）)]$/);
+
+  if (parenQuote) {
+    cleanTitle = parenQuote[1].trim();
+    suiteName = parenQuote[2].trim().replace(/より$/, '').trim();
+  } else if (quoteMore) {
+    cleanTitle = quoteMore[1].trim();
+    suiteName = quoteMore[2].trim();
+  } else if (parenPlain && !/^(全曲|混声|女声|男声|無伴奏|抜粋)$/.test(parenPlain[2].trim())) {
+    cleanTitle = parenPlain[1].trim();
+    suiteName = parenPlain[2].trim().replace(/より$/, '').trim();
+  }
+
+  // 先頭が「影絵」たましいのスケジュール のような形式
+  const headQuote = cleanTitle.match(/^[「『]([^」』]+)[」』]\s*(.+)$/);
+  if (headQuote && !suiteName) {
+    cleanTitle = headQuote[1].trim();
+    suiteName = headQuote[2].trim().replace(/より$/, '').trim();
+  }
+
+  const v = String(rep?.voicing || '');
+  let parts = ['ソプラノ', 'アルト', 'テノール', 'バス'];
+  if (v.includes('女声') && !v.includes('混声')) {
+    parts = ['ソプラノ1', 'ソプラノ2', 'アルト'];
+  } else if (v.includes('男声') && !v.includes('混声')) {
+    parts = ['テノール1', 'テノール2', 'バリトン', 'バス'];
+  }
+
+  const accompaniment = /ピアノ|piano/i.test(v)
+    ? 'piano'
+    : (v.trim() ? 'acapella' : '');
+
+  return {
+    title: cleanTitle || rawTitle,
+    composer: String(rep?.composer || '').trim(),
+    suiteName,
+    suiteOrder,
+    parts,
+    accompaniment
+  };
+}
+
+function normalizeTitleKey(t) {
+  return String(t || '')
+    .toLowerCase()
+    .replace(/[\s　・．.、,「」『』（）()\-〜~]/g, '');
+}
+
+/**
+ * 書庫アイテムに対応する「現在練習中の曲（getActiveSongs）」があれば返す
+ */
+function findActivePracticeSongForRepertoire(rep) {
+  const active = typeof getActiveSongs === 'function' ? getActiveSongs() : [];
+  if (!active.length || !rep?.title) return null;
+  const repFullKey = normalizeTitleKey(rep.title);
+  const inferred = inferSongPrefillFromRepertoire(rep);
+  const repShortKey = normalizeTitleKey(inferred.title);
+  const repVoicing = String(rep.voicing || '');
+
+  const candidates = active.filter(s => {
+    const sk = normalizeTitleKey(s.title);
+    if (!sk) return false;
+    return sk === repFullKey || (repShortKey && sk === repShortKey);
+  });
+  if (!candidates.length) return null;
+  if (candidates.length === 1) return candidates[0];
+
+  // 同名曲が複数編成ある場合はパート構成（男声・女声・混声）が合う方を優先
+  const matchedByVoicing = candidates.find(s => {
+    const pts = getSongParts(s).join(' ');
+    const hasMale = /テノール|バリトン|バス/.test(pts);
+    const hasFemale = /ソプラノ|メゾ|アルト/.test(pts);
+    if (repVoicing.includes('女声') && !repVoicing.includes('混声')) return hasFemale && !hasMale;
+    if (repVoicing.includes('男声') && !repVoicing.includes('混声')) return hasMale && !hasFemale;
+    if (repVoicing.includes('混声')) return hasFemale && hasMale;
+    return true;
+  });
+  return matchedByVoicing || candidates[0];
+}
+
+/**
+ * 逆に「🎼 曲・マイルストーン」の選択曲に対応するデジタル書庫レコード一覧を返す
+ */
+function findRepertoireEntriesForSong(song) {
+  if (!song || !song.title) return [];
+  const sk = normalizeTitleKey(song.title);
+  if (!sk) return [];
+  const suiteName = typeof getSongAttrs === 'function' ? getSongAttrs(song.id).suiteName : '';
+  const suiteKey = normalizeTitleKey(suiteName);
+  const pts = getSongParts(song).join(' ');
+  const hasMale = /テノール|バリトン|バス/.test(pts);
+  const hasFemale = /ソプラノ|メゾ|アルト/.test(pts);
+
+  const list = typeof getSongDatabaseList === 'function' ? getSongDatabaseList() : [];
+  const hits = list.filter(rep => {
+    const fullK = normalizeTitleKey(rep.title);
+    const inf = inferSongPrefillFromRepertoire(rep);
+    const shortK = normalizeTitleKey(inf.title);
+    if (fullK === sk || (shortK && shortK === sk)) {
+      if (suiteKey && inf.suiteName && normalizeTitleKey(inf.suiteName) !== suiteKey) return false;
+      return true;
+    }
+    return false;
+  });
+
+  // 編成が一致するものを先頭へソート
+  return hits.sort((a, b) => {
+    const score = item => {
+      const v = String(item.voicing || '');
+      if (hasFemale && !hasMale && v.includes('女声')) return 2;
+      if (hasMale && !hasFemale && v.includes('男声')) return 2;
+      if (hasFemale && hasMale && v.includes('混声')) return 2;
+      return (item.folderUrl || item.referenceUrl) ? 1 : 0;
+    };
+    return score(b) - score(a);
+  });
+}
+
+// ----------------------------------------------------------------------------
+// 3. 検索・フィルタリング・並び替えロジック
+// ----------------------------------------------------------------------------
+
+function filterAndSortRepertoire(allItems) {
+  const usageF = ui.repUsage || 'all';
+  const voicingF = ui.repVoicing || 'all';
+  const accompF = ui.repAccomp || 'all';
+  const compF = (ui.repComposer || '').trim();
+  const onlySheet = Boolean(ui.repOnlySheet);
+  const onlyPrac = Boolean(ui.repOnlyPracticeAudio);
+  const onlyRef = Boolean(ui.repOnlyRefAudio);
+  const sortMode = ui.repSort || 'default';
+  const q = (ui.repQuery || '').trim().toLowerCase();
+
+  const filtered = allItems.filter(it => {
+    if (!matchRepertoireUsageFilter(it, usageF)) return false;
+    if (!matchRepertoireVoicingFilter(it, voicingF)) return false;
+    if (!matchRepertoireAccompFilter(it, accompF)) return false;
+    if (compF && String(it.composer || '').trim() !== compF) return false;
+    if (onlySheet && !hasRepertoireSheet(it)) return false;
+    if (onlyPrac && !hasRepertoirePracticeAudio(it)) return false;
+    if (onlyRef && !String(it.referenceUrl || '').trim()) return false;
+
+    if (q) {
+      const hay = `${it.title || ''} ${it.composer || ''} ${it.usage || ''} ${it.voicing || ''} ${it.duration || ''} ${it.note || ''} ${it.practiceAudio || ''}`.toLowerCase();
+      // スペース区切りの複数キーワードAND検索に対応
+      const words = q.split(/[\s　]+/).filter(Boolean);
+      if (!words.every(w => hay.includes(w))) return false;
+    }
+    return true;
+  });
+
+  if (sortMode === 'title') {
+    return [...filtered].sort((a, b) => String(a.title || '').localeCompare(String(b.title || ''), 'ja'));
+  }
+  if (sortMode === 'composer') {
+    return [...filtered].sort((a, b) => {
+      const ca = String(a.composer || '').trim();
+      const cb = String(b.composer || '').trim();
+      if (ca && !cb) return -1;
+      if (!ca && cb) return 1;
+      if (ca !== cb) return ca.localeCompare(cb, 'ja');
+      return String(a.title || '').localeCompare(String(b.title || ''), 'ja');
+    });
+  }
+  if (sortMode === 'dur_asc' || sortMode === 'dur_desc') {
+    return [...filtered].sort((a, b) => {
+      const da = parseRepertoireDurationSec(a.duration);
+      const dbSec = parseRepertoireDurationSec(b.duration);
+      if (da === null && dbSec === null) return 0;
+      if (da === null) return 1;
+      if (dbSec === null) return -1;
+      return sortMode === 'dur_asc' ? (da - dbSec) : (dbSec - da);
+    });
+  }
+  return filtered;
+}
+
+// ----------------------------------------------------------------------------
+// 4. 画面描画：🗄️ 楽曲データベース（デジタル書庫）
+// ----------------------------------------------------------------------------
+
+function renderRepertoireMediaBoxHTML(item) {
+  if (!item?.referenceUrl) return '';
+  const media = parseRepertoireRefMedia(item.referenceUrl);
+  if (media.kind === 'none' || !media.openUrl) return '';
+
+  const isPlaying = ui.playingRepId === item.id;
+  const canInline = media.kind === 'iframe' || media.kind === 'audio' || media.kind === 'video';
+
+  return `
+    <div class="p-2.5 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-2">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <span class="text-[11px] font-extrabold text-slate-700 truncate">${esc(media.label)}</span>
+        <div class="flex items-center gap-1.5 shrink-0">
+          ${canInline ? `
+            <button type="button" data-rep-play="${esc(item.id)}"
+              class="rep-play-btn px-2.5 py-1 rounded-xl ${isPlaying ? 'bg-slate-700 text-white' : 'bg-rose-600 hover:bg-rose-700 text-white'} text-[10px] font-extrabold transition">
+              ${isPlaying ? '⏹️ 閉じる' : '▶️ ここで試聴'}
+            </button>
+          ` : ''}
+          <a href="${esc(media.openUrl)}" target="_blank" rel="noopener noreferrer"
+            class="px-2.5 py-1 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-indigo-700 text-[10px] font-extrabold">
+            🔗 別タブ
+          </a>
+        </div>
+      </div>
+      ${(isPlaying && media.kind === 'iframe') ? `
+        <div class="aspect-video w-full rounded-xl overflow-hidden border border-slate-300 bg-black">
+          <iframe src="${esc(media.embedUrl)}" class="w-full h-full"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+            allowfullscreen loading="lazy"></iframe>
+        </div>
+      ` : ''}
+      ${(isPlaying && media.kind === 'video') ? `
+        <video controls class="w-full max-h-64 rounded-xl bg-black" src="${esc(media.openUrl)}"></video>
+      ` : ''}
+      ${(isPlaying && media.kind === 'audio') ? `
+        <audio controls class="w-full" src="${esc(media.openUrl)}"></audio>
+      ` : ''}
+    </div>
+  `;
+}
+
+function renderRepertoireResultsSectionHTML() {
+  const allItems = getSongDatabaseList();
+  const filtered = filterAndSortRepertoire(allItems);
+  const advisorMode = isAdvisor();
+  const canAdoptSong = canEditPartPlan();
+  const hasAnyFilter = Boolean(
+    (ui.repUsage && ui.repUsage !== 'all') ||
+    (ui.repVoicing && ui.repVoicing !== 'all') ||
+    (ui.repAccomp && ui.repAccomp !== 'all') ||
+    ui.repComposer ||
+    ui.repOnlySheet ||
+    ui.repOnlyPracticeAudio ||
+    ui.repOnlyRefAudio ||
+    (ui.repQuery && ui.repQuery.trim())
+  );
+
+  return `
+    <div class="flex items-center justify-between gap-2 px-1 flex-wrap">
+      <p class="text-[11px] font-extrabold text-slate-500">
+        表示中：${filtered.length}曲${filtered.length !== allItems.length ? ` / 全${allItems.length}曲` : ''}
+        ${ui.repComposer ? ` <span class="text-indigo-700">（作曲者：${esc(ui.repComposer)}）</span>` : ''}
+      </p>
+      ${hasAnyFilter ? `
+        <button type="button" id="rep-reset-filters" class="text-[11px] font-extrabold text-indigo-600 hover:text-indigo-800 underline">
+          絞り込みをすべて解除
+        </button>
+      ` : ''}
+    </div>
+
+    <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 items-start">
+      ${filtered.length ? filtered.map(it => {
+        const uBadge = getUsageBadgeMeta(it.usage);
+        const vText = String(it.voicing || '').trim();
+        const hasPiano = /ピアノ|piano/i.test(vText);
+        const pracAudio = String(it.practiceAudio || '').trim();
+        const practiceSong = findActivePracticeSongForRepertoire(it);
+        const isPlayingThis = ui.playingRepId === it.id;
+
+        return `
+          <article class="${isPlayingThis ? 'md:col-span-2 xl:col-span-2 ' : ''}p-4 rounded-3xl bg-white border ${it.usage === 'コンクール〇' ? 'border-amber-300 shadow-sm' : 'border-slate-200 shadow-sm'} space-y-2.5 flex flex-col justify-between">
+            <div class="space-y-2.5">
+              <!-- 上段バッジ群 ＋ 顧問専用編集ボタン -->
+              <div class="flex items-start justify-between gap-2">
+                <div class="flex items-center gap-1 flex-wrap">
+                  <span class="px-2 py-0.5 rounded-lg border text-[10px] font-extrabold ${uBadge.cls}">${esc(uBadge.label)}</span>
+                  ${vText ? `<span class="px-2 py-0.5 rounded-lg border text-[10px] font-extrabold ${hasPiano ? 'bg-sky-50 text-sky-900 border-sky-200' : 'bg-violet-50 text-violet-900 border-violet-200'}">${hasPiano ? '🎹' : '🎤'} ${esc(vText)}</span>` : ''}
+                  ${it.duration ? `<span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-700 text-[10px] font-extrabold">⏱ ${esc(it.duration)}</span>` : ''}
+                  ${practiceSong ? `
+                    <button type="button" data-rep-open-active="${esc(practiceSong.id)}"
+                      class="rep-open-active-btn px-2 py-0.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold shadow-sm transition">
+                      ✅ 練習中 ›
+                    </button>
+                  ` : ''}
+                </div>
+                ${advisorMode ? `
+                  <button type="button" data-rep-edit="${esc(it.id)}"
+                    class="rep-edit-btn px-2 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-extrabold shrink-0">
+                    ✏️ 編集
+                  </button>
+                ` : ''}
+              </div>
+
+              <!-- 曲名・作曲者 -->
+              <div>
+                <h3 class="text-sm font-extrabold text-slate-900 leading-snug break-words">${esc(it.title || '（曲名未設定）')}</h3>
+                ${it.composer ? `
+                  <div class="mt-0.5 flex items-center gap-1">
+                    <span class="text-[11px] text-slate-400">作曲：</span>
+                    <button type="button" data-rep-comp="${esc(it.composer)}"
+                      class="rep-comp-chip text-[11px] font-extrabold text-indigo-700 hover:underline text-left">
+                      ${esc(it.composer)}
+                    </button>
+                  </div>
+                ` : '<p class="text-[11px] text-slate-400 mt-0.5">作曲者未記載</p>'}
+              </div>
+
+              <!-- 楽譜・音取り音源ステータス＆Driveフォルダボタン -->
+              ${(it.folderUrl || it.sheetStatus === 'available' || it.sheetStatus === 'none' || pracAudio) ? `
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  ${it.folderUrl ? `
+                    <a href="${esc(it.folderUrl)}" target="_blank" rel="noopener noreferrer"
+                      class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-950 text-[11px] font-extrabold transition">
+                      📁 楽譜・音源フォルダを開く ↗
+                    </a>
+                  ` : (it.sheetStatus === 'available' ? `
+                    <span class="px-2 py-0.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-extrabold">📄 楽譜あり（部室・所蔵）</span>
+                  ` : (it.sheetStatus === 'none' ? `
+                    <span class="px-2 py-0.5 rounded-lg bg-slate-100 text-slate-500 text-[10px] font-bold">楽譜なし</span>
+                  ` : ''))}
+                  ${pracAudio ? `
+                    <span class="px-2 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-extrabold">
+                      🎧 音取り音源：${esc(pracAudio)}
+                    </span>
+                  ` : ''}
+                </div>
+              ` : ''}
+
+              <!-- 備考（演奏実績・人数・選曲メモ） -->
+              ${it.note ? `
+                <p class="p-2.5 rounded-2xl bg-slate-50 border border-slate-200/80 text-[11px] text-slate-700 leading-relaxed whitespace-pre-wrap break-words">${esc(it.note)}</p>
+              ` : ''}
+
+              <!-- 参考音源（YouTubeインライン試聴・秒数指定対応） -->
+              ${renderRepertoireMediaBoxHTML(it)}
+            </div>
+
+            <!-- カード下部アクション（練習中の曲への採用／移動） -->
+            ${(practiceSong || canAdoptSong) ? `
+              <div class="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
+                ${practiceSong ? `
+                  <button type="button" data-rep-open-active="${esc(practiceSong.id)}"
+                    class="rep-open-active-btn px-2.5 py-1 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 text-[10px] font-extrabold transition">
+                    🎼 この曲の練習・課題ページへ ›
+                  </button>
+                ` : (canAdoptSong ? `
+                  <button type="button" data-rep-adopt="${esc(it.id)}"
+                    class="rep-adopt-btn px-2.5 py-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[10px] font-extrabold transition">
+                    ＋ 練習中の曲に採用
+                  </button>
+                ` : '')}
+              </div>
+            ` : ''}
+          </article>
+        `;
+      }).join('') : `
+        <div class="md:col-span-2 xl:col-span-3 p-8 rounded-3xl bg-white border border-slate-200 text-center space-y-2">
+          <p class="text-2xl">🗄️</p>
+          <p class="text-xs font-extrabold text-slate-700">条件に一致する楽曲が見つかりませんでした</p>
+          <p class="text-[11px] text-slate-500">キーワードや用途・編成フィルターを解除して探してみてください</p>
+        </div>
+      `}
+    </div>
+  `;
+}
+
+function renderRepertoireView() {
+  const allItems = getSongDatabaseList();
+  const advisorMode = isAdvisor();
+  const usageF = ui.repUsage || 'all';
+  const voicingF = ui.repVoicing || 'all';
+  const accompF = ui.repAccomp || 'all';
+  const sortMode = ui.repSort || 'default';
+
+  const driveCount = allItems.filter(x => Boolean(x.folderUrl)).length;
+  const sheetAnyCount = allItems.filter(hasRepertoireSheet).length;
+  const pracCount = allItems.filter(hasRepertoirePracticeAudio).length;
+  const refCount = allItems.filter(x => Boolean(String(x.referenceUrl || '').trim())).length;
+
+  // 用途フィルターごとの該当件数
+  const usageCounts = {};
+  REPERTOIRE_USAGE_FILTERS.forEach(uf => {
+    usageCounts[uf.id] = allItems.filter(it => matchRepertoireUsageFilter(it, uf.id)).length;
+  });
+
+  // 登録数の多い作曲者トップ10
+  const compCounts = new Map();
+  allItems.forEach(it => {
+    const c = String(it.composer || '').trim();
+    if (c) compCounts.set(c, (compCounts.get(c) || 0) + 1);
+  });
+  const topComposers = [...compCounts.entries()]
+    .sort((a, b) => (b[1] - a[1]) || a[0].localeCompare(b[0], 'ja'))
+    .slice(0, 10);
+
+  return `
+    <div class="space-y-3.5 animate-fade">
+      <!-- ヘッダーバナー -->
+      <section class="p-4 md:p-5 rounded-3xl bg-gradient-to-br from-navy-900 via-indigo-950 to-violet-950 text-white shadow-md space-y-3">
+        <div class="flex items-start justify-between gap-2 flex-wrap">
+          <div class="space-y-0.5">
+            <p class="text-[10px] font-bold text-indigo-200">合唱部デジタル書庫・選曲レパートリーDB（全員閲覧・試聴OK）</p>
+            <h2 class="text-base md:text-lg font-extrabold">🗄️ 楽曲データベース（全${allItems.length}曲）</h2>
+            <p class="text-[11px] text-indigo-100/90">
+              📁 Driveフォルダ ${driveCount}曲（楽譜所蔵計 ${sheetAnyCount}曲） ／ 🎧 音取り音源 ${pracCount}曲 ／ ▶️ 参考音源 ${refCount}曲
+            </p>
+          </div>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <button type="button" id="rep-export-csv-btn"
+              class="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[11px] font-extrabold transition">
+              📤 CSV出力
+            </button>
+            <button type="button" data-jump-tab="songs"
+              class="jump-tab-btn px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[11px] font-extrabold transition">
+              🎼 練習中の曲へ ›
+            </button>
+          </div>
+        </div>
+
+        ${advisorMode ? `
+          <div class="flex items-center gap-2 flex-wrap pt-1 border-t border-white/10">
+            <button type="button" id="rep-add-btn"
+              class="px-3.5 py-2 rounded-2xl bg-amber-400 hover:bg-amber-300 text-navy-950 text-xs font-extrabold shadow-sm transition">
+              ＋ 新しい楽曲を書庫へ登録
+            </button>
+            <button type="button" id="rep-import-btn"
+              class="px-3 py-2 rounded-2xl bg-white/15 hover:bg-white/25 text-white text-[11px] font-extrabold transition">
+              📥 CSV・スプレッドシート一括取込
+            </button>
+            <span class="text-[10px] font-bold text-amber-200/90">※追加・編集・一括取込は顧問のみ操作可能です</span>
+          </div>
+        ` : ''}
+      </section>
+
+      <!-- 検索・多軸フィルターパネル -->
+      <section class="bg-white rounded-3xl border border-slate-200 p-3.5 md:p-4 space-y-3 shadow-sm">
+        <!-- キーワード検索 ＋ 並び替え -->
+        <div class="grid grid-cols-1 md:grid-cols-[1fr_210px] gap-2">
+          <div class="relative">
+            <input id="rep-search-in" type="text" value="${esc(ui.repQuery || '')}"
+              placeholder="🔍 曲名・作曲者・組曲名・備考（学校名・大会名・声部数など）で検索…"
+              class="w-full pl-3.5 pr-9 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            <button type="button" id="rep-clear-q"
+              class="${ui.repQuery ? '' : 'hidden '}absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-200 text-slate-600 text-xs font-bold">×</button>
+          </div>
+          <select id="rep-sort-sel" class="px-3 py-2 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-extrabold text-slate-700">
+            <option value="default" ${sortMode === 'default' ? 'selected' : ''}>📋 書庫の登録順</option>
+            <option value="title" ${sortMode === 'title' ? 'selected' : ''}>🔤 曲名順（五十音・ABC）</option>
+            <option value="composer" ${sortMode === 'composer' ? 'selected' : ''}>🎼 作曲者順</option>
+            <option value="dur_asc" ${sortMode === 'dur_asc' ? 'selected' : ''}>⏱ 演奏時間が短い順</option>
+            <option value="dur_desc" ${sortMode === 'dur_desc' ? 'selected' : ''}>⏱ 演奏時間が長い順</option>
+          </select>
+        </div>
+
+        <!-- 用途フィルター -->
+        <div class="space-y-1">
+          <p class="text-[10px] font-extrabold text-slate-500">用途・区分で絞り込み</p>
+          <div class="flex flex-wrap gap-1.5">
+            ${REPERTOIRE_USAGE_FILTERS.map(uf => {
+              const cnt = usageCounts[uf.id] || 0;
+              const active = usageF === uf.id;
+              return `
+                <button type="button" data-rep-usage="${uf.id}"
+                  class="rep-usage-btn px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold border transition ${active ? 'bg-navy-900 text-white border-navy-900 shadow-sm' : `bg-slate-50 hover:bg-indigo-50 text-slate-700 border-slate-200 ${cnt === 0 ? 'opacity-50' : ''}`}">
+                  ${esc(uf.label)} (${cnt})
+                </button>
+              `;
+            }).join('')}
+          </div>
+        </div>
+
+        <!-- 編成 ＆ 伴奏 ＆ 素材有無トグル -->
+        <div class="flex items-center justify-between gap-2 flex-wrap pt-2 border-t border-slate-100">
+          <div class="flex items-center gap-1 flex-wrap">
+            ${REPERTOIRE_VOICING_FILTERS.map(vf => `
+              <button type="button" data-rep-voicing="${esc(vf.id)}"
+                class="rep-voicing-btn px-2.5 py-1 rounded-xl text-[10px] font-extrabold transition ${voicingF === vf.id ? 'bg-violet-600 text-white shadow-sm' : 'bg-slate-100 hover:bg-violet-50 text-slate-600'}">
+                ${esc(vf.label)}
+              </button>
+            `).join('')}
+            <span class="text-slate-300 px-0.5">|</span>
+            ${REPERTOIRE_ACCOMP_FILTERS.map(af => `
+              <button type="button" data-rep-accomp="${esc(af.id)}"
+                class="rep-accomp-btn px-2.5 py-1 rounded-xl text-[10px] font-extrabold transition ${accompF === af.id ? 'bg-sky-600 text-white shadow-sm' : 'bg-slate-100 hover:bg-sky-50 text-slate-600'}">
+                ${esc(af.label)}
+              </button>
+            `).join('')}
+          </div>
+
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <button type="button" id="rep-tog-sheet"
+              class="px-2.5 py-1 rounded-xl text-[10px] font-extrabold border transition ${ui.repOnlySheet ? 'bg-amber-400 text-navy-950 border-amber-500 shadow-sm' : 'bg-white text-slate-600 border-slate-200'}">
+              📁 楽譜ありのみ
+            </button>
+            <button type="button" id="rep-tog-prac"
+              class="px-2.5 py-1 rounded-xl text-[10px] font-extrabold border transition ${ui.repOnlyPracticeAudio ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm' : 'bg-white text-slate-600 border-slate-200'}">
+              🎧 音取りあり
+            </button>
+            <button type="button" id="rep-tog-ref"
+              class="px-2.5 py-1 rounded-xl text-[10px] font-extrabold border transition ${ui.repOnlyRefAudio ? 'bg-rose-600 text-white border-rose-600 shadow-sm' : 'bg-white text-slate-600 border-slate-200'}">
+              ▶️ 参考音源あり
+            </button>
+          </div>
+        </div>
+
+        <!-- 作曲者クイックタグ -->
+        ${topComposers.length ? `
+          <div id="rep-top-composers" class="flex items-center gap-1 flex-wrap pt-2 border-t border-slate-100">
+            <span class="text-[10px] font-bold text-slate-400">🎼 作曲者：</span>
+            ${topComposers.map(([comp, cnt]) => {
+              const active = ui.repComposer === comp;
+              return `
+                <button type="button" data-rep-comp="${esc(comp)}"
+                  class="rep-comp-chip px-2 py-0.5 rounded-lg text-[10px] font-extrabold border transition ${active ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 hover:bg-indigo-50 text-slate-700 border-slate-200'}">
+                  ${esc(comp)} (${cnt})
+                </button>
+              `;
+            }).join('')}
+          </div>
+        ` : ''}
+      </section>
+
+      <!-- 検索結果一覧 -->
+      <div id="rep-results-wrap" class="space-y-3">
+        ${renderRepertoireResultsSectionHTML()}
+      </div>
+    </div>
+  `;
+}
+
+// ----------------------------------------------------------------------------
+// 5. 顧問専用モーダル：楽曲登録・編集／削除 ＆ CSV・スプレッドシート一括取込
+// ----------------------------------------------------------------------------
+
+function openRepertoireFormModal(existingItem) {
+  if (!isAdvisor()) {
+    showToast('楽曲データベースの追加・編集は顧問専用です', 'warn');
+    return;
+  }
+  const isEdit = Boolean(existingItem);
+  let confirmDeleteStep = false;
+  const folderInitVal = existingItem
+    ? (existingItem.folderUrl || (existingItem.sheetStatus === 'available' ? 'あり' : (existingItem.sheetStatus === 'none' ? 'なし' : '')))
+    : '';
+
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-extrabold text-slate-900">${isEdit ? '✏️ 書庫の楽曲情報を編集' : '🗄️ 新しい楽曲を書庫へ登録'}</h2>
+        <button type="button" data-close-modal="1" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 font-bold">×</button>
+      </div>
+
+      <form id="rep-modal-form" class="space-y-3">
+        <div class="grid grid-cols-1 sm:grid-cols-[1fr_170px] gap-2">
+          <div>
+            <label class="block text-[10px] font-extrabold text-slate-600 mb-1">曲名（組曲名・曲番を含む表記もOK）*</label>
+            <input id="rf-title" type="text" required maxlength="120" value="${esc(existingItem?.title || '')}"
+              placeholder="例：鴎 ／ Ⅳ 花と画家（「そのあと」より）"
+              class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
+          </div>
+          <div>
+            <label class="block text-[10px] font-extrabold text-slate-600 mb-1">作曲者・編曲者</label>
+            <input id="rf-composer" type="text" maxlength="60" value="${esc(existingItem?.composer || '')}"
+              placeholder="例：信長貴富 / 木下牧子"
+              class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
+          </div>
+        </div>
+
+        <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+          <div class="grid grid-cols-1 sm:grid-cols-[1fr_110px] gap-2">
+            <div>
+              <label class="block text-[10px] font-extrabold text-slate-600 mb-1">用途・選曲区分</label>
+              <input id="rf-usage" type="text" maxlength="40" value="${esc(existingItem?.usage || '')}"
+                placeholder="下のボタンから選択または自由入力"
+                class="w-full px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-bold">
+            </div>
+            <div>
+              <label class="block text-[10px] font-extrabold text-slate-600 mb-1">演奏時間（分数）</label>
+              <input id="rf-duration" type="text" maxlength="16" value="${esc(existingItem?.duration || '')}"
+                placeholder="例：4:20"
+                class="w-full px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-bold">
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-1">
+            ${REPERTOIRE_USAGE_PRESETS.map(u => `
+              <button type="button" data-rf-usage="${esc(u)}"
+                class="rf-usage-chip px-2 py-0.5 rounded-lg bg-white hover:bg-indigo-50 border border-slate-200 text-[10px] font-extrabold text-slate-700">
+                ${esc(u)}
+              </button>
+            `).join('')}
+            <button type="button" data-rf-usage=""
+              class="rf-usage-chip px-2 py-0.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-[10px] font-bold text-slate-400">
+              クリア
+            </button>
+          </div>
+        </div>
+
+        <div class="p-3 rounded-2xl bg-violet-50/50 border border-violet-200 space-y-2">
+          <label class="block text-[10px] font-extrabold text-violet-950">編成・伴奏（例：女声 ／ 混声、ピアノ）</label>
+          <input id="rf-voicing" type="text" maxlength="40" value="${esc(existingItem?.voicing || '')}"
+            placeholder="例：混声、ピアノ"
+            class="w-full px-3 py-1.5 rounded-xl bg-white border border-violet-200 text-xs font-bold">
+          <div class="flex flex-wrap gap-1">
+            ${REPERTOIRE_VOICING_PRESETS.map(v => `
+              <button type="button" data-rf-voicing="${esc(v)}"
+                class="rf-voicing-chip px-2 py-0.5 rounded-lg bg-white hover:bg-violet-100 border border-violet-200 text-[10px] font-extrabold text-violet-900">
+                ${esc(v)}
+              </button>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-[1fr_160px] gap-2">
+          <div>
+            <label class="block text-[10px] font-extrabold text-slate-600 mb-1">📁 楽譜・音源フォルダ（Drive共有URL または「あり」「なし」）</label>
+            <input id="rf-folder" type="text" value="${esc(folderInitVal)}"
+              placeholder="https://drive.google.com/drive/folders/... または あり"
+              class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+          </div>
+          <div>
+            <label class="block text-[10px] font-extrabold text-slate-600 mb-1">🎧 音取り音源</label>
+            <input id="rf-prac" type="text" maxlength="30" value="${esc(existingItem?.practiceAudio || '')}"
+              placeholder="例：〇 / △（一部あり）"
+              class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
+            <div class="flex gap-1 mt-1">
+              ${['〇', '△（一部あり）', '〇（ショート版）', ''].map(p => `
+                <button type="button" data-rf-prac="${esc(p)}"
+                  class="rf-prac-chip px-1.5 py-0.5 rounded bg-slate-100 hover:bg-indigo-50 text-[9px] font-extrabold text-slate-600">
+                  ${p || 'クリア'}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-[10px] font-extrabold text-slate-600 mb-1">▶️ 参考音源URL（YouTube等・?t=436 のような秒数付きリンクもそのまま再生対応）</label>
+          <input id="rf-ref" type="url" value="${esc(existingItem?.referenceUrl || '')}"
+            placeholder="https://youtu.be/... または https://www.youtube.com/watch?v=..."
+            class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+        </div>
+
+        <div>
+          <label class="block text-[10px] font-extrabold text-slate-600 mb-1">📝 備考（演奏年度・他校実績・声部数・ソロ・選曲所感など）</label>
+          <textarea id="rf-note" rows="3" placeholder="例：2025弥栄定演 ／ 最大8声・男声ソロあり・アカペラで推進力が必要 など"
+            class="w-full p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs leading-relaxed">${esc(existingItem?.note || '')}</textarea>
+        </div>
+
+        <div class="flex items-center gap-2 pt-1">
+          ${isEdit ? `
+            <button type="button" id="rf-del-btn" class="px-3 py-2.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-extrabold shrink-0">
+              🗑️ 削除
+            </button>
+          ` : ''}
+          <button type="submit" id="rf-save-btn" class="flex-1 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-md transition">
+            ${isEdit ? '✅ 変更を保存する' : '🗄️ 楽曲データベースへ登録する'}
+          </button>
+        </div>
+      </form>
+    </div>
+  `, root => {
+    root.querySelectorAll('.rf-usage-chip').forEach(btn => btn.addEventListener('click', () => {
+      const inp = root.querySelector('#rf-usage');
+      if (inp) inp.value = btn.dataset.rfUsage || '';
+    }));
+    root.querySelectorAll('.rf-voicing-chip').forEach(btn => btn.addEventListener('click', () => {
+      const inp = root.querySelector('#rf-voicing');
+      if (inp) inp.value = btn.dataset.rfVoicing || '';
+    }));
+    root.querySelectorAll('.rf-prac-chip').forEach(btn => btn.addEventListener('click', () => {
+      const inp = root.querySelector('#rf-prac');
+      if (inp) inp.value = btn.dataset.rfPrac || '';
+    }));
+
+    const delBtn = root.querySelector('#rf-del-btn');
+    if (delBtn && isEdit) {
+      delBtn.addEventListener('click', async () => {
+        if (!confirmDeleteStep) {
+          confirmDeleteStep = true;
+          delBtn.textContent = '本当に削除？';
+          delBtn.className = 'px-3 py-2.5 rounded-2xl bg-rose-600 text-white text-xs font-extrabold shrink-0';
+          return;
+        }
+        delBtn.disabled = true;
+        try {
+          await mutateSongDatabaseInSupabase(list => list.filter(x => x.id !== existingItem.id));
+          if (ui.playingRepId === existingItem.id) ui.playingRepId = '';
+          closeModal();
+          renderView();
+          showToast(`🗑️『${existingItem.title}』を書庫から削除しました`, 'info');
+        } catch (err) {
+          delBtn.disabled = false;
+          showToast(`削除エラー：${err?.message || err}`, 'error');
+        }
+      });
+    }
+
+    root.querySelector('#rep-modal-form').addEventListener('submit', async e => {
+      e.preventDefault();
+      const title = root.querySelector('#rf-title')?.value.trim() || '';
+      if (!title) {
+        showToast('曲名を入力してください', 'warn');
+        return;
+      }
+      const folderRaw = root.querySelector('#rf-folder')?.value.trim() || '';
+      const isFolderUrl = /^https?:\/\//i.test(folderRaw);
+      const refRaw = root.querySelector('#rf-ref')?.value.trim() || '';
+      if (refRaw && !/^https?:\/\//i.test(refRaw)) {
+        showToast('参考音源URLは https:// から始まるリンクを入力してください', 'warn');
+        return;
+      }
+
+      const nextEntry = {
+        id: isEdit ? existingItem.id : genId('rep'),
+        usage: root.querySelector('#rf-usage')?.value.trim() || '',
+        voicing: (root.querySelector('#rf-voicing')?.value.trim() || '')
+          .replace(/女声\s+ピアノ/g, '女声、ピアノ')
+          .replace(/混声\s+ピアノ/g, '混声、ピアノ'),
+        title,
+        composer: root.querySelector('#rf-composer')?.value.trim() || '',
+        duration: root.querySelector('#rf-duration')?.value.trim() || '',
+        note: root.querySelector('#rf-note')?.value.trim() || '',
+        folderUrl: isFolderUrl ? folderRaw : '',
+        sheetStatus: isFolderUrl
+          ? 'drive'
+          : (folderRaw === 'あり' ? 'available' : (folderRaw === 'なし' ? 'none' : (folderRaw ? 'available' : ''))),
+        practiceAudio: root.querySelector('#rf-prac')?.value.trim() || '',
+        referenceUrl: refRaw
+      };
+
+      const saveBtn = root.querySelector('#rf-save-btn');
+      if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = '保存中...'; }
+
+      try {
+        await mutateSongDatabaseInSupabase(cur => {
+          if (isEdit && cur.some(x => x.id === nextEntry.id)) {
+            return cur.map(x => x.id === nextEntry.id ? nextEntry : x);
+          }
+          return [nextEntry, ...cur];
+        });
+        closeModal();
+        renderView();
+        showToast(isEdit ? `✅『${title}』を更新しました` : `🗄️『${title}』を書庫へ登録しました！`, 'success');
+      } catch (err) {
+        if (saveBtn) {
+          saveBtn.disabled = false;
+          saveBtn.textContent = isEdit ? '✅ 変更を保存する' : '🗄️ 楽曲データベースへ登録する';
+        }
+        showToast(`保存エラー：${err?.message || err}`, 'error');
+      }
+    });
+  });
+}
+
+/**
+ * セル内改行・ダブルクォートを含む CSV または TSV（スプレッドシートからのコピペ）を2次元配列にパースする
+ */
+function parseDelimitedSheetText(rawText) {
+  const text = String(rawText || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+  if (!text.trim()) return [];
+
+  // クォート外のタブ数とカンマ数を比較して区切り文字を自動判定
+  let tabCount = 0;
+  let commaCount = 0;
+  let inQ = false;
+  for (let i = 0; i < Math.min(text.length, 4000); i++) {
+    const ch = text[i];
+    if (ch === '"') inQ = !inQ;
+    else if (!inQ && ch === '\t') tabCount++;
+    else if (!inQ && ch === ',') commaCount++;
+  }
+  const delim = tabCount >= commaCount && tabCount > 0 ? '\t' : ',';
+
+  const rows = [];
+  let row = [];
+  let field = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === delim) {
+      row.push(field);
+      field = '';
+    } else if (ch === '\n') {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else {
+      field += ch;
+    }
+  }
+  row.push(field);
+  if (row.some(c => String(c || '').trim())) rows.push(row);
+  return rows;
+}
+
+function convertSheetRowsToRepertoireItems(rows) {
+  const result = [];
+  rows.forEach(r => {
+    if (!Array.isArray(r)) return;
+    const cols = r.map(c => String(c || '').trim());
+    if (!cols.some(Boolean)) return;
+    // 見出し行・タイトル行はスキップ
+    if (cols[0] === '合唱部デジタル書庫') return;
+    if (cols[0] === '用途' && (cols[2] === '曲名' || cols[1] === '編成')) return;
+    const title = cols[2] || '';
+    if (!title && !cols[3] && !cols[6] && !cols[8]) return;
+
+    const folderRaw = cols[6] || '';
+    const isUrl = /^https?:\/\//i.test(folderRaw);
+    result.push({
+      id: genId('rep'),
+      usage: cols[0] || '',
+      voicing: (cols[1] || '')
+        .replace(/女声\s+ピアノ/g, '女声、ピアノ')
+        .replace(/混声\s+ピアノ/g, '混声、ピアノ'),
+      title: title || '（無題）',
+      composer: cols[3] || '',
+      duration: cols[4] || '',
+      note: cols[5] || '',
+      folderUrl: isUrl ? folderRaw : '',
+      sheetStatus: isUrl
+        ? 'drive'
+        : (folderRaw === 'あり' ? 'available' : (folderRaw === 'なし' ? 'none' : '')),
+      practiceAudio: cols[7] || '',
+      referenceUrl: /^https?:\/\//i.test(cols[8] || '') ? cols[8] : ''
+    });
+  });
+  return result;
+}
+
+function mergeRepertoireLists(baseList, incomingList) {
+  const merged = baseList.map(x => ({ ...x }));
+  const makeKey = item => `${normalizeTitleKey(item.title)}__${String(item.voicing || '').trim()}`;
+  const keyToIdx = new Map();
+  merged.forEach((it, idx) => keyToIdx.set(makeKey(it), idx));
+
+  let added = 0;
+  let updated = 0;
+  incomingList.forEach(inc => {
+    const k = makeKey(inc);
+    if (keyToIdx.has(k)) {
+      const idx = keyToIdx.get(k);
+      const prev = merged[idx];
+      merged[idx] = {
+        ...prev,
+        usage: inc.usage || prev.usage,
+        voicing: inc.voicing || prev.voicing,
+        title: inc.title || prev.title,
+        composer: inc.composer || prev.composer,
+        duration: inc.duration || prev.duration,
+        note: inc.note || prev.note,
+        folderUrl: inc.folderUrl || prev.folderUrl,
+        sheetStatus: inc.sheetStatus || prev.sheetStatus,
+        practiceAudio: inc.practiceAudio || prev.practiceAudio,
+        referenceUrl: inc.referenceUrl || prev.referenceUrl
+      };
+      updated++;
+    } else {
+      keyToIdx.set(k, merged.length);
+      merged.push(inc);
+      added++;
+    }
+  });
+  return { merged, added, updated };
+}
+
+function openRepertoireImportModal() {
+  if (!isAdvisor()) {
+    showToast('一括取込は顧問専用です', 'warn');
+    return;
+  }
+
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-extrabold text-slate-900">📥 CSV ／ スプレッドシート一括取込（顧問専用）</h2>
+        <button type="button" data-close-modal="1" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 font-bold">×</button>
+      </div>
+
+      <p class="text-[11px] text-slate-600 leading-relaxed">
+        Googleスプレッドシート「デジタル書庫」と同じ9列順（<code>用途 / 編成 / 曲名 / 作曲者 / 分数 / 備考 / 楽譜・音源フォルダ / 音取り音源 / 参考音源</code>）のCSVファイル読み込み、またはシート範囲をコピーしてそのまま下に貼り付けて取り込めます。
+      </p>
+
+      <div class="space-y-2.5">
+        <label class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-xs font-extrabold cursor-pointer">
+          📂 CSV / TSVファイルを選択して読み込む
+          <input id="rep-csv-file" type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values,text/plain" class="hidden">
+        </label>
+
+        <textarea id="rep-import-text" rows="6"
+          placeholder="ここにスプレッドシートのセル範囲をコピー＆ペースト（Ctrl+V）、または上からCSVファイルを選択してください"
+          class="w-full p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-mono leading-relaxed"></textarea>
+
+        <div class="p-2.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5 text-xs">
+          <p class="text-[10px] font-extrabold text-slate-600">取込方法</p>
+          <label class="flex items-center gap-2 font-bold text-slate-800 cursor-pointer">
+            <input type="radio" name="rep-imp-mode" value="merge" checked>
+            <span>マージ取込（おすすめ：既存の「曲名＋編成」を更新し、新しい曲を追加）</span>
+          </label>
+          <label class="flex items-center gap-2 font-bold text-rose-800 cursor-pointer">
+            <input type="radio" name="rep-imp-mode" value="replace">
+            <span>全件入れ替え（現在の書庫リストを取込データのみで置き換え）</span>
+          </label>
+        </div>
+
+        <button type="button" id="rep-exec-import-btn"
+          class="w-full py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-md transition">
+          📥 この内容で楽曲データベースへ取り込む
+        </button>
+
+        <div class="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+          <span class="text-[10px] text-slate-400">初期収録のデジタル書庫（147曲）を補完したい場合：</span>
+          <button type="button" id="rep-restore-seed-btn"
+            class="px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-extrabold shrink-0">
+            🔄 初期147曲をマージ復元
+          </button>
+        </div>
+      </div>
+    </div>
+  `, root => {
+    const fileIn = root.querySelector('#rep-csv-file');
+    const textIn = root.querySelector('#rep-import-text');
+
+    fileIn?.addEventListener('change', e => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (textIn) textIn.value = String(reader.result || '');
+        showToast(`📂 ${file.name} を読み込みました（「取り込む」を押して確定）`, 'info');
+      };
+      reader.readAsText(file, 'UTF-8');
+    });
+
+    root.querySelector('#rep-exec-import-btn')?.addEventListener('click', async e => {
+      const btn = e.currentTarget;
+      const raw = textIn?.value || '';
+      const parsedRows = parseDelimitedSheetText(raw);
+      const incoming = convertSheetRowsToRepertoireItems(parsedRows);
+      if (!incoming.length) {
+        showToast('有効な楽曲データが見つかりませんでした（9列のCSVまたはシート貼り付けを確認してください）', 'warn');
+        return;
+      }
+      const mode = root.querySelector('input[name="rep-imp-mode"]:checked')?.value || 'merge';
+      btn.disabled = true;
+      btn.textContent = '取込中...';
+      try {
+        let stats = { added: incoming.length, updated: 0 };
+        await mutateSongDatabaseInSupabase(cur => {
+          if (mode === 'replace') {
+            return incoming;
+          }
+          const res = mergeRepertoireLists(cur, incoming);
+          stats = { added: res.added, updated: res.updated };
+          return res.merged;
+        });
+        closeModal();
+        renderView();
+        showToast(
+          mode === 'replace'
+            ? `✅ 書庫データを全${incoming.length}曲に入れ替えました`
+            : `✅ 取込完了！（新規追加 ${stats.added}曲 ／ 既存更新 ${stats.updated}曲）`,
+          'success'
+        );
+      } catch (err) {
+        btn.disabled = false;
+        btn.textContent = '📥 この内容で楽曲データベースへ取り込む';
+        showToast(`取込エラー：${err?.message || err}`, 'error');
+      }
+    });
+
+    root.querySelector('#rep-restore-seed-btn')?.addEventListener('click', async e => {
+      const btn = e.currentTarget;
+      const seeds = Array.isArray(window.DEFAULT_SONG_DATABASE) ? window.DEFAULT_SONG_DATABASE : [];
+      if (!seeds.length) return;
+      btn.disabled = true;
+      try {
+        let stats = { added: 0, updated: 0 };
+        await mutateSongDatabaseInSupabase(cur => {
+          const res = mergeRepertoireLists(cur, seeds);
+          stats = { added: res.added, updated: res.updated };
+          return res.merged;
+        });
+        closeModal();
+        renderView();
+        showToast(`🔄 初期147曲データをマージしました（追加 ${stats.added}曲 ／ 補完 ${stats.updated}曲）`, 'success');
+      } catch (err) {
+        btn.disabled = false;
+        showToast(`復元エラー：${err?.message || err}`, 'error');
+      }
+    });
+  });
+}
+
+function exportRepertoireToCSV() {
+  const allItems = getSongDatabaseList();
+  const targetList = filterAndSortRepertoire(allItems);
+  if (!targetList.length) {
+    showToast('出力する楽曲がありません', 'warn');
+    return;
+  }
+  const csvEsc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const headers = ['用途', '編成', '曲名', '作曲者', '分数', '備考', '楽譜・音源フォルダ', '音取り音源', '参考音源'];
+  const lines = [
+    headers.map(csvEsc).join(','),
+    ...targetList.map(it => {
+      const folderCell = it.folderUrl || (it.sheetStatus === 'available' ? 'あり' : (it.sheetStatus === 'none' ? 'なし' : ''));
+      return [
+        it.usage || '',
+        it.voicing || '',
+        it.title || '',
+        it.composer || '',
+        it.duration || '',
+        it.note || '',
+        folderCell,
+        it.practiceAudio || '',
+        it.referenceUrl || ''
+      ].map(csvEsc).join(',');
+    })
+  ];
+  const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `choirlog_repertoire_${getTodayISO()}.csv`;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+  showToast(`📤 楽曲リスト（${targetList.length}曲）をCSV出力しました`, 'success');
+}
+
+// ----------------------------------------------------------------------------
+// 6. イベントバインド
+// ----------------------------------------------------------------------------
+
+function bindRepertoireResultsEvents(scopeRoot) {
+  if (!scopeRoot) return;
+
+  scopeRoot.querySelector('#rep-reset-filters')?.addEventListener('click', () => {
+    ui.repUsage = 'all';
+    ui.repVoicing = 'all';
+    ui.repAccomp = 'all';
+    ui.repComposer = '';
+    ui.repOnlySheet = false;
+    ui.repOnlyPracticeAudio = false;
+    ui.repOnlyRefAudio = false;
+    ui.repQuery = '';
+    renderView();
+  });
+
+  scopeRoot.querySelectorAll('.rep-play-btn').forEach(b => b.addEventListener('click', () => {
+    const id = b.dataset.repPlay;
+    ui.playingRepId = ui.playingRepId === id ? '' : id;
+    scopeRoot.innerHTML = renderRepertoireResultsSectionHTML();
+    bindRepertoireResultsEvents(scopeRoot);
+  }));
+
+  scopeRoot.querySelectorAll('.rep-comp-chip').forEach(b => b.addEventListener('click', () => {
+    const comp = b.dataset.repComp || '';
+    ui.repComposer = ui.repComposer === comp ? '' : comp;
+    renderView();
+  }));
+
+  scopeRoot.querySelectorAll('.rep-edit-btn').forEach(b => b.addEventListener('click', () => {
+    if (!isAdvisor()) return;
+    const item = getSongDatabaseList().find(x => x.id === b.dataset.repEdit);
+    if (item) openRepertoireFormModal(item);
+  }));
+
+  scopeRoot.querySelectorAll('.rep-open-active-btn').forEach(b => b.addEventListener('click', () => {
+    ui.selectedSongId = b.dataset.repOpenActive || '';
+    ui.tab = 'songs';
+    renderView();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }));
+
+  scopeRoot.querySelectorAll('.rep-adopt-btn').forEach(b => b.addEventListener('click', () => {
+    if (!canEditPartPlan()) return;
+    const item = getSongDatabaseList().find(x => x.id === b.dataset.repAdopt);
+    if (!item || typeof openSongFormModal !== 'function') return;
+    const prefill = inferSongPrefillFromRepertoire(item);
+    openSongFormModal(null, savedSong => {
+      if (savedSong) {
+        ui.selectedSongId = savedSong.id;
+        ui.tab = 'songs';
+        renderView();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    }, prefill);
+  }));
+}
+
+function bindRepertoireEvents() {
+  document.getElementById('rep-add-btn')?.addEventListener('click', () => {
+    if (isAdvisor()) openRepertoireFormModal(null);
+  });
+
+  document.getElementById('rep-import-btn')?.addEventListener('click', () => {
+    if (isAdvisor()) openRepertoireImportModal();
+  });
+
+  document.getElementById('rep-export-csv-btn')?.addEventListener('click', exportRepertoireToCSV);
+
+  const searchIn = document.getElementById('rep-search-in');
+  const clearQBtn = document.getElementById('rep-clear-q');
+  const resultsWrap = document.getElementById('rep-results-wrap');
+
+  if (resultsWrap) {
+    bindRepertoireResultsEvents(resultsWrap);
+  }
+
+  // 日本語IME変換中にフォーカスや変換候補が飛ばないよう検索結果コンテナのみ部分更新
+  if (searchIn && resultsWrap) {
+    let isComposing = false;
+    const updateResultsOnly = nextVal => {
+      if (ui.repQuery === nextVal) return;
+      ui.repQuery = nextVal;
+      clearQBtn?.classList.toggle('hidden', !nextVal);
+      resultsWrap.innerHTML = renderRepertoireResultsSectionHTML();
+      bindRepertoireResultsEvents(resultsWrap);
+    };
+    searchIn.addEventListener('compositionstart', () => { isComposing = true; });
+    searchIn.addEventListener('compositionend', e => {
+      isComposing = false;
+      updateResultsOnly(e.target.value);
+    });
+    searchIn.addEventListener('input', e => {
+      if (isComposing || e.isComposing) return;
+      updateResultsOnly(e.target.value);
+    });
+  }
+
+  clearQBtn?.addEventListener('click', () => {
+    ui.repQuery = '';
+    if (searchIn) {
+      searchIn.value = '';
+      searchIn.focus();
+    }
+    clearQBtn.classList.add('hidden');
+    if (resultsWrap) {
+      resultsWrap.innerHTML = renderRepertoireResultsSectionHTML();
+      bindRepertoireResultsEvents(resultsWrap);
+    }
+  });
+
+  document.getElementById('rep-sort-sel')?.addEventListener('change', e => {
+    ui.repSort = e.target.value || 'default';
+    renderView();
+  });
+
+  document.querySelectorAll('.rep-usage-btn').forEach(b => b.addEventListener('click', () => {
+    ui.repUsage = b.dataset.repUsage || 'all';
+    renderView();
+  }));
+
+  document.querySelectorAll('.rep-voicing-btn').forEach(b => b.addEventListener('click', () => {
+    ui.repVoicing = b.dataset.repVoicing || 'all';
+    renderView();
+  }));
+
+  document.querySelectorAll('.rep-accomp-btn').forEach(b => b.addEventListener('click', () => {
+    ui.repAccomp = b.dataset.repAccomp || 'all';
+    renderView();
+  }));
+
+  document.getElementById('rep-tog-sheet')?.addEventListener('click', () => {
+    ui.repOnlySheet = !ui.repOnlySheet;
+    renderView();
+  });
+
+  document.getElementById('rep-tog-prac')?.addEventListener('click', () => {
+    ui.repOnlyPracticeAudio = !ui.repOnlyPracticeAudio;
+    renderView();
+  });
+
+  document.getElementById('rep-tog-ref')?.addEventListener('click', () => {
+    ui.repOnlyRefAudio = !ui.repOnlyRefAudio;
+    renderView();
+  });
+
+  document.querySelectorAll('#rep-top-composers .rep-comp-chip').forEach(b => b.addEventListener('click', () => {
+    const comp = b.dataset.repComp || '';
+    ui.repComposer = ui.repComposer === comp ? '' : comp;
+    renderView();
+  }));
+}
+
+// ----------------------------------------------------------------------------
+// 7. 画面レジストリへ登録
+// ----------------------------------------------------------------------------
+window.ChoirViews.repertoire = {
+  title: '🗄️ 楽曲データベース',
+  render: renderRepertoireView,
+  bind: bindRepertoireEvents
+};
+// ============================================================================
+// End of js/song_database.js
