@@ -1,5 +1,6 @@
 // ============================================================================
-// ChoirLog 機能モジュール④：今日の練習計画 / 予定作成 / 発声作成 / パート練作成
+// ChoirLog 機能モジュール④：今日の練習計画 / 予定作成 / 発声作成 / パート練作成 [v10]
+// ============================================================================
 // 配置先：js/today_plans.js
 // ============================================================================
 
@@ -33,7 +34,8 @@ function renderTodayView() {
     ? renderDateAbsenceSummaryCard(today, '🗓️ 今日の欠席・遅刻・早退', true)
     : '';
 
-  const myPart = PARTS.includes(profile?.part) ? profile.part : 'ソプラノ';
+  const hasMyBasicPart = PARTS.includes(profile?.part);
+  const myPart = hasMyBasicPart ? profile.part : 'ソプラノ';
   const otherParts = PARTS.filter(pt => pt !== myPart);
 
   return `
@@ -276,8 +278,8 @@ function renderTodayView() {
           ${!isAdvisor() ? `
             <!-- 自分の基本パートを大きく表示 -->
             <div class="p-3.5 rounded-2xl bg-violet-50/80 border-2 border-violet-300 space-y-1">
-              <div class="flex items-center justify-between">
-                <span class="text-xs font-extrabold text-violet-950">🎵 ${esc(myPart)}（あなたの基本パート）</span>
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <span class="text-xs font-extrabold text-violet-950">🎵 ${esc(myPart)}${hasMyBasicPart ? '（あなたの基本パート）' : '（※基本パート未設定：右上プロフィールで変更可）'}</span>
               </div>
               <p class="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap">${esc(partPlans[myPart] || 'まだ今日のメニューが入力されていません')}</p>
             </div>
@@ -1088,3 +1090,4 @@ window.ChoirViews.createPart = {
   render: renderCreatePartView,
   bind: bindCreatePartEvents
 };
+// --- End of today_plans.js ---
