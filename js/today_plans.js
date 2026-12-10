@@ -1,6 +1,6 @@
 /** ChoirLog Today Plan & Schedule Creation Module */
 // ============================================================================
-// ChoirLog 機能モジュール：今日の練習計画 ＆ 全体予定作成 [v17]
+// ChoirLog 機能モジュール：今日の練習計画 ＆ 全体予定作成 [v18]
 // ============================================================================
 // 配置先：js/today_plans.js（※発声作成・パート練習作成は js/exercise_part.js へ分離済み）
 // ============================================================================
@@ -8,7 +8,48 @@
 window.ChoirViews = window.ChoirViews || {};
 
 // ----------------------------------------------------------------------------
-// 1. 画面①：🏠 今日の練習計画（全体予定・発声・パート練習・顧問承認）
+// 1. ヘルパー：部員のメイン表示パート推定 ＆ 時刻選択範囲の安全クランプ
+// ----------------------------------------------------------------------------
+
+/**
+ * プロフィールの基本パート（未設定時は曲別パート割）から4パート（ソプラノ/アルト/テノール/バス）を推定する
+ */
+function resolveMyBasicFourPart() {
+  if (PARTS.includes(profile?.part)) {
+    return { part: profile.part, source: 'basic' };
+  }
+  const spMap = (profile?.song_parts && typeof profile.song_parts === 'object') ? profile.song_parts : {};
+  const counts = {};
+  Object.values(spMap).forEach(raw => {
+    const pt = String(raw || '').trim();
+    if (!pt || pt === '__none__') return;
+    let base = '';
+    if (pt.includes('ソプラノ')) base = 'ソプラノ';
+    else if (pt.includes('アルト') || pt.includes('メゾ')) base = 'アルト';
+    else if (pt.includes('テノール') || pt.includes('テナー')) base = 'テノール';
+    else if (pt.includes('バス') || pt.includes('バリトン')) base = 'バス';
+    if (base) counts[base] = (counts[base] || 0) + 1;
+  });
+  const top = Object.entries(counts).sort((a, b) => b[1] - a[1])[0];
+  if (top) {
+    return { part: top[0], source: 'inferred' };
+  }
+  return { part: '', source: 'none' };
+}
+
+/**
+ * buildTimeOptions（07:00〜20:00・5分刻み）の範囲外にならないよう時刻を安全に丸める
+ */
+function clampSelectableTime(totalMin) {
+  const MIN_BOUND = 7 * 60;
+  const MAX_BOUND = 20 * 60;
+  const rounded = Math.round((Number(totalMin) || MIN_BOUND) / 5) * 5;
+  const clamped = Math.max(MIN_BOUND, Math.min(MAX_BOUND, rounded));
+  return minToTime(clamped);
+}
+
+// ----------------------------------------------------------------------------
+// 2. 画面①：🏠 今日の練習計画（全体予定・発声・パート練習・顧問承認）
 // ----------------------------------------------------------------------------
 
 function renderTodayView() {
@@ -30,17 +71,18 @@ function renderTodayView() {
   const partPlans = (dp.part_plans && typeof dp.part_plans === 'object') ? dp.part_plans : {};
   const filledPartCount = PARTS.filter(pt => String(partPlans[pt] || '').trim()).length;
 
+  // 全体共有・パート共有のピン留め課題のみ抽出（個人メモ scope === 'personal' は除外してプライバシー保護）
   const pinnedMemos = (db.memos || [])
-    .filter(m => m.kind !== 'exercise' && m.status !== 'cleared' && (m.pinned || m.adopted_to_plan))
+    .filter(m => m.kind !== 'exercise' && m.scope !== 'personal' && m.status !== 'cleared' && (m.pinned || m.adopted_to_plan))
     .slice(0, 4);
 
   const absenceCardHtml = typeof renderDateAbsenceSummaryCard === 'function'
     ? renderDateAbsenceSummaryCard(today, '🗓️ 今日の欠席・遅刻・早退', true)
     : '';
 
-  const hasMyBasicPart = PARTS.includes(profile?.part);
-  const myPart = hasMyBasicPart ? profile.part : 'ソプラノ';
-  const otherParts = PARTS.filter(pt => pt !== myPart);
+  const partInfo = resolveMyBasicFourPart();
+  const myPart = partInfo.part;
+  const otherParts = myPart ? PARTS.filter(pt => pt !== myPart) : PARTS;
 
   return `
     <div class="space-y-3.5 animate-fade">
@@ -53,7 +95,7 @@ function renderTodayView() {
                 <span class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold ${cd.cls}">${cd.text}</span>
                 <span class="text-[10px] font-bold text-indigo-200">${esc(formatJPDate(nextEv.date))}${nextEv.venue ? `・📍${esc(nextEv.venue)}` : ''}</span>
               </div>
-              <h2 class="text-sm font-extrabold mt-1 truncate">🎤 ${esc(nextEv.name)}</h2>
+              <h2 class="text-sm font-extrabold mt-1 break-words">🎤 ${esc(nextEv.name)}</h2>
             </div>
             <button type="button" data-jump-tab="events" class="jump-tab-btn px-2.5 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-[10px] font-extrabold shrink-0">
               本番一覧を見る ›
@@ -91,27 +133,35 @@ function renderTodayView() {
         </section>
       ` : '')}
 
-      <!-- 顧問用：申請中メニューのワンタップ承認ボックス -->
+      <!-- 顧問用：申請中メニューのワンタップ承認＆コメント送信ボックス -->
       ${(isAdvisor() && (dp.status === 'pending' || ex.status === 'pending')) ? `
-        <section class="p-3.5 rounded-3xl bg-amber-50 border border-amber-300 space-y-2 shadow-sm">
+        <section class="p-3.5 rounded-3xl bg-amber-50 border border-amber-300 space-y-2.5 shadow-sm">
           <p class="text-xs font-extrabold text-amber-950">🏫 顧問承認待ちのメニューがあります</p>
-          <div class="space-y-1.5">
+          <div class="space-y-2">
             ${dp.status === 'pending' ? `
-              <div class="p-2.5 rounded-2xl bg-white border border-amber-200 flex items-center justify-between gap-2">
-                <span class="text-xs font-bold text-slate-800">📋 今日の全体予定（作成：${esc(dp.updated_by || '学指揮')}）</span>
-                <div class="flex items-center gap-1 shrink-0">
-                  <button type="button" data-approve-plan="approved" class="approve-plan-btn px-2.5 py-1 rounded-xl bg-emerald-600 text-white text-[10px] font-extrabold">✅ 承認</button>
-                  <button type="button" data-approve-plan="revision" class="approve-plan-btn px-2 py-1 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-extrabold">↩️ 修正</button>
+              <div class="p-3 rounded-2xl bg-white border border-amber-200 space-y-2">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <span class="text-xs font-extrabold text-slate-800">📋 今日の全体予定（作成：${esc(dp.updated_by || '学指揮')}）</span>
+                  <div class="flex items-center gap-1 shrink-0">
+                    <button type="button" data-approve-plan="approved" class="approve-plan-btn px-2.5 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold">✅ 承認</button>
+                    <button type="button" data-approve-plan="revision" class="approve-plan-btn px-2 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[10px] font-extrabold">↩️ 修正依頼</button>
+                  </div>
                 </div>
+                <input id="adv-plan-comment-in" type="text" value="${esc(dp.advisor_comment || '')}" placeholder="顧問コメント・修正メモ（任意：承認や修正依頼と一緒に保存されます）"
+                  class="w-full px-2.5 py-1.5 rounded-xl bg-amber-50/50 border border-amber-200 text-xs">
               </div>
             ` : ''}
             ${ex.status === 'pending' ? `
-              <div class="p-2.5 rounded-2xl bg-white border border-amber-200 flex items-center justify-between gap-2">
-                <span class="text-xs font-bold text-slate-800">🤸 発声・体操メニュー（作成：${esc(ex.updated_by || '発声担当')}）</span>
-                <div class="flex items-center gap-1 shrink-0">
-                  <button type="button" data-approve-ex="approved" class="approve-ex-btn px-2.5 py-1 rounded-xl bg-emerald-600 text-white text-[10px] font-extrabold">✅ 承認</button>
-                  <button type="button" data-approve-ex="revision" class="approve-ex-btn px-2 py-1 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[10px] font-extrabold">↩️ 修正</button>
+              <div class="p-3 rounded-2xl bg-white border border-amber-200 space-y-2">
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <span class="text-xs font-extrabold text-slate-800">🤸 発声・体操メニュー（作成：${esc(ex.updated_by || '発声担当')}）</span>
+                  <div class="flex items-center gap-1 shrink-0">
+                    <button type="button" data-approve-ex="approved" class="approve-ex-btn px-2.5 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold">✅ 承認</button>
+                    <button type="button" data-approve-ex="revision" class="approve-ex-btn px-2 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-[10px] font-extrabold">↩️ 修正依頼</button>
+                  </div>
                 </div>
+                <input id="adv-ex-comment-in" type="text" value="${esc(ex.advisor_comment || '')}" placeholder="発声メニューへの顧問コメント（任意）"
+                  class="w-full px-2.5 py-1.5 rounded-xl bg-amber-50/50 border border-amber-200 text-xs">
               </div>
             ` : ''}
           </div>
@@ -156,12 +206,12 @@ function renderTodayView() {
 
           <div class="p-3 rounded-2xl bg-indigo-50/70 border border-indigo-200/80 space-y-1">
             <p class="text-[10px] font-extrabold text-indigo-700">🎯 今日の練習ゴール</p>
-            <p class="text-xs font-extrabold text-slate-900 leading-relaxed">${esc(dp.goal || 'まだ今日の練習ゴールが登録されていません')}</p>
-            ${dp.source_note ? `<p class="text-[10px] font-bold text-indigo-600">📌 ${esc(dp.source_note)}</p>` : ''}
+            <p class="text-xs font-extrabold text-slate-900 leading-relaxed whitespace-pre-wrap break-words">${esc(dp.goal || 'まだ今日の練習ゴールが登録されていません')}</p>
+            ${dp.source_note ? `<p class="text-[10px] font-bold text-indigo-600 break-words">📌 ${esc(dp.source_note)}</p>` : ''}
           </div>
 
           ${dp.advisor_comment ? `
-            <div class="p-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-950">
+            <div class="p-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-950 whitespace-pre-wrap break-words">
               🏫 顧問コメント：${esc(dp.advisor_comment)}
             </div>
           ` : ''}
@@ -179,7 +229,7 @@ function renderTodayView() {
                   <div class="relative">
                     <span class="absolute -left-[13px] top-3 w-2.5 h-2.5 rounded-full ${dotCls} ring-2 ring-white"></span>
                     <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-1">
-                      <div class="flex items-center justify-between gap-2">
+                      <div class="flex items-center justify-between gap-2 flex-wrap">
                         <span class="text-[11px] font-extrabold text-navy-900">${esc(slotRange || '時間未設定')}</span>
                         <div class="flex items-center gap-1">
                           ${slotDur ? `<span class="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[9px] font-extrabold text-slate-500">${esc(slotDur)}</span>` : ''}
@@ -187,8 +237,8 @@ function renderTodayView() {
                           ${isPart ? `<button type="button" data-today-sub="part" class="today-sub-btn px-2 py-0.5 rounded-lg bg-violet-100 text-violet-900 text-[9px] font-extrabold">パート練を見る ›</button>` : ''}
                         </div>
                       </div>
-                      <p class="text-xs font-extrabold text-slate-900">${esc(s.title)}</p>
-                      ${s.detail ? `<p class="text-[11px] text-slate-600 leading-relaxed">${esc(s.detail)}</p>` : ''}
+                      <p class="text-xs font-extrabold text-slate-900 break-words">${esc(s.title)}</p>
+                      ${s.detail ? `<p class="text-[11px] text-slate-600 leading-relaxed whitespace-pre-wrap break-words">${esc(s.detail)}</p>` : ''}
                     </div>
                   </div>
                 `;
@@ -219,7 +269,7 @@ function renderTodayView() {
                       ${songTitle ? `<span class="text-indigo-900">${esc(songTitle)}</span>` : ''}
                       ${m.target_part && m.target_part !== '全体' ? `<span class="text-violet-700">(${esc(m.target_part)})</span>` : ''}
                     </div>
-                    <p class="text-xs font-bold text-slate-800">${esc(m.summary || m.raw_text)}</p>
+                    <p class="text-xs font-bold text-slate-800 whitespace-pre-wrap break-words">${esc(m.summary || m.raw_text)}</p>
                   </div>
                 `;
               }).join('')}
@@ -250,15 +300,21 @@ function renderTodayView() {
             </div>
           </div>
 
+          ${ex.advisor_comment ? `
+            <div class="p-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-950 whitespace-pre-wrap break-words">
+              🏫 顧問コメント：${esc(ex.advisor_comment)}
+            </div>
+          ` : ''}
+
           ${exItems.length ? `
             <div class="space-y-2">
               ${exItems.map((it, idx) => `
                 <div class="p-3 rounded-2xl bg-emerald-50/50 border border-emerald-200/80 space-y-1">
                   <div class="flex items-center justify-between gap-2">
-                    <span class="text-xs font-extrabold text-slate-900">${idx + 1}. ${esc(it.name)}</span>
+                    <span class="text-xs font-extrabold text-slate-900 break-words">${idx + 1}. ${esc(it.name)}</span>
                     <span class="px-2 py-0.5 rounded-lg bg-white border border-emerald-200 text-emerald-800 text-[10px] font-extrabold shrink-0">${esc(it.min || `${it.minNum || 5}分`)}</span>
                   </div>
-                  ${it.point ? `<p class="text-[11px] text-emerald-950 leading-relaxed">💡 ${esc(it.point)}</p>` : ''}
+                  ${it.point ? `<p class="text-[11px] text-emerald-950 leading-relaxed whitespace-pre-wrap break-words">💡 ${esc(it.point)}</p>` : ''}
                 </div>
               `).join('')}
             </div>
@@ -290,16 +346,18 @@ function renderTodayView() {
           </div>
 
           ${dp.part_practice_note ? `
-            <p class="p-2.5 rounded-2xl bg-violet-50/60 border border-violet-200 text-[11px] font-bold text-violet-950">📌 ${esc(dp.part_practice_note)}</p>
+            <p class="p-2.5 rounded-2xl bg-violet-50/60 border border-violet-200 text-[11px] font-bold text-violet-950 break-words">📌 ${esc(dp.part_practice_note)}</p>
           ` : ''}
 
-          ${!isAdvisor() ? `
-            <!-- 自分の基本パートを大きく表示 -->
+          ${(!isAdvisor() && myPart) ? `
+            <!-- 自分の基本パート（または担当曲パートから自動推定したパート）を大きく表示 -->
             <div class="p-3.5 rounded-2xl bg-violet-50/80 border-2 border-violet-300 space-y-1">
               <div class="flex items-center justify-between gap-2 flex-wrap">
-                <span class="text-xs font-extrabold text-violet-950">🎵 ${esc(myPart)}${hasMyBasicPart ? '（あなたの基本パート）' : '（※基本パート未設定：右上プロフィールで変更可）'}</span>
+                <span class="text-xs font-extrabold text-violet-950">
+                  🎵 ${esc(myPart)}${partInfo.source === 'basic' ? '（あなたの基本パート）' : '（担当曲パートから自動表示）'}
+                </span>
               </div>
-              <p class="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap">${esc(partPlans[myPart] || 'まだ今日のメニューが入力されていません')}</p>
+              <p class="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap break-words">${esc(partPlans[myPart] || 'まだ今日のメニューが入力されていません')}</p>
             </div>
 
             <button type="button" id="toggle-other-parts-btn" class="w-full py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-extrabold">
@@ -311,18 +369,19 @@ function renderTodayView() {
                 ${otherParts.map(pt => `
                   <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
                     <span class="text-xs font-extrabold text-slate-800">🎵 ${esc(pt)}</span>
-                    <p class="text-xs text-slate-600 leading-relaxed whitespace-pre-wrap">${esc(partPlans[pt] || '未入力')}</p>
+                    <p class="text-xs text-slate-600 leading-relaxed whitespace-pre-wrap break-words">${esc(partPlans[pt] || '未入力')}</p>
                   </div>
                 `).join('')}
               </div>
             ` : ''}
           ` : `
-            <!-- 顧問は全4パートを一覧表示 -->
+            <!-- 顧問またはパート未選択の新入部員は全4パートを一覧表示 -->
+            ${!isAdvisor() ? `<p class="text-[10px] font-bold text-slate-500">※右上プロフィールで基本パートを設定すると、自分のパートが一番上に大きく表示されます</p>` : ''}
             <div class="space-y-2">
               ${PARTS.map(pt => `
                 <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
                   <span class="text-xs font-extrabold text-violet-950">🎵 ${esc(pt)}</span>
-                  <p class="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap">${esc(partPlans[pt] || '未入力')}</p>
+                  <p class="text-xs text-slate-700 leading-relaxed whitespace-pre-wrap break-words">${esc(partPlans[pt] || '未入力')}</p>
                 </div>
               `).join('')}
             </div>
@@ -358,41 +417,77 @@ function bindTodayEvents() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   });
 
-  document.querySelectorAll('.approve-plan-btn').forEach(b => b.addEventListener('click', async () => {
+  const planApproveBtns = document.querySelectorAll('.approve-plan-btn');
+  planApproveBtns.forEach(b => b.addEventListener('click', async () => {
     if (!sb) return;
     const today = getTodayISO();
     const nextStatus = b.dataset.approvePlan;
+    const commentIn = document.getElementById('adv-plan-comment-in');
     const cur = getTodayPlan();
-    const row = { ...cur, date: today, status: nextStatus, updated_at: new Date().toISOString() };
-    const { error } = await sb.from('daily_plans').upsert(row);
-    if (error) { showToast(error.message, 'error'); return; }
-    db.dailyPlans[today] = row;
-    renderView();
-    showToast(nextStatus === 'approved' ? '✅ 今日の全体予定を承認・公開しました！' : '↩️ 全体予定を修正中に戻しました', 'success');
+    const advisor_comment = commentIn ? commentIn.value.trim() : (cur.advisor_comment || '');
+    const row = {
+      ...cur,
+      date: today,
+      status: nextStatus,
+      advisor_comment,
+      updated_at: new Date().toISOString()
+    };
+
+    planApproveBtns.forEach(btn => { btn.disabled = true; });
+    try {
+      const { error } = await sb.from('daily_plans').upsert(row);
+      if (error) { showToast(error.message, 'error'); return; }
+      db.dailyPlans[today] = row;
+      if (ui.planDraft && ui.planDraft.date === today) ui.planDraft = null;
+      renderView();
+      showToast(nextStatus === 'approved' ? '✅ 今日の全体予定を承認・公開しました！' : '↩️ 全体予定を修正依頼に戻しました', 'success');
+    } catch (err) {
+      showToast(`通信エラー：${err?.message || err}`, 'error');
+    } finally {
+      planApproveBtns.forEach(btn => { btn.disabled = false; });
+    }
   }));
 
-  document.querySelectorAll('.approve-ex-btn').forEach(b => b.addEventListener('click', async () => {
+  const exApproveBtns = document.querySelectorAll('.approve-ex-btn');
+  exApproveBtns.forEach(b => b.addEventListener('click', async () => {
     if (!sb) return;
     const today = getTodayISO();
     const nextStatus = b.dataset.approveEx;
+    const commentIn = document.getElementById('adv-ex-comment-in');
     const cur = getTodayExercise();
-    const row = { ...cur, date: today, status: nextStatus, updated_at: new Date().toISOString() };
-    const { error } = await sb.from('exercises').upsert(row);
-    if (error) { showToast(error.message, 'error'); return; }
-    db.exercises[today] = row;
-    renderView();
-    showToast(nextStatus === 'approved' ? '✅ 発声・体操メニューを承認・公開しました！' : '↩️ 発声メニューを修正中に戻しました', 'success');
+    const advisor_comment = commentIn ? commentIn.value.trim() : (cur.advisor_comment || '');
+    const row = {
+      ...cur,
+      date: today,
+      status: nextStatus,
+      advisor_comment,
+      updated_at: new Date().toISOString()
+    };
+
+    exApproveBtns.forEach(btn => { btn.disabled = true; });
+    try {
+      const { error } = await sb.from('exercises').upsert(row);
+      if (error) { showToast(error.message, 'error'); return; }
+      db.exercises[today] = row;
+      renderView();
+      showToast(nextStatus === 'approved' ? '✅ 発声・体操メニューを承認・公開しました！' : '↩️ 発声メニューを修正依頼に戻しました', 'success');
+    } catch (err) {
+      showToast(`通信エラー：${err?.message || err}`, 'error');
+    } finally {
+      exApproveBtns.forEach(btn => { btn.disabled = false; });
+    }
   }));
 }
 
 // ----------------------------------------------------------------------------
-// 2. 画面②：📝 今日の予定を作る（学生指揮者・顧問）
+// 3. 画面②：📝 今日の予定を作る（学生指揮者・顧問）
 // ----------------------------------------------------------------------------
 
 function ensurePlanDraft() {
   const today = getTodayISO();
   if (!ui.planDraft || ui.planDraft.date !== today) {
     const dp = getTodayPlan();
+    const defaultSongId = getActiveSongs()[0]?.id || '';
     const rawTt = Array.isArray(dp.timetable) && dp.timetable.length
       ? dp.timetable.map(s => ({
           id: s.id || genId('tt'),
@@ -404,8 +499,8 @@ function ensurePlanDraft() {
         }))
       : [
           { id: genId('tt'), startTime: dp.practice_start || '15:20', endTime: '15:50', typeId: 'exercise', songId: '', detail: 'ブレス・発声基礎' },
-          { id: genId('tt'), startTime: '15:50', endTime: '16:25', typeId: 'part', songId: getActiveSongs()[0]?.id || '', detail: '音取り・課題箇所の確認' },
-          { id: genId('tt'), startTime: '16:25', endTime: dp.practice_end || '17:00', typeId: 'all', songId: getActiveSongs()[0]?.id || '', detail: '全体合わせ・通し' }
+          { id: genId('tt'), startTime: '15:50', endTime: '16:25', typeId: 'part', songId: defaultSongId, detail: '音取り・課題箇所の確認' },
+          { id: genId('tt'), startTime: '16:25', endTime: dp.practice_end || '17:00', typeId: 'all', songId: defaultSongId, detail: '全体合わせ・通し' }
         ];
     ui.planDraft = {
       date: today,
@@ -438,7 +533,7 @@ function syncPlanDraftFromDOM() {
       endTime: card.querySelector('.cp-slot-end')?.value || '15:50',
       typeId: card.querySelector('.cp-slot-type')?.value || 'all',
       songId: card.querySelector('.cp-slot-song')?.value || '',
-      detail: card.querySelector('.cp-slot-detail')?.value.trim() || ''
+      detail: card.querySelector('.cp-slot-detail')?.value || ''
     }));
   }
   return draft;
@@ -455,11 +550,14 @@ function renderCreatePlanView() {
   const today = getTodayISO();
   const dp = getTodayPlan();
   const draft = ensurePlanDraft();
-  const songs = getActiveSongs();
+  const activeSongs = typeof sortSongsBySuite === 'function' ? sortSongsBySuite(getActiveSongs()) : getActiveSongs();
+  const activeSongIdSet = new Set(activeSongs.map(s => s.id));
   const totalDur = formatDur(draft.practice_start, draft.practice_end);
+  const isOverallTimeInvalid = timeToMin(draft.practice_end) <= timeToMin(draft.practice_start);
 
+  // 個人メモ（scope === 'personal'）は全体練習ゴールへの引用候補から除外
   const activeIssues = (db.memos || [])
-    .filter(m => m.kind !== 'exercise' && m.status !== 'cleared')
+    .filter(m => m.kind !== 'exercise' && m.scope !== 'personal' && m.status !== 'cleared')
     .slice(0, 6);
 
   const absenceCardHtml = typeof renderDateAbsenceSummaryCard === 'function'
@@ -476,15 +574,23 @@ function renderCreatePlanView() {
             <h2 class="text-sm font-extrabold text-slate-900">📝 今日の予定を作る</h2>
             ${statusBadge(dp.status)}
           </div>
-          <button type="button" id="cp-reset-btn" class="px-2.5 py-1 rounded-xl bg-slate-100 text-slate-600 text-[10px] font-extrabold">保存済に戻す</button>
+          <button type="button" id="cp-reset-btn" class="px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-[10px] font-extrabold">保存済に戻す</button>
         </div>
+
+        ${dp.advisor_comment ? `
+          <div class="p-3 rounded-2xl bg-amber-50 border border-amber-300 text-xs font-bold text-amber-950 whitespace-pre-wrap break-words">
+            🏫 顧問コメント：${esc(dp.advisor_comment)}
+          </div>
+        ` : ''}
 
         <form id="cplan-form" class="space-y-3.5">
           <!-- 全体練習時間 ＆ ワンタップ時間枠プリセット -->
-          <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+          <div class="p-3 rounded-2xl bg-slate-50 border ${isOverallTimeInvalid ? 'border-rose-300' : 'border-slate-200'} space-y-2">
             <div class="flex items-center justify-between">
               <span class="text-[11px] font-extrabold text-slate-700">🕒 練習時間</span>
-              ${totalDur ? `<span class="px-2 py-0.5 rounded-lg bg-navy-900 text-white text-[10px] font-extrabold">合計 ${esc(totalDur)}</span>` : ''}
+              ${totalDur
+                ? `<span class="px-2 py-0.5 rounded-lg bg-navy-900 text-white text-[10px] font-extrabold">合計 ${esc(totalDur)}</span>`
+                : `<span class="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-800 text-[10px] font-extrabold">⚠️ 終了は開始より後にしてください</span>`}
             </div>
             <div class="flex flex-wrap gap-1">
               ${PRACTICE_TIME_PRESETS.map(pr => `
@@ -533,7 +639,7 @@ function renderCreatePlanView() {
 
           <!-- タイムテーブル編集 -->
           <div class="space-y-2">
-            <div class="flex items-center justify-between">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
               <span class="text-[11px] font-extrabold text-slate-800">⏱️ タイムテーブル（${draft.timetable.length}コマ）</span>
               <span class="text-[10px] text-slate-400">※発声・パート練の時間枠も自動連携</span>
             </div>
@@ -542,10 +648,16 @@ function renderCreatePlanView() {
               ${draft.timetable.map((slot, idx) => {
                 const showSongSelect = !['exercise', 'meeting'].includes(slot.typeId);
                 const slotDur = formatDur(slot.startTime, slot.endTime);
+                const isSlotTimeInvalid = timeToMin(slot.endTime) <= timeToMin(slot.startTime);
+                const archivedSelectedSong = (showSongSelect && slot.songId && !activeSongIdSet.has(slot.songId))
+                  ? (db.songs || []).find(s => s.id === slot.songId)
+                  : null;
                 return `
-                  <div data-slot-id="${esc(slot.id)}" class="cp-slot-card p-3 rounded-2xl bg-indigo-50/50 border border-indigo-200/90 space-y-2">
+                  <div data-slot-id="${esc(slot.id)}" class="cp-slot-card p-3 rounded-2xl bg-indigo-50/50 border ${isSlotTimeInvalid ? 'border-rose-300' : 'border-indigo-200/90'} space-y-2">
                     <div class="flex items-center justify-between gap-2">
-                      <span class="text-[10px] font-extrabold text-indigo-950">コマ #${idx + 1}${slotDur ? `（${esc(slotDur)}）` : ''}</span>
+                      <span class="text-[10px] font-extrabold ${isSlotTimeInvalid ? 'text-rose-700' : 'text-indigo-950'}">
+                        コマ #${idx + 1}${slotDur ? `（${esc(slotDur)}）` : '（⚠️ 終了時刻を確認）'}
+                      </span>
                       <div class="flex items-center gap-1">
                         <button type="button" data-cp-up="${idx}" ${idx === 0 ? 'disabled' : ''} class="cp-up-btn w-6 h-6 rounded-lg border text-[10px] font-extrabold ${idx === 0 ? 'bg-slate-50 border-slate-100 text-slate-300' : 'bg-white border-slate-200 text-slate-700'}">▲</button>
                         <button type="button" data-cp-down="${idx}" ${idx === draft.timetable.length - 1 ? 'disabled' : ''} class="cp-down-btn w-6 h-6 rounded-lg border text-[10px] font-extrabold ${idx === draft.timetable.length - 1 ? 'bg-slate-50 border-slate-100 text-slate-300' : 'bg-white border-slate-200 text-slate-700'}">▼</button>
@@ -565,7 +677,8 @@ function renderCreatePlanView() {
                       ${showSongSelect ? `
                         <select class="cp-slot-song px-2 py-1.5 rounded-xl bg-white border border-indigo-200 text-xs font-extrabold">
                           <option value="">曲を指定しない</option>
-                          ${songs.map(s => `<option value="${esc(s.id)}" ${slot.songId === s.id ? 'selected' : ''}>${esc(s.title)}</option>`).join('')}
+                          ${archivedSelectedSong ? `<option value="${esc(archivedSelectedSong.id)}" selected>（非表示）${esc(archivedSelectedSong.title)}</option>` : ''}
+                          ${activeSongs.map(s => `<option value="${esc(s.id)}" ${slot.songId === s.id ? 'selected' : ''}>${esc(s.title)}</option>`).join('')}
                         </select>
                       ` : ''}
                     </div>
@@ -583,8 +696,8 @@ function renderCreatePlanView() {
           </div>
 
           <div class="grid grid-cols-2 gap-2 pt-1">
-            <button type="submit" data-cpmode="draft" class="cp-sub-btn py-3 rounded-2xl bg-slate-100 text-slate-800 text-xs font-extrabold">💾 下書き保存</button>
-            <button type="submit" data-cpmode="${isAdvisor() ? 'approved' : 'pending'}" class="cp-sub-btn py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-md">
+            <button type="submit" data-cpmode="draft" class="cp-sub-btn py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold transition">💾 下書き保存</button>
+            <button type="submit" data-cpmode="${isAdvisor() ? 'approved' : 'pending'}" class="cp-sub-btn py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-md transition">
               ${isAdvisor() ? '✅ 承認・公開する' : '📨 顧問へ申請する'}
             </button>
           </div>
@@ -608,10 +721,32 @@ function bindCreatePlanEvents() {
     renderView();
   }));
 
-  document.getElementById('cp-start')?.addEventListener('change', () => { syncPlanDraftFromDOM(); renderView(); });
-  document.getElementById('cp-end')?.addEventListener('change', () => { syncPlanDraftFromDOM(); renderView(); });
+  document.getElementById('cp-start')?.addEventListener('change', () => {
+    const draft = syncPlanDraftFromDOM();
+    const sMin = timeToMin(draft.practice_start);
+    if (timeToMin(draft.practice_end) <= sMin) {
+      draft.practice_end = clampSelectableTime(sMin + 60);
+    }
+    renderView();
+  });
 
-  document.querySelectorAll('.cp-slot-start, .cp-slot-end, .cp-slot-type').forEach(el => {
+  document.getElementById('cp-end')?.addEventListener('change', () => {
+    syncPlanDraftFromDOM();
+    renderView();
+  });
+
+  document.querySelectorAll('.cp-slot-start').forEach((el, idx) => {
+    el.addEventListener('change', () => {
+      const draft = syncPlanDraftFromDOM();
+      const slot = draft.timetable[idx];
+      if (slot && timeToMin(slot.endTime) <= timeToMin(slot.startTime)) {
+        slot.endTime = clampSelectableTime(timeToMin(slot.startTime) + 25);
+      }
+      renderView();
+    });
+  });
+
+  document.querySelectorAll('.cp-slot-end, .cp-slot-type').forEach(el => {
     el.addEventListener('change', () => {
       syncPlanDraftFromDOM();
       renderView();
@@ -628,13 +763,19 @@ function bindCreatePlanEvents() {
   document.getElementById('cp-add-slot-btn')?.addEventListener('click', () => {
     const draft = syncPlanDraftFromDOM();
     const last = draft.timetable[draft.timetable.length - 1];
-    const startTime = last?.endTime || draft.practice_start || '15:20';
-    const nextEndMin = Math.min(timeToMin(draft.practice_end || '17:00') || (17 * 60), timeToMin(startTime) + 30);
-    const endTime = nextEndMin > timeToMin(startTime) ? minToTime(nextEndMin) : minToTime(timeToMin(startTime) + 20);
+    const MAX_MIN = 20 * 60;
+    const rawStartMin = timeToMin(last?.endTime || draft.practice_start || '15:20') || (15 * 60 + 20);
+    // すでに上限（20:00）に達している場合でも 07:00 に巻き戻らないよう安全にクランプ
+    const safeStartMin = Math.min(MAX_MIN - 15, rawStartMin);
+    const practiceEndMin = timeToMin(draft.practice_end || '17:00') || (17 * 60);
+    const candidateEndMin = practiceEndMin > safeStartMin
+      ? Math.min(practiceEndMin, safeStartMin + 30)
+      : Math.min(MAX_MIN, safeStartMin + 20);
+
     draft.timetable.push({
       id: genId('tt'),
-      startTime,
-      endTime,
+      startTime: clampSelectableTime(safeStartMin),
+      endTime: clampSelectableTime(Math.max(safeStartMin + 5, candidateEndMin)),
       typeId: 'all',
       songId: getActiveSongs()[0]?.id || '',
       detail: ''
@@ -673,14 +814,26 @@ function bindCreatePlanEvents() {
 
   document.getElementById('cplan-form')?.addEventListener('submit', async e => {
     e.preventDefault();
-    if (!sb) return;
+    if (!sb) { showToast('データベース未接続です', 'error'); return; }
     const mode = e.submitter?.dataset?.cpmode || saveMode || 'draft';
     const today = getTodayISO();
     const draft = syncPlanDraftFromDOM();
+
+    if (timeToMin(draft.practice_end) <= timeToMin(draft.practice_start)) {
+      showToast('全体練習の終了時刻は開始時刻より後に設定してください', 'warn');
+      return;
+    }
+    const invalidSlotIdx = draft.timetable.findIndex(s => timeToMin(s.endTime) <= timeToMin(s.startTime));
+    if (invalidSlotIdx >= 0) {
+      showToast(`コマ #${invalidSlotIdx + 1} の終了時刻が開始時刻以前になっています`, 'warn');
+      return;
+    }
+
     const existing = db.dailyPlans[today] || getTodayPlan();
 
     const timetable = draft.timetable.map(s => {
       const title = buildSlotDisplayTitle(s.typeId, s.songId);
+      const cleanDetail = String(s.detail || '').trim();
       return {
         id: s.id || genId('tt'),
         startTime: s.startTime,
@@ -689,7 +842,7 @@ function bindCreatePlanEvents() {
         songId: ['exercise', 'meeting'].includes(s.typeId) ? '' : (s.songId || ''),
         time: `${s.startTime}-${s.endTime}`,
         title,
-        detail: s.detail || ''
+        detail: cleanDetail
       };
     });
 
@@ -723,7 +876,14 @@ function bindCreatePlanEvents() {
       db.dailyPlans[today] = row;
       ui.planDraft = null;
       renderView();
-      showToast(mode === 'approved' ? '✅ 今日の予定を公開しました！' : (mode === 'pending' ? '📨 顧問へ予定を申請しました！' : '💾 下書きを保存しました'), 'success');
+      showToast(
+        mode === 'approved'
+          ? '✅ 今日の予定を公開しました！'
+          : (mode === 'pending' ? '📨 顧問へ予定を申請しました！' : '💾 下書きを保存しました'),
+        'success'
+      );
+    } catch (err) {
+      showToast(`保存エラー：${err?.message || err}`, 'error');
     } finally {
       btns.forEach(b => { b.disabled = false; });
     }
@@ -731,7 +891,7 @@ function bindCreatePlanEvents() {
 }
 
 // ----------------------------------------------------------------------------
-// 3. 画面レジストリへ登録
+// 4. 画面レジストリへ登録
 // ----------------------------------------------------------------------------
 window.ChoirViews.today = {
   title: '🏠 今日の練習計画',
@@ -744,4 +904,5 @@ window.ChoirViews.createPlan = {
   render: renderCreatePlanView,
   bind: bindCreatePlanEvents
 };
+// ============================================================================
 // End of js/today_plans.js
