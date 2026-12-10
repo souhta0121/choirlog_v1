@@ -228,15 +228,25 @@ function bindRecordEvents() {
 
     let audioUrl = manualUrl;
     let audioName = manualUrl ? '共有リンク音源' : '';
-    if (ui.recBlob && db.driveGasUrl && !db.driveGasUrl.includes('placeholder')) {
-      try {
-        const uploaded = await uploadMediaFileToDrive(ui.recBlob, `choir_${Date.now()}.${ui.recExt}`, ui.recMime);
-        if (uploaded?.fileUrl) {
-          audioUrl = uploaded.fileUrl;
-          audioName = uploaded.fileName || audioName;
+    if (ui.recBlob) {
+      if (db.driveGasUrl && !db.driveGasUrl.includes('placeholder')) {
+        try {
+          const uploaded = await uploadMediaFileToDrive(ui.recBlob, `choir_${Date.now()}.${ui.recExt}`, ui.recMime);
+          if (uploaded?.fileUrl) {
+            audioUrl = uploaded.fileUrl;
+            audioName = uploaded.fileName || audioName;
+          } else if (uploaded?.error) {
+            showToast(`ドライブ保存エラー: ${uploaded.error}`, 'warn');
+          }
+        } catch (err) {
+          showToast(`ドライブ保存警告: ${err.message}`, 'warn');
         }
-      } catch (err) {
-        showToast(`ドライブ保存警告: ${err.message}`, 'warn');
+      } else if (!manualUrl) {
+        showToast('録音保存先（Drive設定）が未登録のため音声アップロードをスキップしました', 'warn');
+        if (!raw) {
+          if (btn) { btn.disabled = false; btn.textContent = '✨ つぶやきを記録する'; }
+          return;
+        }
       }
     }
 
@@ -248,6 +258,7 @@ function bindRecordEvents() {
 
     const rows = [];
     if (isOnlyEx || isExAuto) {
+      const nick = profile?.nickname || '部員';
       rows.push({
         id: genId('fb'),
         practice_date: getTodayISO(),
@@ -258,7 +269,7 @@ function bindRecordEvents() {
         scope: 'exercise',
         target_part: '',
         author_id: currentUser?.id || null,
-        author_name: `${profile?.nickname || '部員'}（${profile?.part || ''}）`,
+        author_name: profile?.part ? `${nick}（${profile.part}）` : nick,
         author_role: profile?.role || 'member',
         raw_text: raw || '🎙️ 録音記録',
         summary: raw || '🎙️ 録音記録',
@@ -272,10 +283,15 @@ function bindRecordEvents() {
     } else {
       const sec = detectSection(raw, secIn);
       const mInfo = parseMeasureInfo(sec);
-      const mentionedPart = PARTS.find(pt => raw.includes(pt));
+      // 細分化パート（ソプラノ1・メゾソプラノ・バリトン等）も長い名称優先で自動検出
+      const allCandidateParts = [...new Set([
+        ...Object.values(typeof ALL_GROUP_PARTS === 'object' ? ALL_GROUP_PARTS : {}).flat(),
+        ...PARTS
+      ])].sort((a, b) => b.length - a.length);
+      const mentionedPart = allCandidateParts.find(pt => raw.includes(pt));
       const isPersonal = /(自分|わたし|私|個人|喉が|支えが)/.test(raw) && !mentionedPart;
       const scope = isPersonal ? 'personal' : (mentionedPart ? 'part' : 'all');
-      const targetPart = isPersonal ? (profile?.part || 'ソプラノ') : (mentionedPart || '全体');
+      const targetPart = isPersonal ? (profile?.part || '個人') : (mentionedPart || '全体');
       const songIds = targetSongIds.length ? targetSongIds : [resolvedSongId];
 
       songIds.forEach(sid => {
@@ -326,8 +342,14 @@ function renderVoicesView() {
   const memos = db.memos || [];
   const songs = db.songs || [];
   const myMainPart = profile?.part || 'ソプラノ';
+  const mySongParts = profile?.song_parts || {};
   const allList = memos.filter(m => m.kind !== 'exercise' && m.scope === 'all');
-  const partList = memos.filter(m => m.kind !== 'exercise' && m.scope === 'part' && m.target_part === myMainPart);
+  const partList = memos.filter(m => {
+    if (m.kind === 'exercise' || m.scope !== 'part') return false;
+    const assigned = mySongParts[m.song_id];
+    if (assigned && assigned !== '__none__' && m.target_part === assigned) return true;
+    return m.target_part === myMainPart || String(m.target_part || '').startsWith(myMainPart);
+  });
   const personalList = memos.filter(m => m.kind !== 'exercise' && m.scope === 'personal' && m.author_id === currentUser?.id);
   const exList = memos.filter(m => m.kind === 'exercise' || m.scope === 'exercise');
 
@@ -422,7 +444,7 @@ function renderDiaryAndSearchView() {
     if (!ui.searchShowCleared && m.status === 'cleared') return false;
     if (ui.searchOnlyMedia && !m.audio_url) return false;
     if (ui.searchSongId && m.song_id !== ui.searchSongId) return false;
-    if (ui.searchPart && m.target_part !== ui.searchPart) return false;
+    if (ui.searchPart && m.target_part !== ui.searchPart && !String(m.target_part || '').startsWith(ui.searchPart)) return false;
     if (q) {
       const hay = `${m.summary || ''} ${m.raw_text || ''} ${m.section || ''} ${m.author_name || ''}`.toLowerCase();
       if (!hay.includes(q)) return false;
@@ -444,7 +466,11 @@ function renderDiaryAndSearchView() {
 
       ${ui.diarySubTab === 'search' ? `
         <section class="bg-white rounded-3xl border border-slate-200 p-4 space-y-2.5 shadow-sm">
-          <input id="arch-q" type="text" value="${esc(ui.searchQuery)}" placeholder="🔍 キーワード（例：ブレス、24小節、子音...）" class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold">
+          <div class="relative">
+            <input id="arch-q" type="text" value="${esc(ui.searchQuery)}" placeholder="🔍 キーワード（例：ブレス、24小節、子音...）"
+              class="w-full pl-3.5 pr-9 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500">
+            ${ui.searchQuery ? `<button type="button" id="arch-clear-q" class="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-200 text-slate-600 text-xs font-bold">×</button>` : ''}
+          </div>
           <div class="grid grid-cols-2 gap-1.5">
             <select id="arch-song" class="px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
               <option value="">🎼 すべての曲</option>
@@ -592,16 +618,44 @@ function bindDiaryAndSearchEvents() {
     ui.playingMemoId = ui.playingMemoId === id ? '' : id;
     renderView();
   }));
-  document.getElementById('arch-q')?.addEventListener('input', e => {
-    const pos = e.target.selectionStart;
-    ui.searchQuery = e.target.value;
+
+  // 日本語IME変換中は再描画を待ち、変換確定後に絞り込む
+  const archQ = document.getElementById('arch-q');
+  if (archQ) {
+    let isComposing = false;
+    const applyArchSearch = target => {
+      const nextVal = target.value;
+      if (ui.searchQuery === nextVal) return;
+      const pos = target.selectionStart;
+      ui.searchQuery = nextVal;
+      renderView();
+      const nextEl = document.getElementById('arch-q');
+      if (nextEl) {
+        nextEl.focus();
+        if (typeof pos === 'number') {
+          try { nextEl.setSelectionRange(pos, pos); } catch (_) {}
+        }
+      }
+    };
+    archQ.addEventListener('compositionstart', () => {
+      isComposing = true;
+    });
+    archQ.addEventListener('compositionend', e => {
+      isComposing = false;
+      applyArchSearch(e.target);
+    });
+    archQ.addEventListener('input', e => {
+      if (isComposing || e.isComposing) return;
+      applyArchSearch(e.target);
+    });
+  }
+
+  document.getElementById('arch-clear-q')?.addEventListener('click', () => {
+    ui.searchQuery = '';
     renderView();
-    const nextEl = document.getElementById('arch-q');
-    if (nextEl) {
-      nextEl.focus();
-      if (typeof pos === 'number') nextEl.setSelectionRange(pos, pos);
-    }
+    document.getElementById('arch-q')?.focus();
   });
+
   document.getElementById('arch-song')?.addEventListener('change', e => { ui.searchSongId = e.target.value; renderView(); });
   document.getElementById('arch-part')?.addEventListener('change', e => { ui.searchPart = e.target.value; renderView(); });
   document.getElementById('arch-media')?.addEventListener('change', e => { ui.searchOnlyMedia = e.target.checked; renderView(); });
