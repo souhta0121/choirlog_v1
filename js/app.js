@@ -1,5 +1,6 @@
+/** ChoirLog App Shell Module */
 // ============================================================================
-// ChoirLog アプリシェル制御モジュール：画面ルーター / ドロワー / プロフィール / 認証 [v15]
+// ChoirLog アプリシェル制御モジュール：画面ルーター / ドロワー / プロフィール / 認証 [v17]
 // ============================================================================
 // 配置先：js/app.js（index.html の末尾で読み込み）
 // ============================================================================
@@ -8,6 +9,16 @@
 // 1. 画面ビュー切替ルーター（エラー境界付き・各画面は js/*.js の ChoirViews に登録）
 // ----------------------------------------------------------------------------
 function renderView() {
+  // 権限のない運営専用タブが残っていた場合は安全にトップ画面へ戻す
+  if (
+    (ui.tab === 'manageEvents' && !isAdvisor()) ||
+    (ui.tab === 'createPlan' && !canEditPlan()) ||
+    (ui.tab === 'createExercise' && !canEditExercise()) ||
+    (ui.tab === 'createPart' && !canEditPartPlan())
+  ) {
+    ui.tab = 'today';
+  }
+
   const hdrDate = document.getElementById('hdr-date');
   const hdrProf = document.getElementById('hdr-profile-btn');
   const hdrTitle = document.getElementById('hdr-title');
@@ -106,7 +117,7 @@ function openDrawer() {
         ...(canEditPlan() ? [{ tab: 'createPlan', label: '📝 今日の予定を作る' }] : []),
         ...(canEditExercise() ? [{ tab: 'createExercise', label: '🤸 今日の発声を作る' }] : []),
         ...(canEditPartPlan() ? [{ tab: 'createPart', label: '🎵 パート練習を作る' }] : []),
-        ...(canEditPlan() ? [{ action: 'drive', label: '📁 録音保存先（Drive）設定' }] : [])
+        ...(isAdvisor() ? [{ action: 'drive', label: '📁 録音保存先（Drive）設定' }] : [])
       ]
     }
   ].filter(g => !g.hidden);
@@ -476,11 +487,11 @@ function openProfileModal() {
       }
       const safePw = tempPw.replace(/'/g, "''");
       const sql = `-- ${targetLabel} の仮パスワード再設定\nUPDATE auth.users\nSET encrypted_password = extensions.crypt('${safePw}', extensions.gen_salt('bf')),\n    updated_at = NOW()\nWHERE id = '${targetId}';`;
-      try {
-        await navigator.clipboard.writeText(sql);
+      const copied = typeof copyTextToClipboard === 'function' ? await copyTextToClipboard(sql) : false;
+      if (copied) {
         showResetMsg(`📋 SQLをコピーしました！Supabase管理画面の「SQL Editor」に貼り付けて Run を押すと仮パスワードが「${tempPw}」になります。`, true);
         showToast('📋 再設定用SQLをコピーしました', 'success');
-      } catch (_) {
+      } else {
         showResetMsg(sql, true);
       }
     });
@@ -581,6 +592,26 @@ async function loadOrPromptProfile(user) {
   }
 }
 
+/**
+ * Supabase Auth の英語エラーメッセージを部員向けの分かりやすい日本語へ変換する
+ */
+function translateAuthError(rawMsg) {
+  const m = String(rawMsg || '');
+  if (/Invalid login credentials/i.test(m)) {
+    return 'メールアドレスまたはパスワードが正しくありません（未登録の方は「✨ 初回登録」タブから登録してください）';
+  }
+  if (/User already registered/i.test(m)) {
+    return 'このメールアドレスは既に登録されています。「🔑 ログイン」タブからログインするか、パスワードを忘れた場合は顧問の先生へ連絡してください。';
+  }
+  if (/Password should be at least/i.test(m)) {
+    return 'パスワードは6文字以上で入力してください';
+  }
+  if (/Unable to validate email address|invalid format/i.test(m)) {
+    return 'メールアドレスの形式が正しくありません';
+  }
+  return m || '認証エラーが発生しました';
+}
+
 function bindAuthEvents() {
   // ロゴ5回タップで管理者用の接続設定を開く隠しトリガー
   let secretTap = 0;
@@ -659,7 +690,7 @@ function bindAuthEvents() {
     try {
       const { data, error } = await sb.auth.signInWithPassword({ email, password });
       if (error) {
-        errEl.textContent = `ログイン失敗：${error.message}`;
+        errEl.textContent = `ログイン失敗：${translateAuthError(error.message)}`;
         errEl.classList.remove('hidden');
         return;
       }
@@ -692,17 +723,25 @@ function bindAuthEvents() {
     if (btn) { btn.disabled = true; btn.textContent = '登録処理中...'; }
     try {
       let authUser = null;
-      const signUpRes = await sb.auth.signUp({ email, password });
-      if (signUpRes.error || !signUpRes.data?.session) {
-        const signInRes = await sb.auth.signInWithPassword({ email, password });
-        if (signInRes.error) {
-          errEl.textContent = `登録エラー：${(signUpRes.error || signInRes.error).message}`;
-          errEl.classList.remove('hidden');
-          return;
-        }
-        authUser = signInRes.data.user;
+      // 直前に合言葉だけを打ち間違えて再試行した場合は既存セッションをそのまま利用
+      const existingSess = await sb.auth.getSession();
+      const sessUser = existingSess?.data?.session?.user || null;
+      if (sessUser && String(sessUser.email || '').toLowerCase() === email.toLowerCase()) {
+        authUser = sessUser;
       } else {
-        authUser = signUpRes.data.user;
+        const signUpRes = await sb.auth.signUp({ email, password });
+        if (signUpRes.error || !signUpRes.data?.session) {
+          const signInRes = await sb.auth.signInWithPassword({ email, password });
+          if (signInRes.error) {
+            const rawErr = (signUpRes.error || signInRes.error)?.message || '';
+            errEl.textContent = `登録エラー：${translateAuthError(rawErr)}`;
+            errEl.classList.remove('hidden');
+            return;
+          }
+          authUser = signInRes.data.user;
+        } else {
+          authUser = signUpRes.data.user;
+        }
       }
 
       const { data: rpcData, error: rpcErr } = await sb.rpc('activate_member_profile', {
@@ -754,6 +793,9 @@ function bindAuthEvents() {
 
   document.getElementById('act-logout-btn')?.addEventListener('click', async () => {
     if (sb) await sb.auth.signOut();
+    currentUser = null;
+    profile = null;
+    if (typeof resetSessionState === 'function') resetSessionState();
     showAuthGate('login');
   });
 }
@@ -788,6 +830,7 @@ function bindShellEvents() {
     if (sb) await sb.auth.signOut();
     currentUser = null;
     profile = null;
+    if (typeof resetSessionState === 'function') resetSessionState();
     showAuthGate('login');
   });
   document.getElementById('modal-overlay')?.addEventListener('click', e => {
@@ -831,4 +874,5 @@ if (document.readyState === 'loading') {
 } else {
   bootChoirLogApp();
 }
-// --- End of app.js ---
+// ============================================================================
+// End of js/app.js
