@@ -637,10 +637,17 @@ function openLibraryFormModal(existingItem) {
 // 5. イベントバインド
 // ----------------------------------------------------------------------------
 
+function syncEmbeddedExerciseBeforeRender() {
+  if (ui.tab === 'createExercise' && typeof syncExerciseFormToState === 'function') {
+    syncExerciseFormToState();
+  }
+}
+
 function bindLibraryResultsEvents(scopeRoot) {
   if (!scopeRoot) return;
 
   scopeRoot.querySelector('#lib-reset-filters')?.addEventListener('click', () => {
+    syncEmbeddedExerciseBeforeRender();
     ui.libCategory = 'all';
     ui.libMediaType = 'all';
     ui.libOnlyPinned = false;
@@ -649,6 +656,7 @@ function bindLibraryResultsEvents(scopeRoot) {
   });
 
   scopeRoot.querySelectorAll('.lib-tag-btn').forEach(b => b.addEventListener('click', () => {
+    syncEmbeddedExerciseBeforeRender();
     const tag = b.dataset.libTag || '';
     ui.libQuery = ui.libQuery === tag ? '' : tag;
     renderView();
@@ -664,6 +672,7 @@ function bindLibraryResultsEvents(scopeRoot) {
   }));
 
   scopeRoot.querySelectorAll('.lib-edit-btn').forEach(b => b.addEventListener('click', () => {
+    syncEmbeddedExerciseBeforeRender();
     const item = (db.voiceLibrary || []).find(x => x.id === b.dataset.libEdit);
     if (item) openLibraryFormModal(item);
   }));
@@ -708,7 +717,10 @@ function bindLibraryResultsEvents(scopeRoot) {
 }
 
 function bindLibraryEvents() {
-  document.getElementById('lib-add-btn')?.addEventListener('click', () => openLibraryFormModal(null));
+  document.getElementById('lib-add-btn')?.addEventListener('click', () => {
+    syncEmbeddedExerciseBeforeRender();
+    openLibraryFormModal(null);
+  });
 
   const libSearchIn = document.getElementById('lib-search-in');
   const clearQBtn = document.getElementById('lib-clear-q');
@@ -756,22 +768,26 @@ function bindLibraryEvents() {
   });
 
   document.querySelectorAll('.lib-cat-btn').forEach(b => b.addEventListener('click', () => {
+    syncEmbeddedExerciseBeforeRender();
     ui.libCategory = b.dataset.libCat;
     renderView();
   }));
 
   document.querySelectorAll('.lib-type-btn').forEach(b => b.addEventListener('click', () => {
+    syncEmbeddedExerciseBeforeRender();
     ui.libMediaType = b.dataset.libType;
     renderView();
   }));
 
   document.getElementById('lib-star-toggle')?.addEventListener('click', () => {
+    syncEmbeddedExerciseBeforeRender();
     ui.libOnlyPinned = !ui.libOnlyPinned;
     renderView();
   });
 
   // 上部クイックタグ用のバインド（カード内タグは bindLibraryResultsEvents で処理）
   document.querySelectorAll('#lib-top-tags .lib-tag-btn').forEach(b => b.addEventListener('click', () => {
+    syncEmbeddedExerciseBeforeRender();
     const tag = b.dataset.libTag || '';
     ui.libQuery = ui.libQuery === tag ? '' : tag;
     renderView();

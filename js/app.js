@@ -141,7 +141,7 @@ function renderDesktopSidebar() {
         <div class="min-w-0">
           <div class="flex items-center gap-1.5">
             <span class="text-sm font-extrabold tracking-tight text-white">ChoirLog</span>
-            <span id="desk-sync" class="text-xs font-bold text-emerald-300">⚡</span>
+            <span id="desk-sync" class="text-xs font-bold text-emerald-300">${esc(ui.syncStatusIcon || '⚡')}</span>
           </div>
           <p class="text-[11px] font-bold text-slate-400 truncate">合唱部 練習・運営アプリ</p>
         </div>

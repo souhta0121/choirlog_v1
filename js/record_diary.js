@@ -344,6 +344,11 @@ function renderRecordView() {
 }
 
 function bindRecordEvents() {
+  // サイドバーや「一覧へ」で他画面へ移動しても入力中のつぶやき本文・小節・URLが消えないようリアルタイム同期
+  ['rec-raw', 'rec-section', 'rec-drive-url'].forEach(id => {
+    document.getElementById(id)?.addEventListener('input', syncRecordDraftFromDOM);
+  });
+
   document.querySelectorAll('.rec-chip').forEach(chip => chip.addEventListener('click', () => {
     syncRecordDraftFromDOM();
     const v = chip.dataset.recChip;
@@ -907,24 +912,22 @@ function renderDiaryAndSearchView() {
 
       ${ui.diarySubTab === 'search' ? `
         <section class="bg-white rounded-3xl border border-slate-200 p-4 md:p-5 space-y-2.5 shadow-sm">
-          <div class="grid grid-cols-1 md:grid-cols-[1fr_190px_170px] gap-2">
-            <div class="relative">
+          <div class="grid grid-cols-2 md:grid-cols-[1fr_190px_170px] gap-2">
+            <div class="col-span-2 md:col-span-1 relative">
               <input id="arch-q" type="text" value="${esc(ui.searchQuery)}" placeholder="🔍 キーワード（例：ブレス、24小節、子音...）"
                 class="w-full pl-3.5 pr-9 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold focus:outline-none focus:ring-2 focus:ring-indigo-500">
               <button type="button" id="arch-clear-q" class="${ui.searchQuery ? '' : 'hidden '}absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-200 text-slate-600 text-xs font-bold">×</button>
             </div>
-            <div class="grid grid-cols-2 md:contents gap-1.5">
-              <select id="arch-song" class="px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
-                <option value="">🎼 すべての曲</option>
-                ${songs.map(s => `<option value="${esc(s.id)}" ${ui.searchSongId === s.id ? 'selected' : ''}>${esc(s.title)}</option>`).join('')}
-              </select>
-              <select id="arch-part" class="px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
-                <option value="">🎵 すべての対象</option>
-                <option value="全体" ${ui.searchPart === '全体' ? 'selected' : ''}>🏫 全体</option>
-                ${PARTS.map(pt => `<option value="${pt}" ${ui.searchPart === pt ? 'selected' : ''}>${pt}</option>`).join('')}
-                <option value="__exercise__" ${ui.searchPart === '__exercise__' ? 'selected' : ''}>🤸 体操・発声</option>
-              </select>
-            </div>
+            <select id="arch-song" class="px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
+              <option value="">🎼 すべての曲</option>
+              ${songs.map(s => `<option value="${esc(s.id)}" ${ui.searchSongId === s.id ? 'selected' : ''}>${esc(s.title)}</option>`).join('')}
+            </select>
+            <select id="arch-part" class="px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
+              <option value="">🎵 すべての対象</option>
+              <option value="全体" ${ui.searchPart === '全体' ? 'selected' : ''}>🏫 全体</option>
+              ${PARTS.map(pt => `<option value="${pt}" ${ui.searchPart === pt ? 'selected' : ''}>${pt}</option>`).join('')}
+              <option value="__exercise__" ${ui.searchPart === '__exercise__' ? 'selected' : ''}>🤸 体操・発声</option>
+            </select>
           </div>
           <div class="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-600 pt-0.5">
             <label class="flex items-center gap-1.5 cursor-pointer"><input id="arch-media" type="checkbox" ${ui.searchOnlyMedia ? 'checked' : ''}> 🎙️ 録音・動画ありのみ</label>
@@ -991,7 +994,7 @@ function renderDiaryAndSearchView() {
             <section class="bg-white rounded-3xl border border-slate-200 p-4 md:p-5 space-y-2.5 shadow-sm">
               <h3 class="text-xs font-extrabold text-slate-900">✍️ 実施記録・振り返りメモ</h3>
               <textarea id="diary-actual-in" rows="4" ${canEditPlan() ? '' : 'readonly'} placeholder="実際にやったこと・変更点・反省など（学指揮・顧問が追記できます）"
-                class="w-full p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs leading-relaxed">${esc(dp.actual_log || '')}</textarea>
+                class="w-full p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs leading-relaxed">${esc(Object.prototype.hasOwnProperty.call(ui.diaryActualDrafts || {}, targetDate) ? ui.diaryActualDrafts[targetDate] : (dp.actual_log || ''))}</textarea>
               ${canEditPlan() ? `<button type="button" id="save-diary-log-btn" class="w-full py-2.5 rounded-2xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-extrabold transition">💾 日誌メモを保存する</button>` : ''}
             </section>
           </div>
@@ -1104,6 +1107,12 @@ function bindDiaryAndSearchEvents() {
     renderView();
   });
 
+  document.getElementById('diary-actual-in')?.addEventListener('input', e => {
+    const d = ui.diaryDate || getTodayISO();
+    ui.diaryActualDrafts = ui.diaryActualDrafts || {};
+    ui.diaryActualDrafts[d] = e.target.value;
+  });
+
   document.getElementById('save-diary-log-btn')?.addEventListener('click', async e => {
     if (!sb) { showToast('データベース未接続です', 'error'); return; }
     const btn = e.currentTarget;
@@ -1118,6 +1127,7 @@ function bindDiaryAndSearchEvents() {
       const { error } = await sb.from('daily_plans').upsert(row);
       if (error) { showToast(error.message, 'error'); return; }
       db.dailyPlans[d] = row;
+      if (ui.diaryActualDrafts) delete ui.diaryActualDrafts[d];
       showToast('💾 日誌メモを保存しました', 'success');
     } catch (err) {
       showToast(`保存エラー：${err?.message || err}`, 'error');

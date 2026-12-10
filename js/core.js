@@ -94,10 +94,15 @@ const db = {
 
 const ui = {
   tab: 'today',
+  syncStatusIcon: '⚡',
   todaySubTab: 'plan',
   otherPartsOpen: false,
   planDraft: null,
   exDraft: null,
+  partPlanDrafts: {},
+  diaryActualDrafts: {},
+  advReplyDrafts: {},
+  advIntDrafts: {},
   recordTargets: [],
   recDraftRaw: '',
   recDraftSection: '',
@@ -181,10 +186,15 @@ function resetSessionState() {
   db.driveGasUrl = '';
 
   ui.tab = 'today';
+  ui.syncStatusIcon = '⚡';
   ui.todaySubTab = 'plan';
   ui.otherPartsOpen = false;
   ui.planDraft = null;
   ui.exDraft = null;
+  ui.partPlanDrafts = {};
+  ui.diaryActualDrafts = {};
+  ui.advReplyDrafts = {};
+  ui.advIntDrafts = {};
   ui.evDraft = null;
   ui.editingEventId = '';
   ui.recordTargets = [];
@@ -287,6 +297,7 @@ function initSupabaseClient() {
 async function loadAllData() {
   if (!sb) return;
   const setSyncIcon = icon => {
+    ui.syncStatusIcon = icon;
     const syncEl = document.getElementById('hdr-sync');
     const deskSyncEl = document.getElementById('desk-sync');
     if (syncEl) syncEl.textContent = icon;

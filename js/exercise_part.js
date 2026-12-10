@@ -70,7 +70,7 @@ function renderCreateExerciseView() {
       </section>
 
       <!-- モバイル・タブレット縦画面専用：ページ内切替タブ（メニュー作成 ⇔ 参考資料ライブラリ） -->
-      <div class="lg:hidden grid grid-cols-2 gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm sticky top-14 z-20">
+      <div class="lg:hidden grid grid-cols-2 gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-sm sticky top-[3.65rem] z-20">
         <button type="button" data-cex-sub="edit"
           class="cex-subtab-btn py-2 px-2 rounded-xl text-xs font-extrabold transition ${subTab === 'edit' ? 'bg-emerald-600 text-white shadow-sm' : 'text-slate-600 hover:bg-slate-50'}">
           🤸 メニュー作成 (${items.length}種目・${totalMin}分)
@@ -276,6 +276,10 @@ function bindCreateExerciseEvents() {
     syncExerciseFormToState();
   }));
 
+  document.querySelectorAll('.cex-point').forEach(inp => inp.addEventListener('input', () => {
+    syncExerciseFormToState();
+  }));
+
   document.getElementById('ai-ex-btn')?.addEventListener('click', () => {
     const dp = getTodayPlan();
     const targetMin = parseSlotDuration(dp.exercise_time_range) || 30;
@@ -349,11 +353,21 @@ function bindCreateExerciseEvents() {
 // 2. 画面②：🎵 パート練習を作る（パーリー・学指揮・顧問）
 // ----------------------------------------------------------------------------
 
+function getPartDraftKey(dateIso, partName) {
+  return `${dateIso}__${partName}`;
+}
+
 function renderCreatePartView() {
+  const today = getTodayISO();
   const dp = getTodayPlan();
   const targetPt = ui.createPartTarget || (PARTS.includes(profile?.part) ? profile.part : 'ソプラノ');
   ui.createPartTarget = targetPt;
-  const curText = (dp.part_plans && dp.part_plans[targetPt]) || '';
+  ui.partPlanDrafts = ui.partPlanDrafts || {};
+  const draftKey = getPartDraftKey(today, targetPt);
+  const savedTargetText = (dp.part_plans && dp.part_plans[targetPt]) || '';
+  const curText = Object.prototype.hasOwnProperty.call(ui.partPlanDrafts, draftKey)
+    ? ui.partPlanDrafts[draftKey]
+    : savedTargetText;
   const partIssues = (db.memos || [])
     .filter(m => m.kind !== 'exercise' && m.status !== 'cleared' && m.target_part === targetPt)
     .slice(0, 5);
@@ -415,15 +429,22 @@ function renderCreatePartView() {
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2">
             ${PARTS.map(pt => {
               const savedTxt = String((dp.part_plans && dp.part_plans[pt]) || '').trim();
+              const ptKey = getPartDraftKey(today, pt);
+              const hasUnsaved = Object.prototype.hasOwnProperty.call(ui.partPlanDrafts, ptKey) && ui.partPlanDrafts[ptKey].trim() !== savedTxt;
+              const previewTxt = hasUnsaved ? ui.partPlanDrafts[ptKey].trim() : savedTxt;
               const isCur = pt === targetPt;
+              const badgeCls = hasUnsaved
+                ? 'bg-amber-100 text-amber-900'
+                : (savedTxt ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-500');
+              const badgeLabel = hasUnsaved ? '未保存あり' : (savedTxt ? '登録済' : '未入力');
               return `
                 <button type="button" data-cpart-pt="${pt}"
                   class="cpart-pt-btn w-full p-3 rounded-2xl border text-left space-y-1 transition ${isCur ? 'bg-violet-50/80 border-violet-400 ring-1 ring-violet-200' : 'bg-slate-50 hover:bg-slate-100 border-slate-200'}">
                   <div class="flex items-center justify-between gap-2">
-                    <span class="text-xs font-extrabold ${isCur ? 'text-violet-950' : 'text-slate-800'}">🎵 ${esc(pt)}${isCur ? '（編集中）' : ''}</span>
-                    <span class="px-1.5 py-0.5 rounded text-[9px] font-extrabold ${savedTxt ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-500'}">${savedTxt ? '登録済' : '未入力'}</span>
+                    <span class="text-xs font-extrabold ${isCur ? 'text-violet-950' : 'text-slate-800'}">🎵 ${esc(pt)}${isCur ? '（選択中）' : ''}</span>
+                    <span class="px-1.5 py-0.5 rounded text-[9px] font-extrabold ${badgeCls}">${badgeLabel}</span>
                   </div>
-                  <p class="text-[11px] ${savedTxt ? 'text-slate-700' : 'text-slate-400'} leading-relaxed whitespace-pre-wrap break-words line-clamp-3">${esc(savedTxt || 'まだ入力されていません')}</p>
+                  <p class="text-[11px] ${previewTxt ? 'text-slate-700' : 'text-slate-400'} leading-relaxed whitespace-pre-wrap break-words line-clamp-3">${esc(previewTxt || 'まだ入力されていません')}</p>
                 </button>
               `;
             }).join('')}
@@ -435,7 +456,19 @@ function renderCreatePartView() {
 }
 
 function bindCreatePartEvents() {
+  const syncPartTextDraft = () => {
+    const area = document.getElementById('cpart-text');
+    if (!area) return;
+    const today = getTodayISO();
+    const targetPt = ui.createPartTarget || 'ソプラノ';
+    ui.partPlanDrafts = ui.partPlanDrafts || {};
+    ui.partPlanDrafts[getPartDraftKey(today, targetPt)] = area.value;
+  };
+
+  document.getElementById('cpart-text')?.addEventListener('input', syncPartTextDraft);
+
   document.querySelectorAll('.cpart-pt-btn').forEach(b => b.addEventListener('click', () => {
+    syncPartTextDraft();
     ui.createPartTarget = b.dataset.cpartPt;
     renderView();
   }));
@@ -445,6 +478,7 @@ function bindCreatePartEvents() {
     if (!area) return;
     const q = b.dataset.cpartQuote || '';
     area.value = area.value.trim() ? `${area.value.trim()}\n${q}` : q;
+    syncPartTextDraft();
     area.focus();
   }));
 
@@ -464,6 +498,7 @@ function bindCreatePartEvents() {
       const { error } = await sb.from('daily_plans').upsert(row);
       if (error) { showToast(error.message, 'error'); return; }
       db.dailyPlans[today] = row;
+      if (ui.partPlanDrafts) delete ui.partPlanDrafts[getPartDraftKey(today, targetPt)];
       renderView();
       showToast(`✅ ${targetPt}のパート練習を保存しました！`, 'success');
     } catch (err) {

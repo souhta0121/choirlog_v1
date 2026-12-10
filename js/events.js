@@ -716,7 +716,15 @@ function bindManageEventsEvents() {
     renderView();
   });
 
+  // サイドバー移動時も入力中の本番情報が失われないようリアルタイム同期
+  ['ev-name', 'ev-venue', 'ev-note'].forEach(id => {
+    document.getElementById(id)?.addEventListener('input', syncEventDraftInputs);
+  });
+  document.getElementById('ev-date')?.addEventListener('change', syncEventDraftInputs);
+  document.querySelectorAll('.ev-stg-title').forEach(inp => inp.addEventListener('input', syncEventDraftInputs));
+
   // ステージ区分名（第1ステージ等）を変更したら、下の「🎯 追加先」や移動プルダウンの表示名にも即反映する
+  document.querySelectorAll('.ev-stg-label').forEach(inp => inp.addEventListener('input', syncEventDraftInputs));
   document.querySelectorAll('.ev-stg-label').forEach(inp => inp.addEventListener('change', () => {
     syncEventDraftInputs();
     renderView();

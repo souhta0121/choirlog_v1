@@ -329,11 +329,11 @@ function renderAdvisorBoxView() {
                     ${m.reply ? `✅ 返信済${m.reply_time ? `（${esc(m.reply_time)}）` : ''}` : '⏳ 未返信'}
                   </span>
                 </div>
-                <textarea data-adv-reply-in="${esc(m.id)}" rows="2" placeholder="生徒への返信を入力..." class="w-full p-2.5 rounded-xl bg-indigo-50/40 border border-indigo-200 text-xs leading-relaxed">${esc(m.reply || '')}</textarea>
+                <textarea data-adv-reply-in="${esc(m.id)}" rows="2" placeholder="生徒への返信を入力..." class="w-full p-2.5 rounded-xl bg-indigo-50/40 border border-indigo-200 text-xs leading-relaxed">${esc(Object.prototype.hasOwnProperty.call(ui.advReplyDrafts || {}, m.id) ? ui.advReplyDrafts[m.id] : (m.reply || ''))}</textarea>
                 <button type="button" data-adv-reply="${esc(m.id)}" class="adv-reply-btn w-full py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold transition">📨 返信を保存</button>
               </div>
               <div class="flex gap-1.5 pt-1 border-t border-slate-100">
-                <input type="text" data-adv-int-in="${esc(m.id)}" value="${esc(db.internalMemos?.[m.id] || '')}" placeholder="🔒 顧問専用メモ（生徒非表示）" class="flex-1 px-2.5 py-1.5 rounded-xl bg-amber-50/60 border border-amber-200 text-xs">
+                <input type="text" data-adv-int-in="${esc(m.id)}" value="${esc(Object.prototype.hasOwnProperty.call(ui.advIntDrafts || {}, m.id) ? ui.advIntDrafts[m.id] : (db.internalMemos?.[m.id] || ''))}" placeholder="🔒 顧問専用メモ（生徒非表示）" class="flex-1 px-2.5 py-1.5 rounded-xl bg-amber-50/60 border border-amber-200 text-xs">
                 <button type="button" data-adv-int="${esc(m.id)}" class="adv-int-btn px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-navy-950 text-[10px] font-extrabold shrink-0">保存</button>
               </div>
             </article>
@@ -389,6 +389,24 @@ function renderAdvisorBoxView() {
 }
 
 function bindAdvisorBoxEvents() {
+  // フィルター切替やサイドバー移動でも入力途中の返信・専用メモが消えないようリアルタイム保護
+  document.querySelectorAll('[data-adv-reply-in]').forEach(el => {
+    el.addEventListener('input', () => {
+      const mid = el.getAttribute('data-adv-reply-in');
+      if (!mid) return;
+      ui.advReplyDrafts = ui.advReplyDrafts || {};
+      ui.advReplyDrafts[mid] = el.value;
+    });
+  });
+  document.querySelectorAll('[data-adv-int-in]').forEach(el => {
+    el.addEventListener('input', () => {
+      const mid = el.getAttribute('data-adv-int-in');
+      if (!mid) return;
+      ui.advIntDrafts = ui.advIntDrafts || {};
+      ui.advIntDrafts[mid] = el.value;
+    });
+  });
+
   document.querySelectorAll('.adv-f-btn').forEach(b => b.addEventListener('click', () => {
     ui.advisorFilter = b.dataset.advF;
     renderView();
@@ -463,6 +481,7 @@ function bindAdvisorBoxEvents() {
       if (error) { showToast(error.message, 'error'); return; }
       const msg = db.advisorMessages.find(m => m.id === id);
       if (msg) { msg.reply = reply; msg.reply_time = reply_time; }
+      if (ui.advReplyDrafts) delete ui.advReplyDrafts[id];
       renderView();
       document.querySelectorAll('[data-adv-reply-in]').forEach(el => {
         const mid = el.getAttribute('data-adv-reply-in');
@@ -496,6 +515,7 @@ function bindAdvisorBoxEvents() {
       });
       if (error) { showToast(error.message, 'error'); return; }
       db.internalMemos[id] = memo;
+      if (ui.advIntDrafts) delete ui.advIntDrafts[id];
       showToast('🔒 顧問専用メモを保存しました', 'success');
     } catch (err) {
       showToast(`保存エラー：${err?.message || err}`, 'error');

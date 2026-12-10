@@ -698,7 +698,7 @@ function renderCreatePlanView() {
                     <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                       <select class="cp-slot-start px-2 py-1.5 rounded-xl bg-white border border-indigo-200 text-xs font-extrabold">${buildTimeOptions(slot.startTime)}</select>
                       <select class="cp-slot-end px-2 py-1.5 rounded-xl bg-white border border-indigo-200 text-xs font-extrabold">${buildTimeOptions(slot.endTime)}</select>
-                      <select class="cp-slot-type ${showSongSelect ? '' : 'sm:col-span-2 '}px-2 py-1.5 rounded-xl bg-white border border-indigo-200 text-xs font-extrabold">
+                      <select class="cp-slot-type ${showSongSelect ? '' : 'col-span-2 '}px-2 py-1.5 rounded-xl bg-white border border-indigo-200 text-xs font-extrabold">
                         ${PRACTICE_TYPES.map(t => `<option value="${t.id}" ${slot.typeId === t.id ? 'selected' : ''}>${esc(t.label)}</option>`).join('')}
                       </select>
                       ${showSongSelect ? `
@@ -779,6 +779,12 @@ function bindCreatePlanEvents() {
       renderView();
     });
   });
+
+  // サイドバーや下部タブで他画面へ移動しても入力中のゴール・曲選択・詳細メモが消えないようリアルタイム同期
+  document.getElementById('cp-goal')?.addEventListener('input', syncPlanDraftFromDOM);
+  document.getElementById('cp-source')?.addEventListener('input', syncPlanDraftFromDOM);
+  document.querySelectorAll('.cp-slot-song').forEach(el => el.addEventListener('change', syncPlanDraftFromDOM));
+  document.querySelectorAll('.cp-slot-detail').forEach(el => el.addEventListener('input', syncPlanDraftFromDOM));
 
   document.querySelectorAll('.cp-issue-chip').forEach(b => b.addEventListener('click', () => {
     const draft = syncPlanDraftFromDOM();
