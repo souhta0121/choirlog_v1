@@ -1,5 +1,6 @@
+/** ChoirLog Absence & Advisor Box Module */
 // ============================================================================
-// ChoirLog 機能モジュール①：欠席・遅刻連絡 ＆ 顧問BOX（個別相談）[v10]
+// ChoirLog 機能モジュール①：欠席・遅刻連絡 ＆ 顧問BOX（個別相談）[v17]
 // ============================================================================
 // 配置先：js/absence_advisor.js
 // ============================================================================
@@ -127,7 +128,7 @@ function renderAbsenceView() {
         </div>
         <div class="space-y-2">
           ${shown.length ? shown.map(a => {
-            const canDel = a.member_id === currentUser?.id || canEditPlan() || canEditPartPlan();
+            const canDel = Boolean(a.member_id && currentUser?.id && a.member_id === currentUser.id) || canEditPlan() || canEditPartPlan();
             return `
               <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2">
                 <div class="min-w-0 space-y-0.5">
@@ -362,4 +363,5 @@ window.ChoirViews.advisorBox = {
   render: renderAdvisorBoxView,
   bind: bindAdvisorBoxEvents
 };
-// --- End of absence_advisor.js ---
+// ============================================================================
+// End of js/absence_advisor.js
