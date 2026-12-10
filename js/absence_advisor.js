@@ -120,6 +120,8 @@ function renderAbsenceView() {
   const todayCount = all.filter(a => String(a.target_date || '').slice(0, 10) === today).length;
   const upcomingCount = all.filter(a => String(a.target_date || '').slice(0, 10) >= today).length;
   const defaultMemberName = isAdvisor() ? '' : (profile?.nickname || '');
+  const defaultAbsDate = typeof getNextPracticeDateISO === 'function' ? getNextPracticeDateISO(today) : today;
+  const todayWd = typeof getWeekdayJP === 'function' ? getWeekdayJP(today) : '';
 
   return `
     <div class="space-y-3.5 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-5 items-start animate-fade">
@@ -137,10 +139,15 @@ function renderAbsenceView() {
             </div>
             <div>
               <label for="abs-date" class="block text-[10px] font-extrabold text-slate-600 mb-1">日にち</label>
-              <input id="abs-date" type="date" required value="${esc(today)}"
+              <input id="abs-date" type="date" required value="${esc(defaultAbsDate)}"
                 class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
             </div>
           </div>
+          ${defaultAbsDate !== today ? `
+            <p class="text-[10px] font-bold text-amber-800 bg-amber-50/80 border border-amber-200 px-2.5 py-1.5 rounded-xl leading-relaxed">
+              💡 本日${todayWd ? `（${esc(todayWd)}）` : ''}は練習休みの予定のため、次回練習日（${esc(formatShortDateWithDay(defaultAbsDate))}）を初期表示しています（例外練習がある日は日付を変更できます）
+            </p>
+          ` : ''}
           <div class="grid grid-cols-2 gap-2">
             <div>
               <label for="abs-type" class="block text-[10px] font-extrabold text-slate-600 mb-1">種別</label>
@@ -154,7 +161,7 @@ function renderAbsenceView() {
             </div>
             <div>
               <label for="abs-note" class="block text-[10px] font-extrabold text-slate-600 mb-1">備考（理由・時間など）</label>
-              <input id="abs-note" type="text" maxlength="80" placeholder="例：16:30早退 / 通院のため"
+              <input id="abs-note" type="text" maxlength="80" placeholder="例：7限のため16:35参加 / 16:30早退 / 通院"
                 class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
             </div>
           </div>

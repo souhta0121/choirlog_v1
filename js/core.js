@@ -33,11 +33,13 @@ const PART_PRESETS = [
   { id: 'ttbb', label: '男声4部(TTBB)', parts: ['テノール1', 'テノール2', 'バリトン', 'バス'] }
 ];
 
+// 定休日：日曜(0)・木曜(4)（※大会前などの例外練習・テスト期間の臨時OFFあり）
+const REGULAR_OFF_WEEKDAYS = [0, 4];
+
 const PRACTICE_TIME_PRESETS = [
-  { label: '平日 15:20〜17:00', start: '15:20', end: '17:00' },
-  { label: '平日長め 15:20〜17:30', start: '15:20', end: '17:30' },
-  { label: '土曜午前 09:00〜12:00', start: '09:00', end: '12:00' },
-  { label: '土曜午後 13:00〜16:30', start: '13:00', end: '16:30' }
+  { id: 'p6', label: '6限後 15:35〜17:00', start: '15:35', end: '17:00' },
+  { id: 'p7', label: '7限後 16:35〜18:00', start: '16:35', end: '18:00' },
+  { id: 'weekend', label: '土日 09:30〜12:30', start: '09:30', end: '12:30' }
 ];
 
 const PRACTICE_TYPES = [
@@ -765,15 +767,78 @@ function getEventSongs(ev) {
   return ids.map(id => all.find(s => s.id === id)).filter(Boolean);
 }
 
+function getWeekdayIndex(dateIso = getTodayISO()) {
+  const clean = String(dateIso || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(clean)) return -1;
+  const d = new Date(`${clean}T00:00:00`);
+  return Number.isNaN(d.getTime()) ? -1 : d.getDay();
+}
+
+function getWeekdayJP(dateIso = getTodayISO()) {
+  const idx = getWeekdayIndex(dateIso);
+  return idx >= 0 ? ['日', '月', '火', '水', '木', '金', '土'][idx] : '';
+}
+
+function isRegularOffDay(dateIso = getTodayISO()) {
+  return REGULAR_OFF_WEEKDAYS.includes(getWeekdayIndex(dateIso));
+}
+
+function getDefaultPracticeWindow(dateIso = getTodayISO()) {
+  const w = getWeekdayIndex(dateIso);
+  if (w === 0 || w === 6) {
+    return { start: '09:30', end: '12:30', label: '土日 09:30〜12:30' };
+  }
+  return { start: '15:35', end: '17:00', label: '6限後 15:35〜17:00' };
+}
+
+function isExplicitOffPlan(dp) {
+  if (!dp || typeof dp !== 'object') return false;
+  const noSlots = !Array.isArray(dp.timetable) || dp.timetable.length === 0;
+  return noSlots && /^(🌿\s*)?(練習なし|練習休み|本日は練習休み|本日は休み|部活休み|OFF\b|オフ\b)/i.test(String(dp.goal || '').trim());
+}
+
+function hasActivePracticePlan(dateIso = getTodayISO()) {
+  const clean = String(dateIso || '').slice(0, 10);
+  const p = db.dailyPlans && db.dailyPlans[clean];
+  if (!p || isExplicitOffPlan(p)) return false;
+  if (Array.isArray(p.timetable) && p.timetable.length > 0) return true;
+  if (String(p.goal || '').trim()) return true;
+  if (p.part_plans && Object.values(p.part_plans).some(v => String(v || '').trim())) return true;
+  if (['pending', 'approved', 'revision'].includes(p.status)) return true;
+  return false;
+}
+
+function isEffectiveOffDay(dateIso = getTodayISO()) {
+  const clean = String(dateIso || '').slice(0, 10);
+  const p = db.dailyPlans && db.dailyPlans[clean];
+  if (isExplicitOffPlan(p)) return true;
+  return isRegularOffDay(clean) && !hasActivePracticePlan(clean);
+}
+
+function getNextPracticeDateISO(fromIso = getTodayISO()) {
+  const baseClean = String(fromIso || getTodayISO()).slice(0, 10);
+  if (!isEffectiveOffDay(baseClean)) return baseClean;
+  const baseDate = new Date(`${baseClean}T00:00:00`);
+  if (Number.isNaN(baseDate.getTime())) return baseClean;
+  for (let i = 1; i <= 7; i++) {
+    const d = new Date(baseDate);
+    d.setDate(d.getDate() + i);
+    const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    if (!isEffectiveOffDay(iso)) return iso;
+  }
+  return baseClean;
+}
+
 function getTodayPlan() {
   const today = getTodayISO();
   if (db.dailyPlans[today]) return db.dailyPlans[today];
+  const defWin = getDefaultPracticeWindow(today);
   return {
     date: today,
     status: 'draft',
     updated_by: '',
-    practice_start: '15:20',
-    practice_end: '17:00',
+    practice_start: defWin.start,
+    practice_end: defWin.end,
     goal: '',
     source_note: '',
     timetable: [],

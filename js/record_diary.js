@@ -890,7 +890,18 @@ function renderArchiveSearchResultsHTML() {
 
 function renderDiaryAndSearchView() {
   const targetDate = ui.diaryDate || getTodayISO();
-  const dp = db.dailyPlans[targetDate] || { date: targetDate, goal: 'この日の練習記録はありません', timetable: [], actual_log: '' };
+  const rawDp = db.dailyPlans[targetDate];
+  const isExplicitOff = typeof isExplicitOffPlan === 'function' && isExplicitOffPlan(rawDp);
+  const isRegOff = typeof isRegularOffDay === 'function' && isRegularOffDay(targetDate);
+  const hasPlan = typeof hasActivePracticePlan === 'function' ? hasActivePracticePlan(targetDate) : Boolean(rawDp);
+  const isOffTarget = isExplicitOff || (isRegOff && !hasPlan);
+  const isExceptionPracticeOnOffDay = isRegOff && !isOffTarget;
+  const targetWd = typeof getWeekdayJP === 'function' ? getWeekdayJP(targetDate) : '';
+  const defaultGoalText = isOffTarget
+    ? (isExplicitOff ? (rawDp?.goal || '🌿 本日は練習休み（OFF）') : `🌿 定休日（${targetWd}曜・OFF）`)
+    : 'この日の練習記録はありません';
+  const dp = rawDp || { date: targetDate, goal: defaultGoalText, timetable: [], actual_log: '' };
+  const displayGoal = dp.goal || defaultGoalText;
   const ex = db.exercises[targetDate] || { date: targetDate, items: [] };
   const dayMemos = (db.memos || []).filter(m =>
     String(m.practice_date || '').slice(0, 10) === targetDate &&
@@ -898,7 +909,7 @@ function renderDiaryAndSearchView() {
   );
   const songs = db.songs || [];
 
-  const durText = (dp.practice_start && dp.practice_end) ? formatDur(dp.practice_start, dp.practice_end) : '';
+  const durText = (!isOffTarget && dp.practice_start && dp.practice_end) ? formatDur(dp.practice_start, dp.practice_end) : '';
   const absenceCardHtml = typeof renderDateAbsenceSummaryCard === 'function'
     ? renderDateAbsenceSummaryCard(targetDate, `🗓️ ${formatShortDate(targetDate)} の欠席・遅刻・早退`, false)
     : '';
@@ -952,12 +963,19 @@ function renderDiaryAndSearchView() {
           <div class="lg:col-span-6 space-y-3.5">
             <div class="lg:hidden">${absenceCardHtml}</div>
 
-            <section class="bg-white rounded-3xl border border-slate-200 p-4 md:p-5 space-y-3 shadow-sm">
+            <section class="bg-white rounded-3xl border ${isOffTarget ? 'border-emerald-200' : 'border-slate-200'} p-4 md:p-5 space-y-3 shadow-sm">
               <div class="flex items-center justify-between gap-2 flex-wrap">
                 <h3 class="text-xs font-extrabold text-slate-900">📋 ${formatJPDate(targetDate)} の予定＆時間の流れ</h3>
-                ${(dp.practice_start && dp.practice_end) ? `<span class="px-2 py-0.5 rounded-lg bg-navy-900 text-white text-[10px] font-extrabold">🕒 ${esc(dp.practice_start)}〜${esc(dp.practice_end)}${durText ? `（${esc(durText)}）` : ''}</span>` : ''}
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  ${isOffTarget
+                    ? `<span class="px-2 py-0.5 rounded-lg bg-emerald-600 text-white text-[10px] font-extrabold">🌿 ${isExplicitOff ? '練習お休み（OFF）' : `定休日（${esc(targetWd)}曜・OFF）`}</span>`
+                    : `${(dp.practice_start && dp.practice_end) ? `<span class="px-2 py-0.5 rounded-lg bg-navy-900 text-white text-[10px] font-extrabold">🕒 ${esc(dp.practice_start)}〜${esc(dp.practice_end)}${durText ? `（${esc(durText)}）` : ''}</span>` : ''}
+                       ${isExceptionPracticeOnOffDay ? `<span class="px-2 py-0.5 rounded-lg bg-amber-100 border border-amber-300 text-amber-950 text-[10px] font-extrabold">📌 例外・臨時練習（${esc(targetWd)}）</span>` : ''}`}
+                </div>
               </div>
-              <p class="text-xs font-bold text-indigo-950 bg-indigo-50/70 p-3 rounded-2xl whitespace-pre-wrap break-words">🎯 ゴール：${esc(dp.goal || '記録なし')}</p>
+              ${isOffTarget
+                ? `<p class="text-xs font-bold text-emerald-950 bg-emerald-50/70 border border-emerald-200/80 p-3 rounded-2xl whitespace-pre-wrap break-words">${esc(displayGoal)}</p>`
+                : `<p class="text-xs font-bold text-indigo-950 bg-indigo-50/70 p-3 rounded-2xl whitespace-pre-wrap break-words">🎯 ゴール：${esc(displayGoal)}</p>`}
 
               ${(dp.timetable && dp.timetable.length) ? `
                 <div class="relative pl-4 space-y-2 before:content-[''] before:absolute before:left-1.5 before:top-2 before:bottom-2 before:w-0.5 before:bg-indigo-200">
@@ -982,7 +1000,7 @@ function renderDiaryAndSearchView() {
                     `;
                   }).join('')}
                 </div>
-              ` : '<p class="text-[11px] text-slate-400">この日のタイムテーブルは登録されていません</p>'}
+              ` : `<p class="text-[11px] ${isOffTarget ? 'text-emerald-700/80' : 'text-slate-400'}">${isOffTarget ? 'この日は練習お休み（タイムテーブルなし）です' : 'この日のタイムテーブルは登録されていません'}</p>`}
 
               ${(ex.items && ex.items.length) ? `
                 <div class="p-2.5 rounded-2xl bg-emerald-50/60 border border-emerald-200 text-[11px] text-emerald-950 leading-relaxed break-words">

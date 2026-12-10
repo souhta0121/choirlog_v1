@@ -63,7 +63,18 @@ function renderTodayView() {
     : [];
   const nextEvSongs = nextEv ? getEventSongs(nextEv) : [];
   const cd = nextEv ? countdownBadge(daysUntil(nextEv.date)) : null;
-  const durText = (dp.practice_start && dp.practice_end) ? formatDur(dp.practice_start, dp.practice_end) : '';
+  const defWin = typeof getDefaultPracticeWindow === 'function'
+    ? getDefaultPracticeWindow(today)
+    : { start: '15:35', end: '17:00' };
+  const pStart = dp.practice_start || defWin.start;
+  const pEnd = dp.practice_end || defWin.end;
+  const durText = (pStart && pEnd) ? formatDur(pStart, pEnd) : '';
+  const dayJP = typeof getWeekdayJP === 'function' ? getWeekdayJP(today) : '';
+  const isRegOff = typeof isRegularOffDay === 'function' && isRegularOffDay(today);
+  const isExplicitOff = typeof isExplicitOffPlan === 'function' && isExplicitOffPlan(dp);
+  const isActivePlan = typeof hasActivePracticePlan === 'function' && hasActivePracticePlan(today);
+  const isOffToday = isExplicitOff || (isRegOff && !isActivePlan);
+  const isExceptionPracticeOnOffDay = isRegOff && isActivePlan && !isExplicitOff;
 
   const exItems = Array.isArray(ex.items) ? ex.items : [];
   const exTotalMin = exItems.reduce((sum, it) => sum + parseMin(it.minNum || it.min), 0);
@@ -304,27 +315,55 @@ function renderTodayView() {
 
         <!-- 左メインカラム：全体予定タイムテーブル ＋ 注目ピン留め課題 -->
         <div class="order-2 lg:order-1 lg:col-span-7 w-full space-y-3.5 ${sub === 'plan' ? '' : 'hidden '}lg:block">
-          <section class="bg-white rounded-3xl border border-slate-200 p-4 md:p-5 space-y-3.5 shadow-sm">
+          <section class="bg-white rounded-3xl border ${isOffToday ? 'border-emerald-200' : 'border-slate-200'} p-4 md:p-5 space-y-3.5 shadow-sm">
             <div class="flex items-center justify-between gap-2 flex-wrap">
               <div class="flex items-center gap-1.5 flex-wrap">
                 <h3 class="hidden lg:inline text-xs font-extrabold text-slate-900 mr-0.5">📋 全体予定</h3>
-                <span class="px-2.5 py-1 rounded-xl bg-navy-900 text-white text-xs font-extrabold">
-                  🕒 ${esc(dp.practice_start || '15:20')}〜${esc(dp.practice_end || '17:00')}${durText ? `（${esc(durText)}）` : ''}
-                </span>
-                ${statusBadge(dp.status)}
+                ${isOffToday ? `
+                  <span class="px-2.5 py-1 rounded-xl bg-emerald-600 text-white text-xs font-extrabold">
+                    🌿 ${isExplicitOff ? '練習お休み（OFF）' : `定休日（${esc(dayJP)}曜・OFF）`}
+                  </span>
+                  ${isExplicitOff ? statusBadge(dp.status) : ''}
+                ` : `
+                  <span class="px-2.5 py-1 rounded-xl bg-navy-900 text-white text-xs font-extrabold">
+                    🕒 ${esc(pStart)}〜${esc(pEnd)}${durText ? `（${esc(durText)}）` : ''}
+                  </span>
+                  ${isExceptionPracticeOnOffDay ? `<span class="px-2 py-0.5 rounded-lg bg-amber-100 border border-amber-300 text-amber-950 text-[10px] font-extrabold">📌 例外・臨時練習（${esc(dayJP)}）</span>` : ''}
+                  ${statusBadge(dp.status)}
+                `}
               </div>
               ${canEditPlan() ? `
                 <button type="button" data-jump-tab="createPlan" class="jump-tab-btn px-2.5 py-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[10px] font-extrabold">
-                  ✏️ 予定を作る・編集
+                  ${isOffToday ? '📝 例外練習・予定を設定' : '✏️ 予定を作る・編集'}
                 </button>
               ` : ''}
             </div>
 
-            <div class="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200/80 space-y-1">
-              <p class="text-[10px] font-extrabold text-indigo-700">🎯 今日の練習ゴール</p>
-              <p class="text-xs md:text-sm font-extrabold text-slate-900 leading-relaxed whitespace-pre-wrap break-words">${esc(dp.goal || 'まだ今日の練習ゴールが登録されていません')}</p>
-              ${dp.source_note ? `<p class="text-[10px] font-bold text-indigo-600 break-words">📌 ${esc(dp.source_note)}</p>` : ''}
-            </div>
+            ${isOffToday ? `
+              <div class="p-4 rounded-2xl bg-emerald-50/60 border border-emerald-200/90 space-y-1.5">
+                <p class="text-xs md:text-sm font-extrabold text-emerald-950">
+                  ${isExplicitOff ? esc(dp.goal) : `🌿 本日（${esc(dayJP)}曜日）は通常の定休日です`}
+                </p>
+                ${dp.source_note ? `<p class="text-[11px] font-bold text-emerald-800 break-words">📌 ${esc(dp.source_note)}</p>` : `
+                  <p class="text-[11px] text-emerald-800/90 leading-relaxed">
+                    木曜・日曜は原則お休みです（大会前などの例外練習がある日は、予定が公開されるとここにタイムテーブルが表示されます）。
+                  </p>
+                `}
+                ${canEditPlan() ? `
+                  <div class="pt-1">
+                    <button type="button" data-jump-tab="createPlan" class="jump-tab-btn px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm transition">
+                      📝 本日の例外・臨時練習を作成する
+                    </button>
+                  </div>
+                ` : ''}
+              </div>
+            ` : `
+              <div class="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200/80 space-y-1">
+                <p class="text-[10px] font-extrabold text-indigo-700">🎯 今日の練習ゴール</p>
+                <p class="text-xs md:text-sm font-extrabold text-slate-900 leading-relaxed whitespace-pre-wrap break-words">${esc(dp.goal || 'まだ今日の練習ゴールが登録されていません')}</p>
+                ${dp.source_note ? `<p class="text-[10px] font-bold text-indigo-600 break-words">📌 ${esc(dp.source_note)}</p>` : ''}
+              </div>
+            `}
 
             ${dp.advisor_comment ? `
               <div class="p-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-950 whitespace-pre-wrap break-words">
@@ -332,40 +371,42 @@ function renderTodayView() {
               </div>
             ` : ''}
 
-            <!-- タイムテーブル（縦タイムライン） -->
-            ${(Array.isArray(dp.timetable) && dp.timetable.length) ? `
-              <div class="relative pl-4 space-y-2.5 before:content-[''] before:absolute before:left-1.5 before:top-2.5 before:bottom-2.5 before:w-0.5 before:bg-indigo-200">
-                ${dp.timetable.map(s => {
-                  const slotRange = s.time || (s.startTime && s.endTime ? `${s.startTime}-${s.endTime}` : '');
-                  const slotDur = (s.startTime && s.endTime) ? formatDur(s.startTime, s.endTime) : '';
-                  const isEx = s.typeId === 'exercise' || /体操|発声/.test(s.title || '');
-                  const isPart = s.typeId === 'part' || /パート/.test(s.title || '');
-                  const dotCls = isEx ? 'bg-emerald-600' : (isPart ? 'bg-violet-600' : 'bg-indigo-600');
-                  return `
-                    <div class="relative">
-                      <span class="absolute -left-[13px] top-3 w-2.5 h-2.5 rounded-full ${dotCls} ring-2 ring-white"></span>
-                      <div class="p-3 md:p-3.5 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-1">
-                        <div class="flex items-center justify-between gap-2 flex-wrap">
-                          <span class="text-[11px] font-extrabold text-navy-900">${esc(slotRange || '時間未設定')}</span>
-                          <div class="flex items-center gap-1">
-                            ${slotDur ? `<span class="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[9px] font-extrabold text-slate-500">${esc(slotDur)}</span>` : ''}
-                            ${isEx ? `<button type="button" data-today-sub="exercise" class="lg:hidden today-sub-btn px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 text-[9px] font-extrabold">メニューを見る ›</button>` : ''}
-                            ${isPart ? `<button type="button" data-today-sub="part" class="lg:hidden today-sub-btn px-2 py-0.5 rounded-lg bg-violet-100 text-violet-900 text-[9px] font-extrabold">パート練を見る ›</button>` : ''}
+            <!-- タイムテーブル（縦タイムライン：OFF日は非表示） -->
+            ${!isOffToday ? (
+              (Array.isArray(dp.timetable) && dp.timetable.length) ? `
+                <div class="relative pl-4 space-y-2.5 before:content-[''] before:absolute before:left-1.5 before:top-2.5 before:bottom-2.5 before:w-0.5 before:bg-indigo-200">
+                  ${dp.timetable.map(s => {
+                    const slotRange = s.time || (s.startTime && s.endTime ? `${s.startTime}-${s.endTime}` : '');
+                    const slotDur = (s.startTime && s.endTime) ? formatDur(s.startTime, s.endTime) : '';
+                    const isEx = s.typeId === 'exercise' || /体操|発声/.test(s.title || '');
+                    const isPart = s.typeId === 'part' || /パート/.test(s.title || '');
+                    const dotCls = isEx ? 'bg-emerald-600' : (isPart ? 'bg-violet-600' : 'bg-indigo-600');
+                    return `
+                      <div class="relative">
+                        <span class="absolute -left-[13px] top-3 w-2.5 h-2.5 rounded-full ${dotCls} ring-2 ring-white"></span>
+                        <div class="p-3 md:p-3.5 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-1">
+                          <div class="flex items-center justify-between gap-2 flex-wrap">
+                            <span class="text-[11px] font-extrabold text-navy-900">${esc(slotRange || '時間未設定')}</span>
+                            <div class="flex items-center gap-1">
+                              ${slotDur ? `<span class="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[9px] font-extrabold text-slate-500">${esc(slotDur)}</span>` : ''}
+                              ${isEx ? `<button type="button" data-today-sub="exercise" class="lg:hidden today-sub-btn px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 text-[9px] font-extrabold">メニューを見る ›</button>` : ''}
+                              ${isPart ? `<button type="button" data-today-sub="part" class="lg:hidden today-sub-btn px-2 py-0.5 rounded-lg bg-violet-100 text-violet-900 text-[9px] font-extrabold">パート練を見る ›</button>` : ''}
+                            </div>
                           </div>
+                          <p class="text-xs font-extrabold text-slate-900 break-words">${esc(s.title)}</p>
+                          ${s.detail ? `<p class="text-[11px] text-slate-600 leading-relaxed whitespace-pre-wrap break-words">${esc(s.detail)}</p>` : ''}
                         </div>
-                        <p class="text-xs font-extrabold text-slate-900 break-words">${esc(s.title)}</p>
-                        ${s.detail ? `<p class="text-[11px] text-slate-600 leading-relaxed whitespace-pre-wrap break-words">${esc(s.detail)}</p>` : ''}
                       </div>
-                    </div>
-                  `;
-                }).join('')}
-              </div>
-            ` : `
-              <div class="p-5 rounded-2xl bg-slate-50 border border-dashed border-slate-200 text-center space-y-2">
-                <p class="text-xs font-bold text-slate-500">今日のタイムテーブルはまだ作成されていません</p>
-                ${canEditPlan() ? `<button type="button" data-jump-tab="createPlan" class="jump-tab-btn px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-extrabold">📝 今日の予定を作成する</button>` : ''}
-              </div>
-            `}
+                    `;
+                  }).join('')}
+                </div>
+              ` : `
+                <div class="p-5 rounded-2xl bg-slate-50 border border-dashed border-slate-200 text-center space-y-2">
+                  <p class="text-xs font-bold text-slate-500">今日のタイムテーブルはまだ作成されていません</p>
+                  ${canEditPlan() ? `<button type="button" data-jump-tab="createPlan" class="jump-tab-btn px-3.5 py-2 rounded-xl bg-indigo-600 text-white text-xs font-extrabold">📝 今日の予定を作成する</button>` : ''}
+                </div>
+              `
+            ) : ''}
           </section>
 
           <!-- 注目・ピン留め課題 -->
@@ -508,29 +549,99 @@ function bindTodayEvents() {
 // 3. 画面②：📝 今日の予定を作る（学生指揮者・顧問）
 // ----------------------------------------------------------------------------
 
+/**
+ * 開始〜終了時刻（6限後 15:35〜17:00 / 7限後 16:35〜18:00 / 土日 09:30〜12:30 等）に合わせて
+ * 5分刻みの初期3コマ（体操・発声 → パート練習 → 全体合わせ）を生成する
+ */
+function buildDefaultTimetableForWindow(startStr, endStr, defaultSongId = '') {
+  const sMin = timeToMin(startStr || '15:35') || (15 * 60 + 35);
+  const eMin = timeToMin(endStr || '17:00') || (17 * 60);
+  const total = Math.max(15, eMin - sMin);
+
+  if (total < 60) {
+    return [
+      { id: genId('tt'), startTime: clampSelectableTime(sMin), endTime: clampSelectableTime(sMin + total), typeId: 'all', songId: defaultSongId, detail: '全体合わせ・確認' }
+    ];
+  }
+
+  // 土日（150分以上：例 09:30〜12:30 = 180分）は 発声35分 / パート60分 / 全体85分
+  // 平日（6限 15:35〜17:00 / 7限 16:35〜18:00 = 85分）は 発声25分 / パート30分 / 全体30分
+  const exDur = total >= 150 ? 35 : Math.max(15, Math.round((total * 0.3) / 5) * 5);
+  const partDur = total >= 150 ? 60 : Math.max(20, Math.round((total * 0.35) / 5) * 5);
+  const t1 = clampSelectableTime(sMin + exDur);
+  const t2 = clampSelectableTime(Math.min(eMin - 10, sMin + exDur + partDur));
+  const endClamped = clampSelectableTime(eMin);
+
+  return [
+    { id: genId('tt'), startTime: clampSelectableTime(sMin), endTime: t1, typeId: 'exercise', songId: '', detail: 'ブレス・発声基礎' },
+    { id: genId('tt'), startTime: t1, endTime: t2, typeId: 'part', songId: defaultSongId, detail: '音取り・課題箇所の確認' },
+    { id: genId('tt'), startTime: t2, endTime: endClamped, typeId: 'all', songId: defaultSongId, detail: '全体合わせ・通し' }
+  ];
+}
+
+function isUntouchedDefaultTimetable(slots) {
+  if (!Array.isArray(slots) || slots.length !== 3) return false;
+  const defaultDetails = ['ブレス・発声基礎', '音取り・課題箇所の確認', '全体合わせ・通し'];
+  const defaultTypes = ['exercise', 'part', 'all'];
+  return slots.every((s, idx) => s.typeId === defaultTypes[idx] && (!s.detail || s.detail === defaultDetails[idx]));
+}
+
+function fitExistingSlotsToWindow(slots, newStartStr, newEndStr) {
+  if (!Array.isArray(slots) || !slots.length) {
+    return buildDefaultTimetableForWindow(newStartStr, newEndStr, getActiveSongs()[0]?.id || '');
+  }
+  if (isUntouchedDefaultTimetable(slots)) {
+    const songId = slots.find(s => s.songId)?.songId || getActiveSongs()[0]?.id || '';
+    return buildDefaultTimetableForWindow(newStartStr, newEndStr, songId);
+  }
+  const newStart = timeToMin(newStartStr);
+  const newEnd = timeToMin(newEndStr);
+  const newTotal = newEnd - newStart;
+  if (newTotal <= slots.length * 5) return slots;
+
+  const oldDurs = slots.map(s => Math.max(5, timeToMin(s.endTime) - timeToMin(s.startTime)));
+  const oldSum = oldDurs.reduce((a, b) => a + b, 0) || newTotal;
+  let cursor = newStart;
+  return slots.map((s, idx) => {
+    const st = clampSelectableTime(cursor);
+    if (idx === slots.length - 1) {
+      return { ...s, startTime: st, endTime: clampSelectableTime(newEnd) };
+    }
+    const remainSlots = slots.length - 1 - idx;
+    const maxAllowedEnd = newEnd - remainSlots * 5;
+    const scaled = Math.max(5, Math.round(((oldDurs[idx] / oldSum) * newTotal) / 5) * 5);
+    cursor = Math.min(maxAllowedEnd, cursor + scaled);
+    return { ...s, startTime: st, endTime: clampSelectableTime(cursor) };
+  });
+}
+
 function ensurePlanDraft() {
   const today = getTodayISO();
   if (!ui.planDraft || ui.planDraft.date !== today) {
     const dp = getTodayPlan();
+    const defWin = typeof getDefaultPracticeWindow === 'function'
+      ? getDefaultPracticeWindow(today)
+      : { start: '15:35', end: '17:00' };
+    const pStart = dp.practice_start || defWin.start;
+    const pEnd = dp.practice_end || defWin.end;
     const defaultSongId = getActiveSongs()[0]?.id || '';
-    const rawTt = Array.isArray(dp.timetable) && dp.timetable.length
-      ? dp.timetable.map(s => ({
-          id: s.id || genId('tt'),
-          startTime: s.startTime || (s.time ? String(s.time).split(/[〜~\-]/)[0]?.trim() || '15:20' : '15:20'),
-          endTime: s.endTime || (s.time ? String(s.time).split(/[〜~\-]/)[1]?.trim() || '15:50' : '15:50'),
-          typeId: s.typeId || (/体操|発声/.test(s.title || '') ? 'exercise' : (/パート/.test(s.title || '') ? 'part' : 'all')),
-          songId: s.songId || '',
-          detail: s.detail || ''
-        }))
-      : [
-          { id: genId('tt'), startTime: dp.practice_start || '15:20', endTime: '15:50', typeId: 'exercise', songId: '', detail: 'ブレス・発声基礎' },
-          { id: genId('tt'), startTime: '15:50', endTime: '16:25', typeId: 'part', songId: defaultSongId, detail: '音取り・課題箇所の確認' },
-          { id: genId('tt'), startTime: '16:25', endTime: dp.practice_end || '17:00', typeId: 'all', songId: defaultSongId, detail: '全体合わせ・通し' }
-        ];
+    const explicitOff = typeof isExplicitOffPlan === 'function' && isExplicitOffPlan(dp);
+    const rawTt = explicitOff
+      ? []
+      : (Array.isArray(dp.timetable) && dp.timetable.length
+          ? dp.timetable.map(s => ({
+              id: s.id || genId('tt'),
+              startTime: s.startTime || (s.time ? String(s.time).split(/[〜~\-]/)[0]?.trim() || pStart : pStart),
+              endTime: s.endTime || (s.time ? String(s.time).split(/[〜~\-]/)[1]?.trim() || pEnd : pEnd),
+              typeId: s.typeId || (/体操|発声/.test(s.title || '') ? 'exercise' : (/パート/.test(s.title || '') ? 'part' : 'all')),
+              songId: s.songId || '',
+              detail: s.detail || ''
+            }))
+          : buildDefaultTimetableForWindow(pStart, pEnd, defaultSongId));
     ui.planDraft = {
       date: today,
-      practice_start: dp.practice_start || '15:20',
-      practice_end: dp.practice_end || '17:00',
+      practice_start: pStart,
+      practice_end: pEnd,
       goal: dp.goal || '',
       source_note: dp.source_note || '',
       timetable: rawTt
@@ -589,6 +700,11 @@ function renderCreatePlanView() {
     ? renderDateAbsenceSummaryCard(today, '🗓️ 今日の欠席・遅刻（予定作成の参考）', false)
     : '';
 
+  const isDraftOffMode = (!Array.isArray(draft.timetable) || draft.timetable.length === 0) &&
+    typeof isExplicitOffPlan === 'function' && isExplicitOffPlan(draft);
+  const isTodayRegOff = typeof isRegularOffDay === 'function' && isRegularOffDay(today);
+  const todayDayJP = typeof getWeekdayJP === 'function' ? getWeekdayJP(today) : '';
+
   return `
     <div class="space-y-3.5 animate-fade">
       <form id="cplan-form" class="space-y-3.5 lg:space-y-0 lg:grid lg:grid-cols-12 lg:gap-5 items-start">
@@ -605,6 +721,12 @@ function renderCreatePlanView() {
               <button type="button" id="cp-reset-btn" class="px-2.5 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 text-[10px] font-extrabold">保存済に戻す</button>
             </div>
 
+            ${isTodayRegOff ? `
+              <div class="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-950 leading-relaxed">
+                🌿 本日（${esc(todayDayJP)}曜）は通常の定休日です。<strong>例外・臨時練習がある日</strong>はこのまま予定を作成・公開すると部員全員のトップ画面に練習予定として表示されます。
+              </div>
+            ` : ''}
+
             ${dp.advisor_comment ? `
               <div class="p-3 rounded-2xl bg-amber-50 border border-amber-300 text-xs font-bold text-amber-950 whitespace-pre-wrap break-words">
                 🏫 顧問コメント：${esc(dp.advisor_comment)}
@@ -612,31 +734,42 @@ function renderCreatePlanView() {
             ` : ''}
 
             <!-- 全体練習時間 ＆ ワンタップ時間枠プリセット -->
-            <div class="p-3 rounded-2xl bg-slate-50 border ${isOverallTimeInvalid ? 'border-rose-300' : 'border-slate-200'} space-y-2">
+            <div class="p-3 rounded-2xl bg-slate-50 border ${(!isDraftOffMode && isOverallTimeInvalid) ? 'border-rose-300' : 'border-slate-200'} space-y-2">
               <div class="flex items-center justify-between">
-                <span class="text-[11px] font-extrabold text-slate-700">🕒 練習時間</span>
-                ${totalDur
-                  ? `<span class="px-2 py-0.5 rounded-lg bg-navy-900 text-white text-[10px] font-extrabold">合計 ${esc(totalDur)}</span>`
-                  : `<span class="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-800 text-[10px] font-extrabold">⚠️ 終了は開始より後にしてください</span>`}
+                <span class="text-[11px] font-extrabold text-slate-700">🕒 基本パターン・練習時間</span>
+                ${isDraftOffMode
+                  ? `<span class="px-2 py-0.5 rounded-lg bg-emerald-600 text-white text-[10px] font-extrabold">🌿 練習休み（OFF）</span>`
+                  : (totalDur
+                      ? `<span class="px-2 py-0.5 rounded-lg bg-navy-900 text-white text-[10px] font-extrabold">合計 ${esc(totalDur)}</span>`
+                      : `<span class="px-2 py-0.5 rounded-lg bg-rose-100 text-rose-800 text-[10px] font-extrabold">⚠️ 終了は開始より後にしてください</span>`)}
               </div>
-              <div class="flex flex-wrap gap-1">
-                ${PRACTICE_TIME_PRESETS.map(pr => `
-                  <button type="button" data-cp-preset-s="${pr.start}" data-cp-preset-e="${pr.end}"
-                    class="cp-preset-btn px-2 py-1 rounded-lg bg-white hover:bg-indigo-50 border border-slate-200 text-[10px] font-extrabold text-slate-700">
-                    ${esc(pr.label)}
-                  </button>
-                `).join('')}
+              <div class="flex flex-wrap gap-1.5">
+                ${PRACTICE_TIME_PRESETS.map(pr => {
+                  const activePreset = !isDraftOffMode && draft.practice_start === pr.start && draft.practice_end === pr.end;
+                  return `
+                    <button type="button" data-cp-preset-s="${pr.start}" data-cp-preset-e="${pr.end}"
+                      class="cp-preset-btn px-2.5 py-1.5 rounded-xl border text-[10px] font-extrabold transition ${activePreset ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm' : 'bg-white hover:bg-indigo-50 border-slate-200 text-slate-700'}">
+                      ${esc(pr.label)}
+                    </button>
+                  `;
+                }).join('')}
+                <button type="button" id="cp-off-preset-btn"
+                  class="px-2.5 py-1.5 rounded-xl border text-[10px] font-extrabold transition ${isDraftOffMode ? 'bg-emerald-600 text-white border-emerald-600 shadow-sm' : 'bg-emerald-50 hover:bg-emerald-100 border-emerald-200 text-emerald-800'}">
+                  🌿 練習休み（OFF）
+                </button>
               </div>
-              <div class="grid grid-cols-2 gap-2">
-                <div>
-                  <label class="block text-[10px] font-bold text-slate-500 mb-0.5">開始</label>
-                  <select id="cp-start" class="w-full px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-extrabold">${buildTimeOptions(draft.practice_start)}</select>
+              ${!isDraftOffMode ? `
+                <div class="grid grid-cols-2 gap-2">
+                  <div>
+                    <label class="block text-[10px] font-bold text-slate-500 mb-0.5">開始</label>
+                    <select id="cp-start" class="w-full px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-extrabold">${buildTimeOptions(draft.practice_start)}</select>
+                  </div>
+                  <div>
+                    <label class="block text-[10px] font-bold text-slate-500 mb-0.5">終了</label>
+                    <select id="cp-end" class="w-full px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-extrabold">${buildTimeOptions(draft.practice_end)}</select>
+                  </div>
                 </div>
-                <div>
-                  <label class="block text-[10px] font-bold text-slate-500 mb-0.5">終了</label>
-                  <select id="cp-end" class="w-full px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-xs font-extrabold">${buildTimeOptions(draft.practice_end)}</select>
-                </div>
-              </div>
+              ` : ''}
             </div>
 
             <!-- 今日のゴール・逆算メモ -->
@@ -671,8 +804,19 @@ function renderCreatePlanView() {
           <div class="space-y-2.5">
             <div class="flex items-center justify-between gap-2 flex-wrap">
               <span class="text-xs font-extrabold text-slate-800">⏱️ タイムテーブル（${draft.timetable.length}コマ）</span>
-              <span class="text-[10px] text-slate-400">※発声・パート練の時間枠も自動連携</span>
+              ${!isDraftOffMode && draft.timetable.length ? `
+                <button type="button" id="cp-fit-slots-btn" class="px-2.5 py-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[10px] font-extrabold">
+                  ⏱️ 練習時間に合わせて自動配分
+                </button>
+              ` : '<span class="text-[10px] text-slate-400">※発声・パート練の時間枠も自動連携</span>'}
             </div>
+
+            ${isDraftOffMode ? `
+              <div class="p-5 rounded-2xl bg-emerald-50/70 border border-emerald-200 text-center space-y-1.5">
+                <p class="text-xs font-extrabold text-emerald-950">🌿「練習休み（OFF）」に設定中です</p>
+                <p class="text-[11px] text-emerald-800">テスト休みや臨時休業日として公開できます。練習ありに戻す場合は左の「6限後 / 7限後 / 土日」ボタンを押してください。</p>
+              </div>
+            ` : ''}
 
             <div class="space-y-2.5">
               ${draft.timetable.map((slot, idx) => {
@@ -743,10 +887,34 @@ function bindCreatePlanEvents() {
 
   document.querySelectorAll('.cp-preset-btn').forEach(b => b.addEventListener('click', () => {
     const draft = syncPlanDraftFromDOM();
-    draft.practice_start = b.dataset.cpPresetS;
-    draft.practice_end = b.dataset.cpPresetE;
+    const nextStart = b.dataset.cpPresetS;
+    const nextEnd = b.dataset.cpPresetE;
+    draft.practice_start = nextStart;
+    draft.practice_end = nextEnd;
+    if (typeof isExplicitOffPlan === 'function' && isExplicitOffPlan(draft)) {
+      draft.goal = '';
+    }
+    draft.timetable = fitExistingSlotsToWindow(draft.timetable, nextStart, nextEnd);
     renderView();
+    showToast(`🕒 ${nextStart}〜${nextEnd} に合わせてタイムテーブルを更新しました`, 'info');
   }));
+
+  document.getElementById('cp-off-preset-btn')?.addEventListener('click', () => {
+    const draft = syncPlanDraftFromDOM();
+    if (!draft.goal || !/^(🌿\s*)?(練習なし|練習休み|本日は練習休み|本日は休み|部活休み|OFF\b|オフ\b)/i.test(draft.goal.trim())) {
+      draft.goal = '🌿 本日は練習休み（OFF）';
+    }
+    draft.timetable = [];
+    renderView();
+    showToast('🌿 練習休み（OFF）モードに切り替えました', 'info');
+  });
+
+  document.getElementById('cp-fit-slots-btn')?.addEventListener('click', () => {
+    const draft = syncPlanDraftFromDOM();
+    draft.timetable = fitExistingSlotsToWindow(draft.timetable, draft.practice_start, draft.practice_end);
+    renderView();
+    showToast('⏱️ 各コマの時間を練習時間枠に合わせました', 'info');
+  });
 
   document.getElementById('cp-start')?.addEventListener('change', () => {
     const draft = syncPlanDraftFromDOM();
@@ -797,7 +965,7 @@ function bindCreatePlanEvents() {
     const draft = syncPlanDraftFromDOM();
     const last = draft.timetable[draft.timetable.length - 1];
     const MAX_MIN = 20 * 60;
-    const rawStartMin = timeToMin(last?.endTime || draft.practice_start || '15:20') || (15 * 60 + 20);
+    const rawStartMin = timeToMin(last?.endTime || draft.practice_start || '15:35') || (15 * 60 + 35);
     // すでに上限（20:00）に達している場合でも 07:00 に巻き戻らないよう安全にクランプ
     const safeStartMin = Math.min(MAX_MIN - 15, rawStartMin);
     const practiceEndMin = timeToMin(draft.practice_end || '17:00') || (17 * 60);
@@ -852,7 +1020,10 @@ function bindCreatePlanEvents() {
     const today = getTodayISO();
     const draft = syncPlanDraftFromDOM();
 
-    if (timeToMin(draft.practice_end) <= timeToMin(draft.practice_start)) {
+    const isOffSave = (!Array.isArray(draft.timetable) || draft.timetable.length === 0) &&
+      typeof isExplicitOffPlan === 'function' && isExplicitOffPlan(draft);
+
+    if (!isOffSave && timeToMin(draft.practice_end) <= timeToMin(draft.practice_start)) {
       showToast('全体練習の終了時刻は開始時刻より後に設定してください', 'warn');
       return;
     }
