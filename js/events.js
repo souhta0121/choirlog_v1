@@ -1,5 +1,6 @@
+/** ChoirLog Events & Stages Module */
 // ============================================================================
-// ChoirLog 機能モジュール：本番・ステージ予定 ＆ ステージ区分・曲順管理 [v16]
+// ChoirLog 機能モジュール：本番・ステージ予定 ＆ ステージ区分・曲順管理 [v17]
 // ============================================================================
 // 配置先：js/events.js
 // ・単一プログラム（コンクール等）と複数ステージ制（定期演奏会の1ステ・2ステ・アンコール等）の両対応
@@ -218,7 +219,7 @@ function renderEventsView() {
             ${ui.showPastEvents ? `▲ 終了した本番を閉じる（${past.length}件）` : `▼ 終了した本番を見る（${past.length}件）`}
           </button>
           ${ui.showPastEvents ? `<div class="space-y-2.5">${past.map(ev => renderEventCard(ev, true)).join('')}</div>` : ''}
-        </div>
+        </section>
       ` : ''}
     </div>
   `;
@@ -320,6 +321,7 @@ function syncEventDraftInputs() {
 function renderManageEventsView() {
   const events = getEventsList();
   const allSongs = sortSongsBySuite(db.songs || []);
+  const activePickerSongs = allSongs.filter(s => s.active !== false);
   const validIdSet = new Set(allSongs.map(s => s.id));
   const editingEv = ui.editingEventId ? events.find(e => e.id === ui.editingEventId) : null;
   const draft = ensureEventDraft();
@@ -340,13 +342,13 @@ function renderManageEventsView() {
 
   const assignedSet = new Set(draft.songIds);
   const selectedSongsFlat = draft.songIds.map(id => allSongs.find(s => s.id === id)).filter(Boolean);
-  const unassignedSongs = allSongs.filter(s => !assignedSet.has(s.id));
+  const unassignedSongs = activePickerSongs.filter(s => !assignedSet.has(s.id));
   // ステージ制のとき：他のステージに入っているが、現在の追加先ステージには入っていない曲（アンコール再掲などに利用可）
   const activeStageSongSet = new Set(activeStage ? activeStage.songIds : []);
   const reusableSongs = draft.useStages
-    ? allSongs.filter(s => assignedSet.has(s.id) && !activeStageSongSet.has(s.id))
+    ? activePickerSongs.filter(s => assignedSet.has(s.id) && !activeStageSongSet.has(s.id))
     : [];
-  const suites = getAllSuiteNames();
+  const suites = [...new Set(activePickerSongs.map(s => getSongAttrs(s.id).suiteName).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ja'));
 
   return `
     <div class="space-y-3.5 animate-fade">
@@ -392,7 +394,7 @@ function renderManageEventsView() {
                 </button>
               ` : `
                 <div class="flex items-center gap-1.5 flex-wrap">
-                  <button type="button" id="ev-enable-stages-btn" class="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-extrabold shadow-xs">
+                  <button type="button" id="ev-enable-stages-btn" class="px-2.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[10px] font-extrabold shadow-sm">
                     🗂️ ステージ区分を作る（1ステ・2ステ等）
                   </button>
                   <button type="button" id="ev-preset-concert-btn" class="px-2.5 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[10px] font-extrabold">
@@ -424,7 +426,7 @@ function renderManageEventsView() {
                     <div class="flex items-center justify-between gap-1.5 flex-wrap">
                       <div class="flex items-center gap-1.5">
                         <button type="button" data-pick-active-stg="${esc(st.id)}"
-                          class="ev-pick-stg-btn px-2.5 py-1 rounded-xl text-[10px] font-extrabold transition ${isTarget ? 'bg-indigo-600 text-white shadow-xs' : 'bg-slate-100 hover:bg-indigo-100 text-slate-700'}">
+                          class="ev-pick-stg-btn px-2.5 py-1 rounded-xl text-[10px] font-extrabold transition ${isTarget ? 'bg-indigo-600 text-white shadow-sm' : 'bg-slate-100 hover:bg-indigo-100 text-slate-700'}">
                           ${isTarget ? '🎯 曲の追加先（選択中）' : '＋ ここへ曲を追加する'}
                         </button>
                         <span class="text-[10px] font-bold text-slate-500">${stSongs.length}曲</span>
@@ -451,7 +453,7 @@ function renderManageEventsView() {
                         ${stSongs.map((s, idx) => {
                           const at = getSongAttrs(s.id);
                           return `
-                            <div class="p-2 rounded-xl bg-white border border-slate-200 flex items-center justify-between gap-1.5 shadow-xs">
+                            <div class="p-2 rounded-xl bg-white border border-slate-200 flex items-center justify-between gap-1.5 shadow-sm">
                               <div class="flex items-center gap-2 min-w-0 flex-1">
                                 <span class="w-5 h-5 rounded-lg bg-navy-900 text-white text-[10px] font-extrabold flex items-center justify-center shrink-0">${idx + 1}</span>
                                 <div class="min-w-0">
@@ -469,9 +471,9 @@ function renderManageEventsView() {
                                     `).join('')}
                                   </select>
                                 ` : ''}
-                                <button type="button" data-stg-song-up="${esc(st.id)}:${idx}" ${idx === 0 ? 'disabled' : ''} class="ev-stg-song-up w-6 h-6 rounded-lg border text-[10px] font-extrabold ${idx === 0 ? 'bg-slate-50 border-slate-100 text-slate-300' : 'bg-slate-100 hover:bg-indigo-100 border-slate-200 text-slate-700'}">▲</button>
-                                <button type="button" data-stg-song-down="${esc(st.id)}:${idx}" ${idx === stSongs.length - 1 ? 'disabled' : ''} class="ev-stg-song-down w-6 h-6 rounded-lg border text-[10px] font-extrabold ${idx === stSongs.length - 1 ? 'bg-slate-50 border-slate-100 text-slate-300' : 'bg-slate-100 hover:bg-indigo-100 border-slate-200 text-slate-700'}">▼</button>
-                                <button type="button" data-stg-song-rm="${esc(st.id)}:${esc(s.id)}" class="ev-stg-song-rm w-6 h-6 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 text-xs font-extrabold">×</button>
+                                <button type="button" data-stg-id="${esc(st.id)}" data-song-idx="${idx}" ${idx === 0 ? 'disabled' : ''} class="ev-stg-song-up w-6 h-6 rounded-lg border text-[10px] font-extrabold ${idx === 0 ? 'bg-slate-50 border-slate-100 text-slate-300' : 'bg-slate-100 hover:bg-indigo-100 border-slate-200 text-slate-700'}">▲</button>
+                                <button type="button" data-stg-id="${esc(st.id)}" data-song-idx="${idx}" ${idx === stSongs.length - 1 ? 'disabled' : ''} class="ev-stg-song-down w-6 h-6 rounded-lg border text-[10px] font-extrabold ${idx === stSongs.length - 1 ? 'bg-slate-50 border-slate-100 text-slate-300' : 'bg-slate-100 hover:bg-indigo-100 border-slate-200 text-slate-700'}">▼</button>
+                                <button type="button" data-stg-id="${esc(st.id)}" data-song-id="${esc(s.id)}" class="ev-stg-song-rm w-6 h-6 rounded-lg bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-600 text-xs font-extrabold">×</button>
                               </div>
                             </div>
                           `;
@@ -539,7 +541,7 @@ function renderManageEventsView() {
                   const active = activeStage && activeStage.id === st.id;
                   return `
                     <button type="button" data-pick-active-stg="${esc(st.id)}"
-                      class="ev-pick-stg-btn px-2.5 py-1 rounded-lg text-[10px] font-extrabold transition ${active ? 'bg-indigo-600 text-white shadow-xs' : 'bg-white hover:bg-indigo-100 text-slate-700 border border-indigo-200'}">
+                      class="ev-pick-stg-btn px-2.5 py-1 rounded-lg text-[10px] font-extrabold transition ${active ? 'bg-indigo-600 text-white shadow-sm' : 'bg-white hover:bg-indigo-100 text-slate-700 border border-indigo-200'}">
                       ${esc(st.label || `第${sIdx + 1}ステージ`)}（${st.songIds.length}）
                     </button>
                   `;
@@ -550,7 +552,7 @@ function renderManageEventsView() {
             ${suites.length ? `
               <div class="flex flex-wrap gap-1">
                 ${suites.map(sn => {
-                  const suiteSongIds = allSongs.filter(s => getSongAttrs(s.id).suiteName === sn).map(s => s.id);
+                  const suiteSongIds = activePickerSongs.filter(s => getSongAttrs(s.id).suiteName === sn).map(s => s.id);
                   const checkSet = draft.useStages ? activeStageSongSet : assignedSet;
                   const allAdded = suiteSongIds.every(id => checkSet.has(id));
                   if (allAdded) return '';
@@ -809,8 +811,8 @@ function bindManageEventsEvents() {
   // ステージ内の曲順移動・別ステージへの移動・除外
   document.querySelectorAll('.ev-stg-song-up').forEach(b => b.addEventListener('click', () => {
     const draft = syncEventDraftInputs();
-    const [stId, rawIdx] = String(b.dataset.stgSongUp || '').split(':');
-    const idx = Number(rawIdx);
+    const stId = b.dataset.stgId;
+    const idx = Number(b.dataset.songIdx);
     const st = draft.stages.find(x => x.id === stId);
     if (st && idx > 0 && idx < st.songIds.length) {
       [st.songIds[idx - 1], st.songIds[idx]] = [st.songIds[idx], st.songIds[idx - 1]];
@@ -820,8 +822,8 @@ function bindManageEventsEvents() {
 
   document.querySelectorAll('.ev-stg-song-down').forEach(b => b.addEventListener('click', () => {
     const draft = syncEventDraftInputs();
-    const [stId, rawIdx] = String(b.dataset.stgSongDown || '').split(':');
-    const idx = Number(rawIdx);
+    const stId = b.dataset.stgId;
+    const idx = Number(b.dataset.songIdx);
     const st = draft.stages.find(x => x.id === stId);
     if (st && idx >= 0 && idx < st.songIds.length - 1) {
       [st.songIds[idx], st.songIds[idx + 1]] = [st.songIds[idx + 1], st.songIds[idx]];
@@ -831,7 +833,8 @@ function bindManageEventsEvents() {
 
   document.querySelectorAll('.ev-stg-song-rm').forEach(b => b.addEventListener('click', () => {
     const draft = syncEventDraftInputs();
-    const [stId, songId] = String(b.dataset.stgSongRm || '').split(':');
+    const stId = b.dataset.stgId;
+    const songId = b.dataset.songId;
     const st = draft.stages.find(x => x.id === stId);
     if (st) {
       st.songIds = st.songIds.filter(id => id !== songId);
@@ -901,7 +904,7 @@ function bindManageEventsEvents() {
   document.querySelectorAll('.ev-add-suite-btn').forEach(b => b.addEventListener('click', () => {
     const draft = syncEventDraftInputs();
     const suiteName = b.dataset.addSuite;
-    const suiteSongs = sortSongsBySuite((db.songs || []).filter(s => getSongAttrs(s.id).suiteName === suiteName));
+    const suiteSongs = sortSongsBySuite(getActiveSongs().filter(s => getSongAttrs(s.id).suiteName === suiteName));
     if (draft.useStages) {
       const target = draft.stages.find(st => st.id === draft.activeStageId) || draft.stages[0];
       if (target) {
@@ -1043,3 +1046,4 @@ window.ChoirViews.manageEvents = {
   render: renderManageEventsView,
   bind: bindManageEventsEvents
 };
+// End of js/events.js
