@@ -1,5 +1,5 @@
 // ============================================================================
-// ChoirLog アプリシェル制御モジュール：画面ルーター / ドロワー / プロフィール / 認証 [v14]
+// ChoirLog アプリシェル制御モジュール：画面ルーター / ドロワー / プロフィール / 認証 [v15]
 // ============================================================================
 // 配置先：js/app.js（index.html の末尾で読み込み）
 // ============================================================================
@@ -323,24 +323,102 @@ function openProfileModal() {
       ` : ''}
     </div>
   `, root => {
-    // 1. 基本プロフィールの保存
+    // 1. 基本プロフィールの保存（自分の表示名・基本パート・期生・係）
     root.querySelector('#prof-edit-form')?.addEventListener('submit', async e => {
       e.preventDefault();
       if (!sb || !currentUser) return;
-      const nickname = root.querySelector('#pe-nick').value.trim() || profile.nickname;
+      const nickname = root.querySelector('#pe-nick')?.value.trim() || profile?.nickname || '部員';
       const patch = { nickname, updated_at: new Date().toISOString() };
       if (!isAdvisor()) {
-        patch.part = root.querySelector('#pe-part').value;
-        patch.cohort = Number(root.querySelector('#pe-cohort').value) || null;
-        patch.role = root.querySelector('#pe-role').value || profile.role || 'member';
+        patch.part = root.querySelector('#pe-part')?.value || '';
+        patch.cohort = Number(root.querySelector('#pe-cohort')?.value) || null;
+        patch.role = root.querySelector('#pe-role')?.value || profile?.role || 'member';
       }
       const saveBtn = root.querySelector('#pe-save-btn');
       if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = '保存中...'; }
-      const { error } = await sb.from('profiles').update(patch).eq('id', currentUser.id);
-    // 4. 顧問専用：部員のパスワード再設定 ＆ 期生リストの更新
+      try {
+        const { error } = await sb.from('profiles').update(patch).eq('id', currentUser.id);
+        if (error) {
+          showToast(`保存エラー：${error.message}`, 'error');
+          return;
+        }
+        profile = { ...(profile || {}), ...patch };
+        const meInMembers = (db.members || []).find(m => m.id === currentUser.id);
+        if (meInMembers) Object.assign(meInMembers, patch);
+        closeModal();
+        renderView();
+        showToast('✅ プロフィールを保存しました！', 'success');
+      } catch (err) {
+        showToast(`通信エラー：${err?.message || err}`, 'error');
+      } finally {
+        if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = '💾 プロフィールを保存する'; }
+      }
+    });
+
+    // 2. 自分のログインパスワード変更（折りたたみ開閉・👁️表示切替・更新処理）
+    const pwForm = root.querySelector('#pw-change-form');
+    const pwArrow = root.querySelector('#toggle-pw-arrow');
+    root.querySelector('#toggle-pw-box-btn')?.addEventListener('click', () => {
+      if (!pwForm) return;
+      const isHidden = pwForm.classList.toggle('hidden');
+      if (pwArrow) pwArrow.textContent = isHidden ? '▼' : '▲';
+    });
+
+    root.querySelectorAll('.modal-pw-eye').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const targetInput = root.querySelector(`#${btn.dataset.pwEye}`);
+        if (!targetInput) return;
+        targetInput.type = targetInput.type === 'password' ? 'text' : 'password';
+      });
+    });
+
+    const showPwMsg = (text, ok) => {
+      const msgEl = root.querySelector('#pw-change-msg');
+      if (!msgEl) return;
+      msgEl.textContent = text;
+      msgEl.className = `text-[11px] font-bold p-2.5 rounded-xl border ${ok ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-rose-50 border-rose-200 text-rose-700'}`;
+      msgEl.classList.remove('hidden');
+    };
+
+    pwForm?.addEventListener('submit', async e => {
+      e.preventDefault();
+      if (!sb) return;
+      const pw1El = root.querySelector('#pw-new1');
+      const pw2El = root.querySelector('#pw-new2');
+      const pw1 = pw1El?.value || '';
+      const pw2 = pw2El?.value || '';
+      if (pw1.length < 6) {
+        showPwMsg('新しいパスワードは6文字以上で入力してください', false);
+        return;
+      }
+      if (pw1 !== pw2) {
+        showPwMsg('確認用パスワードが一致しません。もう一度入力してください', false);
+        return;
+      }
+      const pwBtn = root.querySelector('#pw-save-btn');
+      if (pwBtn) { pwBtn.disabled = true; pwBtn.textContent = '更新中...'; }
+      try {
+        const { error } = await sb.auth.updateUser({ password: pw1 });
+        if (error) {
+          showPwMsg(`パスワード変更エラー：${error.message}`, false);
+          return;
+        }
+        if (pw1El) pw1El.value = '';
+        if (pw2El) pw2El.value = '';
+        showPwMsg('✅ パスワードを更新しました！次回から新しいパスワードでログインできます。', true);
+        showToast('🔑 ログインパスワードを変更しました！', 'success');
+      } catch (err) {
+        showPwMsg(`通信エラー：${err?.message || err}`, false);
+      } finally {
+        if (pwBtn) { pwBtn.disabled = false; pwBtn.textContent = '🔑 パスワードを更新する'; }
+      }
+    });
+
+    // 3. 顧問専用：部員のパスワード再設定 ＆ 期生リストの更新
     const memberPwBox = root.querySelector('#member-pw-mgr-box');
     const memberPwArrow = root.querySelector('#toggle-member-pw-arrow');
     root.querySelector('#toggle-member-pw-box-btn')?.addEventListener('click', () => {
+      if (!memberPwBox) return;
       const isHidden = memberPwBox.classList.toggle('hidden');
       if (memberPwArrow) memberPwArrow.textContent = isHidden ? '▼' : '▲';
     });
@@ -410,6 +488,7 @@ function openProfileModal() {
     const cohortBox = root.querySelector('#cohort-mgr-box');
     const cohortArrow = root.querySelector('#toggle-cohort-arrow');
     root.querySelector('#toggle-cohort-box-btn')?.addEventListener('click', () => {
+      if (!cohortBox) return;
       const isHidden = cohortBox.classList.toggle('hidden');
       if (cohortArrow) cohortArrow.textContent = isHidden ? '▼' : '▲';
     });
