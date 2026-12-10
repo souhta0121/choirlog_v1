@@ -90,7 +90,8 @@ function renderEventSongButtonHTML(s, idx) {
   const msList = Array.isArray(s.milestones) ? s.milestones : [];
   const doneMs = msList.filter(m => m.done).length;
   const myPart = (profile?.song_parts || {})[s.id] || '';
-  const partLabel = myPart === '__none__' ? '🚫 不参加' : (myPart ? `🎵 ${myPart}` : 'パート未選択');
+  const isArchived = s.active === false;
+  const partLabel = myPart === '__none__' ? '🚫 不参加' : (myPart ? `🎵 ${myPart}` : (isArchived ? 'パート記録なし' : 'パート未選択'));
   const attrs = getSongAttrs(s.id);
   const accLabel = formatAccompanimentLabel(attrs.accompaniment);
 
@@ -103,13 +104,14 @@ function renderEventSongButtonHTML(s, idx) {
           <p class="text-xs font-extrabold text-slate-900 truncate">${esc(s.title)}</p>
         </div>
         <div class="flex items-center gap-1 flex-wrap mt-1 pl-6">
+          ${isArchived ? '<span class="px-1.5 py-0.5 rounded-md bg-amber-100 text-amber-950 text-[9px] font-extrabold">🗂️ 過去履歴</span>' : ''}
           ${attrs.suiteName ? `<span class="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-900 text-[9px] font-extrabold">📚 ${esc(attrs.suiteName)}${attrs.suiteOrder ? ` #${attrs.suiteOrder}` : ''}</span>` : ''}
           ${accLabel ? `<span class="px-1.5 py-0.5 rounded-md bg-slate-200/80 text-slate-700 text-[9px] font-extrabold">${esc(accLabel)}</span>` : ''}
           ${!isNonSingingStaffProfile() ? `<span class="px-1.5 py-0.5 rounded-md ${myPart === '__none__' ? 'bg-slate-200 text-slate-600' : (myPart ? 'bg-violet-100 text-violet-900' : 'bg-amber-50 text-amber-800')} text-[9px] font-extrabold">${esc(partLabel)}</span>` : ''}
           ${msList.length ? `<span class="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-800 text-[9px] font-extrabold">🚩 目標 ${doneMs}/${msList.length}</span>` : ''}
         </div>
       </div>
-      <span class="text-xs font-extrabold text-indigo-600 shrink-0">曲詳細 ›</span>
+      <span class="text-xs font-extrabold text-indigo-600 shrink-0">${isArchived ? '履歴を見る ›' : '曲詳細 ›'}</span>
     </button>
   `;
 }
@@ -238,10 +240,15 @@ function renderEventsView() {
 
 function bindEventsEvents() {
   document.querySelectorAll('.open-song-from-ev-btn').forEach(b => b.addEventListener('click', () => {
-    ui.selectedSongId = b.dataset.openSongFromEv;
-    ui.tab = 'songs';
-    renderView();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    const sid = b.dataset.openSongFromEv;
+    if (typeof openSongDetailTab === 'function') {
+      openSongDetailTab(sid);
+    } else {
+      ui.selectedSongId = sid;
+      ui.tab = 'songs';
+      renderView();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   }));
 
   document.querySelectorAll('.ev-jump-edit-btn').forEach(b => b.addEventListener('click', () => {

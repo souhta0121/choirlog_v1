@@ -2252,18 +2252,14 @@ function normalizeTitleKey(t) {
     .replace(/[\s　・．.、,「」『』（）()\-〜~]/g, '');
 }
 
-/**
- * 書庫アイテムに対応する「現在練習中の曲（getActiveSongs）」があれば返す
- */
-function findActivePracticeSongForRepertoire(rep) {
-  const active = typeof getActiveSongs === 'function' ? getActiveSongs() : [];
-  if (!active.length || !rep?.title) return null;
+function findPracticeSongFromPool(rep, pool) {
+  if (!Array.isArray(pool) || !pool.length || !rep?.title) return null;
   const repFullKey = normalizeTitleKey(rep.title);
   const inferred = inferSongPrefillFromRepertoire(rep);
   const repShortKey = normalizeTitleKey(inferred.title);
   const repVoicing = String(rep.voicing || '');
 
-  const candidates = active.filter(s => {
+  const candidates = pool.filter(s => {
     const sk = normalizeTitleKey(s.title);
     if (!sk) return false;
     return sk === repFullKey || (repShortKey && sk === repShortKey);
@@ -2282,6 +2278,24 @@ function findActivePracticeSongForRepertoire(rep) {
     return true;
   });
   return matchedByVoicing || candidates[0];
+}
+
+/**
+ * 書庫アイテムに対応する「現在練習中の曲（getActiveSongs）」があれば返す
+ */
+function findActivePracticeSongForRepertoire(rep) {
+  const active = typeof getActiveSongs === 'function' ? getActiveSongs() : [];
+  return findPracticeSongFromPool(rep, active);
+}
+
+/**
+ * 書庫アイテムに対応する「過去に取り組んだ曲（getArchivedSongs）」があれば返す
+ */
+function findArchivedPracticeSongForRepertoire(rep) {
+  const archived = typeof getArchivedSongs === 'function'
+    ? getArchivedSongs()
+    : (db.songs || []).filter(s => s.active === false);
+  return findPracticeSongFromPool(rep, archived);
 }
 
 /**
@@ -2469,6 +2483,7 @@ function renderRepertoireResultsSectionHTML() {
         const hasPiano = /ピアノ|piano/i.test(vText);
         const pracAudio = String(it.practiceAudio || '').trim();
         const practiceSong = findActivePracticeSongForRepertoire(it);
+        const archivedSong = !practiceSong ? findArchivedPracticeSongForRepertoire(it) : null;
         const isPlayingThis = Boolean(ui.playingRepId && (ui.playingRepId === it.id || ui.playingRepId.startsWith(`${it.id}__`)));
 
         return `
@@ -2485,7 +2500,12 @@ function renderRepertoireResultsSectionHTML() {
                       class="rep-open-active-btn px-2 py-0.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-extrabold shadow-sm transition">
                       ✅ 練習中 ›
                     </button>
-                  ` : ''}
+                  ` : (archivedSong ? `
+                    <button type="button" data-rep-open-active="${esc(archivedSong.id)}"
+                      class="rep-open-active-btn px-2 py-0.5 rounded-lg bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950 text-[10px] font-extrabold transition">
+                      🗂️ 過去練習履歴 ›
+                    </button>
+                  ` : '')}
                 </div>
                 ${canEditRep ? `
                   <button type="button" data-rep-edit="${esc(it.id)}"
@@ -2539,20 +2559,27 @@ function renderRepertoireResultsSectionHTML() {
               ${renderRepertoireMediaBoxHTML(it)}
             </div>
 
-            <!-- カード下部アクション（練習中の曲への採用／移動） -->
-            ${(practiceSong || canAdoptSong) ? `
-              <div class="pt-2 border-t border-slate-100 flex items-center justify-end gap-2">
+            <!-- カード下部アクション（練習中の曲への採用／過去履歴への移動） -->
+            ${(practiceSong || archivedSong || canAdoptSong) ? `
+              <div class="pt-2 border-t border-slate-100 flex items-center justify-end gap-1.5 flex-wrap">
                 ${practiceSong ? `
                   <button type="button" data-rep-open-active="${esc(practiceSong.id)}"
                     class="rep-open-active-btn px-2.5 py-1 rounded-xl bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-900 text-[10px] font-extrabold transition">
                     🎼 この曲の練習・課題ページへ ›
                   </button>
-                ` : (canAdoptSong ? `
+                ` : ''}
+                ${archivedSong ? `
+                  <button type="button" data-rep-open-active="${esc(archivedSong.id)}"
+                    class="rep-open-active-btn px-2.5 py-1 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-950 text-[10px] font-extrabold transition">
+                    🗂️ 過去の目標・つぶやき履歴を見る ›
+                  </button>
+                ` : ''}
+                ${(!practiceSong && canAdoptSong) ? `
                   <button type="button" data-rep-adopt="${esc(it.id)}"
                     class="rep-adopt-btn px-2.5 py-1 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[10px] font-extrabold transition">
-                    ＋ 練習中の曲に採用
+                    ＋ ${archivedSong ? '新規の練習曲に採用' : '練習中の曲に採用'}
                   </button>
-                ` : '')}
+                ` : ''}
               </div>
             ` : ''}
           </article>
@@ -3361,10 +3388,15 @@ function bindRepertoireResultsEvents(scopeRoot) {
   }));
 
   scopeRoot.querySelectorAll('.rep-open-active-btn').forEach(b => b.addEventListener('click', () => {
-    ui.selectedSongId = b.dataset.repOpenActive || '';
-    ui.tab = 'songs';
-    renderView();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    const sid = b.dataset.repOpenActive || '';
+    if (typeof openSongDetailTab === 'function') {
+      openSongDetailTab(sid);
+    } else {
+      ui.selectedSongId = sid;
+      ui.tab = 'songs';
+      renderView();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   }));
 
   scopeRoot.querySelectorAll('.rep-adopt-btn').forEach(b => b.addEventListener('click', () => {

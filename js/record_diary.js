@@ -660,6 +660,9 @@ function bindRecordEvents() {
 function renderVoicesView() {
   const memos = db.memos || [];
   const songs = db.songs || [];
+  const activeSearchSongs = songs.filter(s => s.active !== false);
+  const archivedSearchSongs = songs.filter(s => s.active === false);
+  const selectedSearchSong = ui.searchSongId ? songs.find(s => s.id === ui.searchSongId) : null;
   const hasBasicPart = Boolean(profile?.part && PARTS.includes(profile.part));
   const myMainPart = hasBasicPart ? profile.part : '';
   const partTabLabel = (!isNonSingingStaffProfile() && hasBasicPart) ? myMainPart.slice(0, 3) : 'パート';
@@ -826,6 +829,9 @@ function bindVoicesEvents() {
  */
 function renderArchiveSearchResultsHTML() {
   const songs = db.songs || [];
+  const activeSearchSongs = songs.filter(s => s.active !== false);
+  const archivedSearchSongs = songs.filter(s => s.active === false);
+  const selectedSearchSong = ui.searchSongId ? songs.find(s => s.id === ui.searchSongId) : null;
   const q = (ui.searchQuery || '').trim().toLowerCase();
 
   const searchResults = (db.memos || []).filter(m => {
@@ -858,28 +864,38 @@ function renderArchiveSearchResultsHTML() {
     <p class="px-1 text-[11px] font-extrabold text-slate-500">${esc(countLabel)}</p>
     <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 items-start">
       ${shown.length ? shown.map(m => {
-        const st = songs.find(s => s.id === m.song_id)?.title || '';
+        const songObj = songs.find(s => s.id === m.song_id) || null;
+        const st = songObj?.title || '';
+        const isArchivedSong = Boolean(songObj && songObj.active === false);
         const isEx = m.kind === 'exercise' || m.scope === 'exercise';
         const canDel = canDeleteMemo(m);
         const isPlayingThis = ui.playingMemoId === m.id;
+        const pracIso = String(m.practice_date || '').slice(0, 10);
         return `
           <article class="${isPlayingThis ? 'md:col-span-2 ' : ''}p-3.5 md:p-4 rounded-3xl bg-white border border-slate-200 space-y-1.5">
             <div class="flex items-center justify-between gap-2 flex-wrap text-[10px]">
               <div class="flex items-center gap-1.5 flex-wrap">
-                <span class="px-2 py-0.5 rounded bg-slate-800 text-white font-extrabold">${formatShortDate(m.practice_date)}</span>
+                ${/^\d{4}-\d{2}-\d{2}$/.test(pracIso) ? `
+                  <button type="button" data-arch-jump-date="${esc(pracIso)}"
+                    class="arch-jump-date-btn px-2 py-0.5 rounded bg-slate-800 hover:bg-navy-900 text-white font-extrabold transition"
+                    title="この日の練習日誌を開く">
+                    📅 ${formatShortDate(pracIso)} ›
+                  </button>
+                ` : `<span class="px-2 py-0.5 rounded bg-slate-800 text-white font-extrabold">${formatShortDate(m.practice_date)}</span>`}
                 ${isEx
                   ? '<span class="px-2 py-0.5 rounded bg-emerald-100 text-emerald-900 font-extrabold">🤸 体操・発声</span>'
-                  : `${st ? `<span class="px-2 py-0.5 rounded bg-indigo-50 text-indigo-800 font-extrabold">${esc(st)}</span>` : ''}
+                  : `${st ? `<button type="button" data-arch-jump-song="${esc(m.song_id)}" class="arch-jump-song-btn px-2 py-0.5 rounded ${isArchivedSong ? 'bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-950' : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-800'} font-extrabold transition">${isArchivedSong ? '🗂️ ' : '🎼 '}${esc(st)} ›</button>` : ''}
                      <span class="px-2 py-0.5 rounded bg-amber-100 text-amber-950 font-extrabold">${esc(parseMeasureInfo(m.section).badge)}</span>`}
                 ${m.scope === 'part' && m.target_part ? `<span class="px-1.5 py-0.5 rounded bg-violet-50 text-violet-800 font-extrabold">${esc(m.target_part)}</span>` : ''}
                 ${m.scope === 'personal' ? '<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-extrabold">🔒 個人メモ</span>' : ''}
+                ${m.status === 'cleared' ? '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-extrabold">✓ 解決済</span>' : ''}
               </div>
               <div class="flex items-center gap-1.5">
                 <span class="text-slate-400">${esc(m.author_name)}</span>
                 ${canDel ? `<button type="button" data-del-memo="${esc(m.id)}" class="del-memo-btn px-1.5 py-0.5 rounded-lg text-[10px] font-extrabold text-rose-500 hover:bg-rose-50">削除</button>` : ''}
               </div>
             </div>
-            <p class="text-xs font-bold text-slate-900 leading-relaxed whitespace-pre-wrap break-words ${m.status === 'cleared' ? 'line-through text-slate-500' : ''}">${esc(m.summary || m.raw_text)}</p>
+            <p class="text-xs font-bold text-slate-900 leading-relaxed whitespace-pre-wrap break-words">${esc(m.summary || m.raw_text)}</p>
             ${renderMediaPlayerHTML(m)}
           </article>
         `;
@@ -908,6 +924,9 @@ function renderDiaryAndSearchView() {
     (m.scope !== 'personal' || m.author_id === currentUser?.id)
   );
   const songs = db.songs || [];
+  const activeSearchSongs = songs.filter(s => s.active !== false);
+  const archivedSearchSongs = songs.filter(s => s.active === false);
+  const selectedSearchSong = ui.searchSongId ? songs.find(s => s.id === ui.searchSongId) : null;
 
   const durText = (!isOffTarget && dp.practice_start && dp.practice_end) ? formatDur(dp.practice_start, dp.practice_end) : '';
   const absenceCardHtml = typeof renderDateAbsenceSummaryCard === 'function'
@@ -930,8 +949,15 @@ function renderDiaryAndSearchView() {
               <button type="button" id="arch-clear-q" class="${ui.searchQuery ? '' : 'hidden '}absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-slate-200 text-slate-600 text-xs font-bold">×</button>
             </div>
             <select id="arch-song" class="px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
-              <option value="">🎼 すべての曲</option>
-              ${songs.map(s => `<option value="${esc(s.id)}" ${ui.searchSongId === s.id ? 'selected' : ''}>${esc(s.title)}</option>`).join('')}
+              <option value="">🎼 すべての曲（過去の曲を含む）</option>
+              ${archivedSearchSongs.length ? `
+                <optgroup label="🔥 現在取り組み中の曲">
+                  ${activeSearchSongs.map(s => `<option value="${esc(s.id)}" ${ui.searchSongId === s.id ? 'selected' : ''}>${esc(s.title)}</option>`).join('')}
+                </optgroup>
+                <optgroup label="🗂️ 過去に取り組んだ曲（履歴）">
+                  ${archivedSearchSongs.map(s => `<option value="${esc(s.id)}" ${ui.searchSongId === s.id ? 'selected' : ''}>🗂️ ${esc(s.title)}</option>`).join('')}
+                </optgroup>
+              ` : songs.map(s => `<option value="${esc(s.id)}" ${ui.searchSongId === s.id ? 'selected' : ''}>${esc(s.title)}</option>`).join('')}
             </select>
             <select id="arch-part" class="px-2.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
               <option value="">🎵 すべての対象</option>
@@ -940,9 +966,17 @@ function renderDiaryAndSearchView() {
               <option value="__exercise__" ${ui.searchPart === '__exercise__' ? 'selected' : ''}>🤸 体操・発声</option>
             </select>
           </div>
-          <div class="flex items-center justify-between gap-2 text-[11px] font-bold text-slate-600 pt-0.5">
-            <label class="flex items-center gap-1.5 cursor-pointer"><input id="arch-media" type="checkbox" ${ui.searchOnlyMedia ? 'checked' : ''}> 🎙️ 録音・動画ありのみ</label>
-            <label class="flex items-center gap-1.5 cursor-pointer"><input id="arch-cleared" type="checkbox" ${ui.searchShowCleared ? 'checked' : ''}> クリア済も含む</label>
+          <div class="flex items-center justify-between gap-2 flex-wrap text-[11px] font-bold text-slate-600 pt-0.5">
+            <div class="flex items-center gap-3 flex-wrap">
+              <label class="flex items-center gap-1.5 cursor-pointer"><input id="arch-media" type="checkbox" ${ui.searchOnlyMedia ? 'checked' : ''}> 🎙️ 録音・動画ありのみ</label>
+              <label class="flex items-center gap-1.5 cursor-pointer"><input id="arch-cleared" type="checkbox" ${ui.searchShowCleared ? 'checked' : ''}> ✓ 解決済の履歴も含む</label>
+            </div>
+            ${selectedSearchSong ? `
+              <button type="button" id="arch-open-song-detail-btn"
+                class="px-3 py-1 rounded-xl ${selectedSearchSong.active === false ? 'bg-amber-100 hover:bg-amber-200 border border-amber-300 text-amber-950' : 'bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800'} text-[11px] font-extrabold transition">
+                ${selectedSearchSong.active === false ? '🗂️' : '🎼'} 『${esc(selectedSearchSong.title)}』のマイルストーン・履歴ページへ ›
+              </button>
+            ` : ''}
           </div>
         </section>
 
@@ -1022,11 +1056,18 @@ function renderDiaryAndSearchView() {
 
             <section class="space-y-2">
               <h3 class="px-1 text-xs font-extrabold text-slate-700">💭 この日のつぶやき・録音（${dayMemos.length}件）</h3>
-              ${dayMemos.length ? dayMemos.map(m => `
+              ${dayMemos.length ? dayMemos.map(m => {
+                const sObj = songs.find(s => s.id === m.song_id) || null;
+                return `
                 <article class="p-3.5 md:p-4 rounded-3xl bg-white border border-slate-200 space-y-1.5">
                   <div class="flex items-center justify-between gap-2 flex-wrap text-[10px]">
                     <div class="flex items-center gap-1.5 flex-wrap">
-                      <span class="font-extrabold text-indigo-800">${esc(songs.find(s => s.id === m.song_id)?.title || (m.kind === 'exercise' ? '🤸 体操・発声' : '全体'))} ${m.section ? `(${esc(m.section)})` : ''}</span>
+                      ${sObj ? `
+                        <button type="button" data-diary-jump-song="${esc(sObj.id)}"
+                          class="diary-jump-song-btn font-extrabold text-indigo-700 hover:underline text-left">
+                          ${sObj.active === false ? '🗂️ ' : '🎼 '}${esc(sObj.title)}${m.section ? ` (${esc(m.section)})` : ''} ›
+                        </button>
+                      ` : `<span class="font-extrabold text-indigo-800">${esc(m.kind === 'exercise' ? '🤸 体操・発声' : '全体')}${m.section ? ` (${esc(m.section)})` : ''}</span>`}
                       ${m.scope === 'personal' ? '<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-extrabold">🔒 個人メモ</span>' : ''}
                     </div>
                     <span class="text-slate-400">${esc(m.author_name)}</span>
@@ -1034,7 +1075,8 @@ function renderDiaryAndSearchView() {
                   <p class="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap break-words">${esc(m.summary || m.raw_text)}</p>
                   ${renderMediaPlayerHTML(m)}
                 </article>
-              `).join('') : '<p class="text-center text-xs text-slate-400 py-6 bg-white rounded-3xl border border-slate-200">この日のつぶやきはありません</p>'}
+                `;
+              }).join('') : '<p class="text-center text-xs text-slate-400 py-6 bg-white rounded-3xl border border-slate-200">この日のつぶやきはありません</p>'}
             </section>
           </div>
         </div>
@@ -1050,6 +1092,26 @@ function bindArchiveResultActions(container) {
     ui.playingMemoId = ui.playingMemoId === id ? '' : id;
     container.innerHTML = renderArchiveSearchResultsHTML();
     bindArchiveResultActions(container);
+  }));
+  container.querySelectorAll('.arch-jump-date-btn').forEach(b => b.addEventListener('click', () => {
+    const d = b.dataset.archJumpDate || '';
+    if (!d) return;
+    ui.diaryDate = d;
+    ui.diarySubTab = 'diary';
+    renderView();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }));
+  container.querySelectorAll('.arch-jump-song-btn').forEach(b => b.addEventListener('click', () => {
+    const sid = b.dataset.archJumpSong || '';
+    if (!sid) return;
+    if (typeof openSongDetailTab === 'function') {
+      openSongDetailTab(sid);
+    } else {
+      ui.selectedSongId = sid;
+      ui.tab = 'songs';
+      renderView();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   }));
   bindDeleteMemoButtons(container);
 }
@@ -1092,7 +1154,28 @@ async function ensureDiaryDateLoaded(dateIso) {
 function bindDiaryAndSearchEvents() {
   if (ui.diarySubTab !== 'search') {
     ensureDiaryDateLoaded(ui.diaryDate || getTodayISO());
+  } else if (typeof ensureAllArchiveMemosLoaded === 'function') {
+    ensureAllArchiveMemosLoaded().then(added => {
+      if (added && ui.tab === 'diary' && ui.diarySubTab === 'search') {
+        const wrap = document.getElementById('arch-results-wrap');
+        if (wrap) {
+          wrap.innerHTML = renderArchiveSearchResultsHTML();
+          bindArchiveResultActions(wrap);
+        }
+      }
+    });
   }
+
+  document.getElementById('arch-open-song-detail-btn')?.addEventListener('click', () => {
+    if (!ui.searchSongId) return;
+    if (typeof openSongDetailTab === 'function') {
+      openSongDetailTab(ui.searchSongId);
+    } else {
+      ui.selectedSongId = ui.searchSongId;
+      ui.tab = 'songs';
+      renderView();
+    }
+  });
 
   document.querySelectorAll('.diary-sub-btn').forEach(b => b.addEventListener('click', () => {
     ui.diarySubTab = b.dataset.diarySub;
@@ -1160,6 +1243,11 @@ function bindDiaryAndSearchEvents() {
       const id = b.dataset.togglePlay;
       ui.playingMemoId = ui.playingMemoId === id ? '' : id;
       renderView();
+    }));
+    document.querySelectorAll('.diary-jump-song-btn').forEach(b => b.addEventListener('click', () => {
+      const sid = b.dataset.diaryJumpSong || '';
+      if (!sid) return;
+      if (typeof openSongDetailTab === 'function') openSongDetailTab(sid);
     }));
   }
 

@@ -87,6 +87,8 @@ const db = {
   catalog: [],
   catalogFromDb: false,
   fetchedDiaryDates: {},
+  fetchedSongMemoIds: {},
+  allMemosLoaded: false,
   memos: [],
   advisorMessages: [],
   internalMemos: {},
@@ -137,8 +139,11 @@ const ui = {
   selectedEventId: '',
   showPastEvents: false,
   selectedSongId: '',
+  songListScope: 'active',
   songSortMode: 'suite',
   songIssueFilter: 'all_view',
+  songIssueSort: 'measure',
+  songIssueStatus: 'all',
   editingEventId: '',
   evDraft: null,
   createExerciseSubTab: 'edit',
@@ -201,6 +206,8 @@ function resetSessionState() {
   db.catalog = [];
   db.catalogFromDb = false;
   db.fetchedDiaryDates = {};
+  db.fetchedSongMemoIds = {};
+  db.allMemosLoaded = false;
   db.memos = [];
   db.advisorMessages = [];
   db.internalMemos = {};
@@ -247,7 +254,11 @@ function resetSessionState() {
   ui.selectedEventId = '';
   ui.showPastEvents = false;
   ui.selectedSongId = '';
+  ui.songListScope = 'active';
+  ui.songSortMode = 'suite';
   ui.songIssueFilter = 'all_view';
+  ui.songIssueSort = 'measure';
+  ui.songIssueStatus = 'all';
   ui.createExerciseSubTab = 'edit';
   ui.createPartTarget = 'ソプラノ';
   ui.absenceFilter = 'upcoming';
@@ -387,7 +398,9 @@ async function loadAllData() {
     db.catalogFromDb = Boolean(catRes.data && catRes.data.length);
     db.catalog = db.catalogFromDb ? catRes.data : DEFAULT_CATALOG.map(c => ({ ...c }));
     db.fetchedDiaryDates = {};
+    db.fetchedSongMemoIds = {};
     db.memos = memosRes.data || [];
+    db.allMemosLoaded = db.memos.length < 300;
     db.advisorMessages = advRes.data || [];
 
     db.internalMemos = {};
@@ -765,6 +778,89 @@ function buildMinuteOptions(selected) {
 // ----------------------------------------------------------------------------
 function getActiveSongs() {
   return (db.songs || []).filter(s => s.active !== false);
+}
+
+function getArchivedSongs() {
+  return (db.songs || []).filter(s => s.active === false);
+}
+
+/**
+ * 曲詳細・履歴ページへ安全に遷移する（過去の非表示曲の場合は自動で履歴タブに切り替えて開く）
+ */
+function openSongDetailTab(songId) {
+  if (!songId) return;
+  const target = (db.songs || []).find(s => s.id === songId);
+  ui.selectedSongId = songId;
+  ui.songIssueFilter = 'all_view';
+  if (target) {
+    if (target.active === false && ui.songListScope === 'active') {
+      ui.songListScope = 'archived';
+    } else if (target.active !== false && ui.songListScope === 'archived') {
+      ui.songListScope = 'active';
+    }
+  }
+  ui.tab = 'songs';
+  if (typeof renderView === 'function') renderView();
+  if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+}
+
+/**
+ * 初期ロード枠（直近300件）より過去の曲別つぶやき・録音をオンデマンドで全件取得してマージする
+ */
+async function ensureSongMemosLoaded(songId) {
+  if (!sb || !songId || db.allMemosLoaded) return false;
+  db.fetchedSongMemoIds = db.fetchedSongMemoIds || {};
+  if (db.fetchedSongMemoIds[songId]) return false;
+  db.fetchedSongMemoIds[songId] = true;
+  try {
+    const { data, error } = await sb
+      .from('memos')
+      .select('*')
+      .eq('song_id', songId)
+      .order('created_at', { ascending: false })
+      .limit(1500);
+    if (error || !Array.isArray(data) || !data.length) return false;
+    const known = new Set((db.memos || []).map(m => m.id));
+    const added = data.filter(m => m && !known.has(m.id));
+    if (!added.length) return false;
+    db.memos = [...(db.memos || []), ...added].sort((a, b) =>
+      String(b.created_at || b.practice_date || '').localeCompare(String(a.created_at || a.practice_date || ''))
+    );
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
+/**
+ * 過去つぶやき・録音アーカイブ検索を開いた際、直近300件より古い履歴も一括補完する
+ */
+async function ensureAllArchiveMemosLoaded() {
+  if (!sb || db.allMemosLoaded) return false;
+  db.allMemosLoaded = true;
+  try {
+    const { data, error } = await sb
+      .from('memos')
+      .select('*')
+      .order('created_at', { ascending: false })
+      .limit(2000);
+    if (error || !Array.isArray(data)) {
+      db.allMemosLoaded = false;
+      return false;
+    }
+    const known = new Set((db.memos || []).map(m => m.id));
+    const added = data.filter(m => m && !known.has(m.id));
+    if (!added.length) return false;
+    db.memos = [...(db.memos || []), ...added].sort((a, b) =>
+      String(b.created_at || b.practice_date || '').localeCompare(String(a.created_at || a.practice_date || ''))
+    );
+    return true;
+  } catch (_) {
+    db.allMemosLoaded = false;
+    return false;
+  }
 }
 
 function getSongAttrs(songId) {
