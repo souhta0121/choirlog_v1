@@ -1,5 +1,6 @@
+/** ChoirLog Songs, Milestones & Part Roster Module */
 // ============================================================================
-// ChoirLog 機能モジュール：曲・マイルストーン / 組曲整理 / パート割 / 曲管理 [v16]
+// ChoirLog 機能モジュール：曲・マイルストーン / 組曲整理 / パート割 / 曲管理 [v17]
 // ============================================================================
 // 配置先：js/songs_events.js（※本番予定・ステージ区分管理は js/events.js へ分離済み）
 // ============================================================================
@@ -344,6 +345,7 @@ function renderSongsView() {
         <div class="space-y-2">
           ${shownIssues.length ? shownIssues.map(m => {
             const isCleared = m.status === 'cleared';
+            const canToggle = typeof canManageMemo === 'function' ? canManageMemo(m) : canEditPartPlan();
             return `
               <div class="p-3 rounded-2xl border ${isCleared ? 'bg-slate-50 border-slate-200 opacity-60' : 'bg-slate-50/70 border-slate-200'} space-y-1.5">
                 <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -353,7 +355,9 @@ function renderSongsView() {
                   </div>
                   <div class="flex items-center gap-1.5">
                     <span class="text-[10px] text-slate-400">${esc(m.author_name)}・${formatShortDate(m.practice_date)}</span>
-                    <button type="button" data-song-clear-memo="${esc(m.id)}" class="song-clear-memo-btn px-2 py-0.5 rounded-lg text-[9px] font-extrabold ${isCleared ? 'bg-slate-200 text-slate-600' : 'bg-emerald-100 text-emerald-800'}">${isCleared ? '戻す' : '✓解決'}</button>
+                    ${canToggle
+                      ? `<button type="button" data-song-clear-memo="${esc(m.id)}" class="song-clear-memo-btn px-2 py-0.5 rounded-lg text-[9px] font-extrabold ${isCleared ? 'bg-slate-200 text-slate-600' : 'bg-emerald-100 text-emerald-800'}">${isCleared ? '戻す' : '✓解決'}</button>`
+                      : (isCleared ? '<span class="px-2 py-0.5 rounded-lg bg-slate-200 text-slate-600 text-[9px] font-extrabold">解決済</span>' : '')}
                   </div>
                 </div>
                 <p class="text-xs font-bold text-slate-800 leading-relaxed ${isCleared ? 'line-through' : ''}">${esc(m.summary || m.raw_text)}</p>
@@ -515,7 +519,7 @@ function openPartRosterModal(song) {
 
       <div class="space-y-2.5">
         ${grouped.map(g => {
-          const colsCls = g.subParts.length >= 3 ? 'grid-cols-3' : (g.subParts.length === 2 ? 'grid-cols-2' : 'grid-cols-1');
+          const colsCls = g.subParts.length >= 3 ? 'grid-cols-2 sm:grid-cols-3' : (g.subParts.length === 2 ? 'grid-cols-2' : 'grid-cols-1');
           const groupTotal = g.subParts.reduce((sum, pt) => sum + members.filter(m => (m.song_parts || {})[song.id] === pt).length, 0);
           return `
             <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
@@ -1069,3 +1073,4 @@ window.ChoirViews.songs = {
   render: renderSongsView,
   bind: bindSongsEvents
 };
+// End of js/songs_events.js
