@@ -1,48 +1,43 @@
 name: ChoirLog Supabase Keep-Alive
 
 on:
-
-3日おき（日本時間 08:20頃）に自動実行し、7日間無アクセスによるDB一時停止を防止
-
-schedule:
-- cron: '20 23 */3 * *'
-
-GitHubの「Actions」タブから手動でいつでも動作テスト可能
-
-workflow_dispatch:
+  # 3日おき（日本時間 08:20頃）に自動実行し、7日間無アクセスによるDB一時停止を防止
+  schedule:
+    - cron: '20 23 */3 * *'
+  # GitHubの「Actions」タブから手動でいつでも動作テスト可能
+  workflow_dispatch:
 
 jobs:
-ping-supabase:
-runs-on: ubuntu-latest
-timeout-minutes: 3
-env:
-SUPABASE_URL: ${{ secrets.SUPABASE_URL || 'https://vwjwrdavreykrfazbpsr.supabase.co' }}
-SUPABASE_KEY: ${{ secrets.SUPABASE_ANON_KEY || 'sb_publishable_IFuMIHrWlZs7UivVAypQhA_-UjJhnoo' }}
+  ping-supabase:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      SUPABASE_URL: ${{ secrets.SUPABASE_URL || 'https://vwjwrdavreykrfazbpsr.supabase.co' }}
+      SUPABASE_KEY: ${{ secrets.SUPABASE_ANON_KEY || 'sb_publishable_IFuMIHrWlZs7UivVAypQhA_-UjJhnoo' }}
+    steps:
+      - name: Ping ChoirLog Supabase RPC (ping_choirlog)
+        shell: bash
+        run: |
+          set -e
+          ENDPOINT="${SUPABASE_URL%/}/rest/v1/rpc/ping_choirlog"
+          echo "Pinging ${ENDPOINT} ..."
 
-steps:
-  - name: Ping ChoirLog Supabase RPC (ping_choirlog)
-    shell: bash
-    run: |
-      set -e
-      ENDPOINT="${SUPABASE_URL%/}/rest/v1/rpc/ping_choirlog"
-      echo "Pinging ${ENDPOINT} ..."
+          AUTH_ARGS=(-H "apikey: ${SUPABASE_KEY}" -H "Content-Type: application/json")
+          if [[ "${SUPABASE_KEY}" == eyJ* ]]; then
+            AUTH_ARGS+=(-H "Authorization: Bearer ${SUPABASE_KEY}")
+          fi
 
-      AUTH_ARGS=(-H "apikey: ${SUPABASE_KEY}" -H "Content-Type: application/json")
-      if [[ "${SUPABASE_KEY}" == eyJ* ]]; then
-        AUTH_ARGS+=(-H "Authorization: Bearer ${SUPABASE_KEY}")
-      fi
+          HTTP_STATUS=$(curl -sS -o /tmp/ping_res.json -w "%{http_code}" \
+            -X POST "${ENDPOINT}" \
+            "${AUTH_ARGS[@]}" \
+            -d '{}')
 
-      HTTP_STATUS=$(curl -sS -o /tmp/ping_res.json -w "%{http_code}" \
-        -X POST "${ENDPOINT}" \
-        "${AUTH_ARGS[@]}" \
-        -d '{}')
+          echo "HTTP Status: ${HTTP_STATUS}"
+          cat /tmp/ping_res.json
+          echo ""
 
-      echo "HTTP Status: ${HTTP_STATUS}"
-      cat /tmp/ping_res.json
-      echo ""
-
-      if [ "${HTTP_STATUS}" -lt 200 ] \vert{}\vert{} [ "${HTTP_STATUS}" -ge 300 ]; then
-        echo "::error::Supabase Keep-Alive ping failed with HTTP ${HTTP_STATUS}"
-        exit 1
-      fi
-      echo "✅ Supabase Keep-Alive succeeded!"
+          if [ "${HTTP_STATUS}" -lt 200 ] || [ "${HTTP_STATUS}" -ge 300 ]; then
+            echo "::error::Supabase Keep-Alive ping failed with HTTP ${HTTP_STATUS}"
+            exit 1
+          fi
+          echo "✅ Supabase Keep-Alive succeeded!"
