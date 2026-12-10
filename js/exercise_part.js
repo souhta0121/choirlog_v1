@@ -1,5 +1,6 @@
+/** ChoirLog Exercise & Part Practice Module */
 // ============================================================================
-// ChoirLog 機能モジュール：今日の発声作成（ライブラリタブ直結）＆ パート練習作成 [v12]
+// ChoirLog 機能モジュール：今日の発声作成（ライブラリタブ直結）＆ パート練習作成 [v17]
 // ============================================================================
 // 配置先：js/exercise_part.js
 // ============================================================================
@@ -249,7 +250,9 @@ function bindCreateExerciseEvents() {
   document.getElementById('cex-form')?.addEventListener('submit', async e => {
     e.preventDefault();
     if (!sb) return;
+    const mode = e.submitter?.dataset?.cexmode || cexMode || 'draft';
     const today = getTodayISO();
+    const existingEx = getTodayExercise();
     const catalog = db.catalog.length ? db.catalog : DEFAULT_CATALOG;
     const items = Array.from(document.querySelectorAll('.cex-card')).map(card => {
       const minNum = parseInt(card.querySelector('.cex-min').value || '5', 10);
@@ -263,16 +266,23 @@ function bindCreateExerciseEvents() {
     });
     const row = {
       date: today,
-      status: cexMode,
+      status: mode,
       updated_by: profile?.nickname || '発声担当',
       items,
+      advisor_comment: existingEx.advisor_comment || '',
       updated_at: new Date().toISOString()
     };
-    const { error } = await sb.from('exercises').upsert(row);
-    if (error) { showToast(error.message, 'error'); return; }
-    db.exercises[today] = row;
-    renderView();
-    showToast('✅ 発声・体操メニューを保存しました！', 'success');
+    const btns = document.querySelectorAll('.cex-sub-btn');
+    btns.forEach(b => { b.disabled = true; });
+    try {
+      const { error } = await sb.from('exercises').upsert(row);
+      if (error) { showToast(error.message, 'error'); return; }
+      db.exercises[today] = row;
+      renderView();
+      showToast(mode === 'approved' ? '✅ 発声・体操メニューを公開しました！' : (mode === 'pending' ? '📨 顧問へ発声メニューを申請しました！' : '💾 発声メニューの下書きを保存しました'), 'success');
+    } finally {
+      btns.forEach(b => { b.disabled = false; });
+    }
   });
 }
 
@@ -379,4 +389,5 @@ window.ChoirViews.createPart = {
   render: renderCreatePartView,
   bind: bindCreatePartEvents
 };
-// --- End of exercise_part.js ---
+// ============================================================================
+// End of js/exercise_part.js
