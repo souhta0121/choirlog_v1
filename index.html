@@ -396,54 +396,223 @@
     }
 
     function openProfileModal() {
+      const emailText = currentUser?.email || '未取得';
+      const cohortList = [...new Set([...(db.cohorts || [7, 8, 9, 10]), ...(profile?.cohort ? [Number(profile.cohort)] : [])])].sort((a, b) => a - b);
+
       openModal(`
         <div class="space-y-3">
           <div class="flex items-center justify-between">
-            <h2 class="text-sm font-extrabold text-slate-900">👤 プロフィール設定</h2>
-            <button type="button" data-close-modal="1" class="w-8 h-8 rounded-full bg-slate-100 font-bold">×</button>
+            <h2 class="text-sm font-extrabold text-slate-900">👤 プロフィール・アカウント設定</h2>
+            <button type="button" data-close-modal="1" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 font-bold">×</button>
           </div>
+
+          <!-- ログイン中アカウント情報 -->
+          <div class="p-2.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <p class="text-[10px] font-bold text-slate-400">ログイン中のアカウント</p>
+              <p class="text-xs font-extrabold text-slate-700 truncate">${esc(emailText)}</p>
+            </div>
+            <span class="px-2 py-0.5 rounded-lg bg-indigo-50 border border-indigo-200 text-indigo-800 text-[10px] font-extrabold shrink-0">
+              ${esc(getRoleLabel(profile?.role))}
+            </span>
+          </div>
+
+          <!-- 基本プロフィール編集 -->
           <form id="prof-edit-form" class="space-y-2.5">
             <div>
-              <label class="block text-[10px] font-extrabold text-slate-600 mb-1">表示名</label>
-              <input id="pe-nick" type="text" required maxlength="16" value="${esc(profile?.nickname || '')}" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
+              <label class="block text-[10px] font-extrabold text-slate-600 mb-1">表示名（ニックネーム）</label>
+              <input id="pe-nick" type="text" required maxlength="16" value="${esc(profile?.nickname || '')}"
+                class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
             </div>
             ${!isAdvisor() ? `
               <div class="grid grid-cols-2 gap-2">
                 <div>
                   <label class="block text-[10px] font-extrabold text-slate-600 mb-1">基本パート</label>
                   <select id="pe-part" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
+                    <option value="" ${!profile?.part ? 'selected' : ''}>未設定</option>
                     ${PARTS.map(pt => `<option value="${pt}" ${profile?.part === pt ? 'selected' : ''}>${pt}</option>`).join('')}
                   </select>
                 </div>
                 <div>
                   <label class="block text-[10px] font-extrabold text-slate-600 mb-1">期生</label>
                   <select id="pe-cohort" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
-                    ${db.cohorts.map(c => `<option value="${c}" ${Number(profile?.cohort) === Number(c) ? 'selected' : ''}>${c}期生</option>`).join('')}
+                    ${cohortList.map(c => `<option value="${c}" ${Number(profile?.cohort) === Number(c) ? 'selected' : ''}>${c}期生</option>`).join('')}
                   </select>
                 </div>
               </div>
+              <div>
+                <label class="block text-[10px] font-extrabold text-slate-600 mb-1">役割・係（代交代・担当変更時もここから変更OK）</label>
+                <select id="pe-role" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
+                  <option value="member" ${profile?.role === 'member' ? 'selected' : ''}>🎤 一般部員</option>
+                  <option value="conductor" ${profile?.role === 'conductor' ? 'selected' : ''}>🎼 学生指揮者</option>
+                  <option value="partLeader" ${profile?.role === 'partLeader' ? 'selected' : ''}>🎵 パーリー</option>
+                  <option value="exercise" ${profile?.role === 'exercise' ? 'selected' : ''}>🤸 発声・体操担当</option>
+                </select>
+              </div>
+              <p class="text-[10px] text-slate-400">※曲ごとの細かい担当パート（S1/S2等）は「🎼 曲」画面から選べます。</p>
             ` : ''}
-            <button type="submit" class="w-full py-2.5 rounded-2xl bg-indigo-600 text-white text-xs font-extrabold">保存する</button>
+            <button type="submit" id="pe-save-btn" class="w-full py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm">
+              💾 プロフィールを保存する
+            </button>
           </form>
+
+          <!-- パスワード変更（折りたたみ） -->
+          <div class="rounded-2xl border border-slate-200 overflow-hidden">
+            <button type="button" id="toggle-pw-box-btn"
+              class="w-full px-3.5 py-2.5 bg-slate-50 hover:bg-slate-100 flex items-center justify-between text-xs font-extrabold text-slate-800">
+              <span>🔑 ログインパスワードを変更する</span>
+              <span id="toggle-pw-arrow" class="text-[10px] text-slate-400">▼</span>
+            </button>
+            <form id="pw-change-form" class="hidden p-3.5 bg-white border-t border-slate-200 space-y-2.5">
+              <div>
+                <label class="block text-[10px] font-extrabold text-slate-600 mb-1">新しいパスワード（6文字以上）</label>
+                <div class="relative">
+                  <input id="pw-new1" type="password" minlength="6" required autocomplete="new-password" placeholder="新しいパスワードを入力"
+                    class="w-full pl-3 pr-10 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
+                  <button type="button" data-pw-eye="pw-new1" class="modal-pw-eye absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg text-slate-500 hover:bg-slate-200/70 text-xs">👁️</button>
+                </div>
+              </div>
+              <div>
+                <label class="block text-[10px] font-extrabold text-slate-600 mb-1">新しいパスワード（確認用）</label>
+                <div class="relative">
+                  <input id="pw-new2" type="password" minlength="6" required autocomplete="new-password" placeholder="もう一度同じパスワードを入力"
+                    class="w-full pl-3 pr-10 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
+                  <button type="button" data-pw-eye="pw-new2" class="modal-pw-eye absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg text-slate-500 hover:bg-slate-200/70 text-xs">👁️</button>
+                </div>
+              </div>
+              <p id="pw-change-msg" class="hidden text-[11px] font-bold p-2 rounded-xl"></p>
+              <button type="submit" id="pw-save-btn" class="w-full py-2.5 rounded-xl bg-navy-900 hover:bg-navy-800 text-white text-xs font-extrabold">
+                🔑 パスワードを更新する
+              </button>
+            </form>
+          </div>
+
+          ${isAdvisor() ? `
+            <!-- 顧問専用：期生リスト管理（折りたたみ） -->
+            <div class="rounded-2xl border border-amber-200 overflow-hidden">
+              <button type="button" id="toggle-cohort-box-btn"
+                class="w-full px-3.5 py-2.5 bg-amber-50/70 hover:bg-amber-50 flex items-center justify-between text-xs font-extrabold text-amber-950">
+                <span>🏫 期生リストの管理（新年度追加用）</span>
+                <span id="toggle-cohort-arrow" class="text-[10px] text-amber-700">▼</span>
+              </button>
+              <div id="cohort-mgr-box" class="hidden p-3.5 bg-white border-t border-amber-200 space-y-2">
+                <p class="text-[10px] text-slate-500">部員が選択できる期生をカンマ区切りで設定します（例：7, 8, 9, 10）</p>
+                <div class="flex gap-1.5">
+                  <input id="cohort-csv-in" type="text" value="${esc((db.cohorts || []).join(', '))}"
+                    class="flex-1 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
+                  <button type="button" id="cohort-save-btn" class="px-3 py-2 rounded-xl bg-amber-500 text-navy-950 text-xs font-extrabold shrink-0">保存</button>
+                </div>
+              </div>
+            </div>
+          ` : ''}
         </div>
       `, root => {
+        // 1. 基本プロフィールの保存
         root.querySelector('#prof-edit-form').addEventListener('submit', async e => {
           e.preventDefault();
-          if (!sb) return;
+          if (!sb || !currentUser) return;
           const nickname = root.querySelector('#pe-nick').value.trim() || profile.nickname;
           const patch = { nickname, updated_at: new Date().toISOString() };
           if (!isAdvisor()) {
             patch.part = root.querySelector('#pe-part').value;
-            patch.cohort = Number(root.querySelector('#pe-cohort').value);
+            patch.cohort = Number(root.querySelector('#pe-cohort').value) || null;
+            patch.role = root.querySelector('#pe-role').value || profile.role || 'member';
           }
+          const saveBtn = root.querySelector('#pe-save-btn');
+          if (saveBtn) { saveBtn.disabled = true; saveBtn.textContent = '保存中...'; }
           const { error } = await sb.from('profiles').update(patch).eq('id', currentUser.id);
-          if (error) { showToast(error.message, 'error'); return; }
+          if (error) {
+            if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = '💾 プロフィールを保存する'; }
+            showToast(error.message, 'error');
+            return;
+          }
           Object.assign(profile, patch);
           const meInMembers = (db.members || []).find(m => m.id === currentUser.id);
           if (meInMembers) Object.assign(meInMembers, patch);
           closeModal();
           renderView();
-          showToast('プロフィールを更新しました', 'success');
+          showToast('✅ プロフィールを更新しました', 'success');
+        });
+
+        // 2. パスワード変更アコーディオン開閉＆目のアイコン切替
+        const pwForm = root.querySelector('#pw-change-form');
+        const pwArrow = root.querySelector('#toggle-pw-arrow');
+        root.querySelector('#toggle-pw-box-btn')?.addEventListener('click', () => {
+          const isHidden = pwForm.classList.toggle('hidden');
+          if (pwArrow) pwArrow.textContent = isHidden ? '▼' : '▲';
+        });
+
+        root.querySelectorAll('.modal-pw-eye').forEach(btn => btn.addEventListener('click', () => {
+          const inp = root.querySelector(`#${btn.dataset.pwEye}`);
+          if (!inp) return;
+          inp.type = inp.type === 'password' ? 'text' : 'password';
+        }));
+
+        // 3. パスワード更新処理
+        pwForm?.addEventListener('submit', async e => {
+          e.preventDefault();
+          if (!sb) return;
+          const pw1 = root.querySelector('#pw-new1').value;
+          const pw2 = root.querySelector('#pw-new2').value;
+          const msgEl = root.querySelector('#pw-change-msg');
+          const showMsg = (text, ok) => {
+            msgEl.textContent = text;
+            msgEl.className = `text-[11px] font-bold p-2.5 rounded-xl border ${ok ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-rose-50 border-rose-200 text-rose-700'}`;
+            msgEl.classList.remove('hidden');
+          };
+
+          if (!pw1 || pw1.length < 6) {
+            showMsg('パスワードは6文字以上で入力してください', false);
+            return;
+          }
+          if (pw1 !== pw2) {
+            showMsg('確認用パスワードが一致していません', false);
+            return;
+          }
+
+          const btn = root.querySelector('#pw-save-btn');
+          if (btn) { btn.disabled = true; btn.textContent = '更新中...'; }
+          try {
+            const { error } = await sb.auth.updateUser({ password: pw1 });
+            if (error) {
+              showMsg(`変更エラー：${error.message}`, false);
+            } else {
+              root.querySelector('#pw-new1').value = '';
+              root.querySelector('#pw-new2').value = '';
+              showMsg('✅ パスワードを変更しました！次回ログインから新しいパスワードが使えます。', true);
+              showToast('🔑 パスワードを更新しました', 'success');
+            }
+          } catch (err) {
+            showMsg(`変更エラー：${err.message || err}`, false);
+          } finally {
+            if (btn) { btn.disabled = false; btn.textContent = '🔑 パスワードを更新する'; }
+          }
+        });
+
+        // 4. 顧問専用：期生リストの更新
+        const cohortBox = root.querySelector('#cohort-mgr-box');
+        const cohortArrow = root.querySelector('#toggle-cohort-arrow');
+        root.querySelector('#toggle-cohort-box-btn')?.addEventListener('click', () => {
+          const isHidden = cohortBox.classList.toggle('hidden');
+          if (cohortArrow) cohortArrow.textContent = isHidden ? '▼' : '▲';
+        });
+
+        root.querySelector('#cohort-save-btn')?.addEventListener('click', async () => {
+          if (!sb) return;
+          const raw = root.querySelector('#cohort-csv-in')?.value || '';
+          const nextCohorts = [...new Set(raw.split(/[,、\s]+/).map(v => parseInt(v, 10)).filter(n => Number.isFinite(n) && n > 0))].sort((a, b) => a - b);
+          if (!nextCohorts.length) {
+            showToast('有効な期生（数字）を入力してください', 'warn');
+            return;
+          }
+          const { error } = await sb.from('app_meta').upsert({
+            key: 'cohorts',
+            value: nextCohorts,
+            updated_at: new Date().toISOString()
+          });
+          if (error) { showToast(error.message, 'error'); return; }
+          db.cohorts = nextCohorts;
+          showToast(`🏫 期生リスト（${nextCohorts.join('・')}期生）を保存しました`, 'success');
         });
       });
     }
