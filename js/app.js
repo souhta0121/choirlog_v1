@@ -1,5 +1,5 @@
 // ============================================================================
-// ChoirLog アプリシェル制御モジュール：画面ルーター / ドロワー / プロフィール / 認証 [v10]
+// ChoirLog アプリシェル制御モジュール：画面ルーター / ドロワー / プロフィール / 認証 [v13]
 // ============================================================================
 // 配置先：js/app.js（index.html の末尾で読み込み）
 // ============================================================================
@@ -506,6 +506,20 @@ function bindAuthEvents() {
     document.getElementById('su-member-fields').classList.remove('hidden');
     document.getElementById('su-part-hint').classList.remove('hidden');
     document.getElementById('su-passcode-label').textContent = '部員合言葉';
+    const pcIn = document.getElementById('su-passcode');
+    if (pcIn) pcIn.placeholder = '合言葉を入力';
+  });
+
+  document.getElementById('su-type-advisor')?.addEventListener('click', () => {
+    signupRoleMode = 'advisor';
+    document.getElementById('su-type-advisor').className = 'py-2 rounded-xl text-xs font-extrabold border bg-amber-500 text-navy-950 border-amber-500 shadow-sm';
+    document.getElementById('su-type-member').className = 'py-2 rounded-xl text-xs font-extrabold border bg-slate-50 text-slate-600 border-slate-200';
+    document.getElementById('su-advisor-guide').classList.remove('hidden');
+    document.getElementById('su-member-fields').classList.add('hidden');
+    document.getElementById('su-part-hint').classList.add('hidden');
+    document.getElementById('su-passcode-label').textContent = '顧問パスワード';
+    const pcIn = document.getElementById('su-passcode');
+    if (pcIn) pcIn.placeholder = '顧問パスワードを入力';
   });
 
   document.getElementById('su-type-advisor')?.addEventListener('click', () => {
