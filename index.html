@@ -201,9 +201,9 @@
           <div>
             <label for="su-staff-role" class="block text-[10px] font-extrabold text-amber-950 mb-1">登録する立場を選択</label>
             <select id="su-staff-role" class="w-full px-3 py-2 rounded-xl bg-white border border-amber-300 text-xs font-extrabold text-slate-900">
-              <option value="advisor">🏫 顧問（顧問パスワードが必要）</option>
-              <option value="trainer">🗣️ ボイストレーナー（部員合言葉 または 顧問PW）</option>
-              <option value="accompanist">🎹 伴奏者・ピアニスト（部員合言葉 または 顧問PW）</option>
+              <option value="advisor">🏫 顧問（顧問専用パスワードが必要）</option>
+              <option value="trainer">🗣️ ボイストレーナー（指導スタッフ用合言葉が必要）</option>
+              <option value="accompanist">🎹 伴奏者・ピアニスト（指導スタッフ用合言葉が必要）</option>
             </select>
           </div>
           <p id="su-staff-guide-text" class="text-[10px] text-amber-900">
@@ -261,11 +261,10 @@
               <option value="conductor">🎼 学生指揮者</option>
               <option value="partLeader">🎵 パーリー</option>
               <option value="exercise">🤸 発声・体操担当</option>
-              <option value="accompanist">🎹 伴奏者（部員）</option>
             </select>
           </div>
         </div>
-        <p id="su-part-hint" class="text-[10px] text-slate-500 leading-relaxed">※担当パートは曲ごとに異なるため、登録後に「🎼 曲」から選べます。代交代時の役職変更もプロフィールからいつでも行えます。</p>
+        <p id="su-part-hint" class="text-[10px] text-slate-500 leading-relaxed">※担当パートは登録後に「🎼 曲」から選べます（部員の伴奏担当は登録後に顧問・学指揮が名簿から設定できます）。</p>
         <p id="signup-err" class="text-[11px] font-bold text-rose-600 bg-rose-50 border border-rose-200 p-2.5 rounded-xl hidden"></p>
         <button type="submit" id="signup-btn" class="w-full py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-extrabold shadow-md transition">登録してはじめる</button>
       </form>
@@ -418,15 +417,15 @@
   </script>
 
   <!-- ==================== JavaScript モジュール群 ==================== -->
-  <script src="js/core.js?v=19.6"></script>
-  <script src="js/absence_advisor.js?v=19.6"></script>
-  <script src="js/events.js?v=19.6"></script>
-  <script src="js/songs_events.js?v=19.6"></script>
-  <script src="js/song_database.js?v=19.6"></script>
-  <script src="js/record_diary.js?v=19.6"></script>
-  <script src="js/today_plans.js?v=19.6"></script>
-  <script src="js/exercise_part.js?v=19.6"></script>
-  <script src="js/library.js?v=19.6"></script>
-  <script src="js/app.js?v=19.6"></script>
+  <script src="js/core.js?v=19.7"></script>
+  <script src="js/absence_advisor.js?v=19.7"></script>
+  <script src="js/events.js?v=19.7"></script>
+  <script src="js/songs_events.js?v=19.7"></script>
+  <script src="js/song_database.js?v=19.7"></script>
+  <script src="js/record_diary.js?v=19.7"></script>
+  <script src="js/today_plans.js?v=19.7"></script>
+  <script src="js/exercise_part.js?v=19.7"></script>
+  <script src="js/library.js?v=19.7"></script>
+  <script src="js/app.js?v=19.7"></script>
 </body>
 </html>

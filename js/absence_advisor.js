@@ -92,7 +92,7 @@ function renderDateAbsenceSummaryCard(dateIso, titleLabel = '🗓️ 今日の�
             <div class="p-2 rounded-2xl bg-slate-50 border border-slate-200/80 flex items-start justify-between gap-2">
               <div class="flex items-center gap-1.5 flex-wrap min-w-0">
                 ${absenceTypeBadgeHTML(a.absence_type)}
-                <span class="text-xs font-extrabold text-slate-900">${esc(a.member_name)}</span>
+                <span class="text-xs font-extrabold text-slate-900">${esc(typeof resolveMemberDisplayName === 'function' ? resolveMemberDisplayName(a.member_id, a.member_name) : a.member_name)}</span>
                 ${getMemberMetaBadgeHTML(a.member_id)}
                 ${a.note ? `<span class="text-[11px] text-slate-600 break-words">（${esc(a.note)}）</span>` : ''}
               </div>
@@ -198,7 +198,7 @@ function renderAbsenceView() {
                   <div class="flex items-center gap-1.5 flex-wrap">
                     <span class="px-2 py-0.5 rounded-lg bg-navy-900 text-white text-[10px] font-extrabold">${esc(formatShortDateWithDay(a.target_date))}</span>
                     ${absenceTypeBadgeHTML(a.absence_type)}
-                    <span class="text-xs font-extrabold text-slate-900">${esc(a.member_name)}</span>
+                    <span class="text-xs font-extrabold text-slate-900">${esc(typeof resolveMemberDisplayName === 'function' ? resolveMemberDisplayName(a.member_id, a.member_name) : a.member_name)}</span>
                     ${getMemberMetaBadgeHTML(a.member_id)}
                   </div>
                   ${a.note ? `<p class="text-[11px] text-slate-600 break-words">${esc(a.note)}</p>` : ''}
@@ -312,7 +312,12 @@ function bindAbsenceEvents() {
     const csvEsc = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const lines = [
       ['名前', '日にち', '種別', '備考'].map(csvEsc).join(','),
-      ...rows.map(a => [a.member_name, String(a.target_date || '').slice(0, 10).replace(/-/g, '/'), a.absence_type, a.note].map(csvEsc).join(','))
+      ...rows.map(a => [
+        typeof resolveMemberDisplayName === 'function' ? resolveMemberDisplayName(a.member_id, a.member_name) : a.member_name,
+        String(a.target_date || '').slice(0, 10).replace(/-/g, '/'),
+        a.absence_type,
+        a.note
+      ].map(csvEsc).join(','))
     ];
     const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
@@ -353,7 +358,7 @@ function renderAdvisorBoxView() {
             <article class="p-4 rounded-3xl bg-white border ${m.reply ? 'border-slate-200' : 'border-amber-300 shadow-sm'} space-y-2.5">
               <div class="flex items-center justify-between gap-2 flex-wrap">
                 <div class="flex items-center gap-1.5 flex-wrap">
-                  <span class="text-xs font-extrabold text-slate-900">${esc(m.author_name)}</span>
+                  <span class="text-xs font-extrabold text-slate-900">${esc(typeof resolveMemberDisplayName === 'function' ? resolveMemberDisplayName(m.author_id, m.author_name) : m.author_name)}</span>
                   ${getMemberMetaBadgeHTML(m.author_id)}
                   <span class="text-xs font-extrabold text-indigo-700">・${esc(m.category)}</span>
                 </div>

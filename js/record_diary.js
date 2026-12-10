@@ -9,6 +9,143 @@ window.ChoirViews = window.ChoirViews || {};
 
 // Googleドライブ（GAS経由Base64送信）の安全なファイルサイズ上限（25MB）
 const MAX_DRIVE_UPLOAD_BYTES = 25 * 1024 * 1024;
+// 音楽室・ホール等の弱電波環境でも高速送信＆長時間録音できるよう最適化した音声ビットレート（64kbps ≒ 約0.48MB/分）
+const TARGET_AUDIO_BITS_PER_SEC = 64000;
+const REC_BACKUP_DB_NAME = 'choirlog_rec_backup_db';
+const REC_BACKUP_STORE = 'pending_recordings';
+const REC_BACKUP_KEY = 'latest';
+
+function formatBytesShort(bytes) {
+  const n = Number(bytes) || 0;
+  if (n <= 0) return '';
+  if (n < 1024 * 1024) return `${Math.max(1, Math.round(n / 1024))}KB`;
+  return `${(n / (1024 * 1024)).toFixed(1)}MB`;
+}
+
+function createOptimizedMediaRecorder(stream, preferred) {
+  const tryOpts = [];
+  if (preferred?.mimeType) {
+    tryOpts.push({ mimeType: preferred.mimeType, audioBitsPerSecond: TARGET_AUDIO_BITS_PER_SEC });
+    tryOpts.push({ mimeType: preferred.mimeType });
+  }
+  tryOpts.push({ audioBitsPerSecond: TARGET_AUDIO_BITS_PER_SEC });
+  for (const opt of tryOpts) {
+    try {
+      return new MediaRecorder(stream, opt);
+    } catch (_) {}
+  }
+  return new MediaRecorder(stream);
+}
+
+function openRecBackupIDB() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined' || !indexedDB) {
+      resolve(null);
+      return;
+    }
+    try {
+      const req = indexedDB.open(REC_BACKUP_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const idb = req.result;
+        if (!idb.objectStoreNames.contains(REC_BACKUP_STORE)) {
+          idb.createObjectStore(REC_BACKUP_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+async function savePendingRecordingBackup(blob, meta = {}) {
+  if (!blob) return;
+  try {
+    const idb = await openRecBackupIDB();
+    if (!idb) return;
+    const payload = {
+      blob,
+      mimeType: meta.mimeType || blob.type || 'audio/webm',
+      ext: meta.ext || 'webm',
+      size: blob.size || 0,
+      draftRaw: meta.draftRaw ?? ui.recDraftRaw ?? '',
+      draftSection: meta.draftSection ?? ui.recDraftSection ?? '',
+      recordTargets: Array.isArray(meta.recordTargets) ? [...meta.recordTargets] : [...(ui.recordTargets || [])],
+      savedAt: new Date().toISOString()
+    };
+    await new Promise((resolve, reject) => {
+      const tx = idb.transaction(REC_BACKUP_STORE, 'readwrite');
+      tx.objectStore(REC_BACKUP_STORE).put(payload, REC_BACKUP_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    ui.pendingRecBackupMeta = {
+      size: payload.size,
+      ext: payload.ext,
+      savedAt: payload.savedAt
+    };
+    idb.close();
+  } catch (_) {}
+}
+
+async function loadPendingRecordingBackup() {
+  try {
+    const idb = await openRecBackupIDB();
+    if (!idb) return null;
+    const rec = await new Promise((resolve, reject) => {
+      const tx = idb.transaction(REC_BACKUP_STORE, 'readonly');
+      const req = tx.objectStore(REC_BACKUP_STORE).get(REC_BACKUP_KEY);
+      req.onsuccess = () => resolve(req.result || null);
+      req.onerror = () => reject(req.error);
+    });
+    idb.close();
+    if (rec && rec.blob) {
+      ui.pendingRecBackupMeta = { size: rec.size || rec.blob.size || 0, ext: rec.ext || 'webm', savedAt: rec.savedAt || '' };
+      return rec;
+    }
+    ui.pendingRecBackupMeta = null;
+    return null;
+  } catch (_) {
+    return null;
+  }
+}
+
+async function clearPendingRecordingBackup() {
+  ui.pendingRecBackupMeta = null;
+  try {
+    const idb = await openRecBackupIDB();
+    if (!idb) return;
+    await new Promise((resolve, reject) => {
+      const tx = idb.transaction(REC_BACKUP_STORE, 'readwrite');
+      tx.objectStore(REC_BACKUP_STORE).delete(REC_BACKUP_KEY);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    idb.close();
+  } catch (_) {}
+}
+
+function triggerBlobLocalDownload(blob, ext = 'm4a') {
+  if (!blob) return;
+  const dlUrl = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  a.href = dlUrl;
+  a.download = `choirlog_recording_${stamp}.${ext || 'm4a'}`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => { try { URL.revokeObjectURL(dlUrl); } catch (_) {} }, 1500);
+}
+
+function displayMemoAuthor(m) {
+  if (!m) return '部員';
+  if (typeof resolveMemberDisplayName === 'function') {
+    return resolveMemberDisplayName(m.author_id, m.author_name);
+  }
+  return m.author_name || '部員';
+}
 
 // ----------------------------------------------------------------------------
 // 1. 録音・動画メディア用ヘルパー（Googleドライブ／YouTube／直リンク再生対応）
@@ -203,10 +340,24 @@ function renderRecordView() {
         <div class="flex items-start justify-between gap-2">
           <div>
             <h2 class="text-sm font-extrabold text-slate-900">✏️ つぶやく・録音する</h2>
-            <p class="text-[10px] text-slate-500 mt-0.5">練習の気づきや体操・発声の感想を投稿すると自動で整理されます</p>
+            <p class="text-[10px] text-slate-500 mt-0.5">練習の気づきや体操・発声の感想を投稿すると自動で整理されます（録音は軽量圧縮＆端末内自動バックアップ対応）</p>
           </div>
           <span class="px-2 py-0.5 rounded-lg text-[10px] font-extrabold shrink-0 ${isAuto ? 'bg-indigo-50 text-indigo-700' : 'bg-navy-900 text-white'}">${isAuto ? '✨ AI自動仕分け' : `${ui.recordTargets.length}件選択中`}</span>
         </div>
+
+        ${(!ui.recUrl && ui.pendingRecBackupMeta) ? `
+          <div class="p-3 rounded-2xl bg-amber-50 border border-amber-300 space-y-2">
+            <p class="text-[11px] font-extrabold text-amber-950">
+              💾 未送信の録音バックアップが残っています（${esc(ui.pendingRecBackupMeta.ext || '音声')}${ui.pendingRecBackupMeta.size ? `・${esc(formatBytesShort(ui.pendingRecBackupMeta.size))}` : ''}）
+            </p>
+            <p class="text-[10px] text-amber-900 leading-relaxed">電波不良や画面リロードで送信完了しなかった録音を復元して再送信、または端末に保存できます。</p>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <button type="button" id="rec-restore-backup-btn" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-navy-950 text-[10px] font-extrabold shadow-sm">🔄 フォームに復元して再送</button>
+              <button type="button" id="rec-dl-backup-btn" class="px-2.5 py-1.5 rounded-xl bg-white hover:bg-amber-100 border border-amber-300 text-amber-950 text-[10px] font-extrabold">📥 端末へ保存</button>
+              <button type="button" id="rec-discard-backup-btn" class="px-2 py-1.5 rounded-xl text-rose-700 hover:bg-rose-50 text-[10px] font-extrabold">破棄</button>
+            </div>
+          </div>
+        ` : ''}
 
         <!-- 対象曲・体操タグ -->
         <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
@@ -269,9 +420,14 @@ function renderRecordView() {
             ` : ''}
             ${ui.recUrl ? `
               <div class="p-2.5 rounded-xl bg-white border border-indigo-200 space-y-1.5">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-[10px] font-extrabold text-emerald-700 truncate">✅ 録音・添付準備完了（${esc(ui.recExt)}）</span>
-                  <button type="button" id="rec-clear-audio" class="text-[10px] font-extrabold text-rose-600">削除</button>
+                <div class="flex items-center justify-between gap-2 flex-wrap">
+                  <span class="text-[10px] font-extrabold text-emerald-700 truncate">
+                    ✅ 録音・添付準備完了（${esc(ui.recExt)}${ui.recBlob?.size ? `・${esc(formatBytesShort(ui.recBlob.size))}` : ''} ／ 自動バックアップ済）
+                  </span>
+                  <div class="flex items-center gap-2 shrink-0">
+                    <button type="button" id="rec-download-local" class="px-2 py-0.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-[10px] font-extrabold text-indigo-700">📥 端末に保存</button>
+                    <button type="button" id="rec-clear-audio" class="text-[10px] font-extrabold text-rose-600">削除</button>
+                  </div>
                 </div>
                 ${isVideoPreview
                   ? `<video controls src="${esc(ui.recUrl)}" class="w-full max-h-48 rounded-lg bg-black"></video>`
@@ -329,7 +485,7 @@ function renderRecordView() {
                         ${st ? `<span class="text-indigo-800">${esc(st)}</span>` : ''}
                         ${m.scope === 'personal' ? '<span class="text-slate-500">🔒個人</span>' : ''}
                       </div>
-                      <span class="text-slate-400">${esc(m.author_name)}</span>
+                      <span class="text-slate-400">${esc(displayMemoAuthor(m))}</span>
                     </div>
                     <p class="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap break-words line-clamp-3">${esc(m.summary || m.raw_text)}</p>
                   </div>
@@ -344,6 +500,51 @@ function renderRecordView() {
 }
 
 function bindRecordEvents() {
+  // 未送信のIndexedDB録音バックアップがあれば自動検知して復元バナーを表示
+  if (!ui.recBlob && !ui.recBackupChecked) {
+    ui.recBackupChecked = true;
+    loadPendingRecordingBackup().then(found => {
+      if (found && ui.tab === 'record' && !ui.recBlob) {
+        renderView();
+      }
+    });
+  }
+
+  document.getElementById('rec-restore-backup-btn')?.addEventListener('click', async () => {
+    const rec = await loadPendingRecordingBackup();
+    if (!rec || !rec.blob) {
+      ui.pendingRecBackupMeta = null;
+      renderView();
+      return;
+    }
+    revokeRecPreviewUrl();
+    ui.recBlob = rec.blob;
+    ui.recMime = rec.mimeType || rec.blob.type || 'audio/webm';
+    ui.recExt = rec.ext || 'webm';
+    ui.recUrl = URL.createObjectURL(rec.blob);
+    if (!ui.recDraftRaw && rec.draftRaw) ui.recDraftRaw = rec.draftRaw;
+    if (!ui.recDraftSection && rec.draftSection) ui.recDraftSection = rec.draftSection;
+    if (!ui.recordTargets.length && Array.isArray(rec.recordTargets) && rec.recordTargets.length) {
+      ui.recordTargets = [...rec.recordTargets];
+    }
+    renderView();
+    showToast('🔄 未送信の録音バックアップを復元しました！', 'success');
+  });
+
+  document.getElementById('rec-dl-backup-btn')?.addEventListener('click', async () => {
+    const rec = await loadPendingRecordingBackup();
+    if (rec?.blob) {
+      triggerBlobLocalDownload(rec.blob, rec.ext || 'm4a');
+      showToast('📥 バックアップ録音を端末に保存しました', 'success');
+    }
+  });
+
+  document.getElementById('rec-discard-backup-btn')?.addEventListener('click', async () => {
+    await clearPendingRecordingBackup();
+    renderView();
+    showToast('未送信バックアップを破棄しました', 'info');
+  });
+
   // サイドバーや「一覧へ」で他画面へ移動しても入力中のつぶやき本文・小節・URLが消えないようリアルタイム同期
   ['rec-raw', 'rec-section', 'rec-drive-url'].forEach(id => {
     document.getElementById(id)?.addEventListener('input', syncRecordDraftFromDOM);
@@ -394,9 +595,7 @@ function bindRecordEvents() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const preferred = pickSupportedAudioMime();
-      const mr = preferred.mimeType
-        ? new MediaRecorder(stream, { mimeType: preferred.mimeType })
-        : new MediaRecorder(stream);
+      const mr = createOptimizedMediaRecorder(stream, preferred);
       const chunks = [];
 
       mr.ondataavailable = ev => {
@@ -428,8 +627,9 @@ function bindRecordEvents() {
         ui.recUrl = URL.createObjectURL(blob);
         ui.recMime = actualType;
         ui.recExt = actualType.includes('mp4') ? 'm4a' : (actualType.includes('ogg') ? 'ogg' : preferred.ext);
+        savePendingRecordingBackup(blob, { mimeType: ui.recMime, ext: ui.recExt });
         renderView();
-        showToast('🎙️ 録音が完了しました（再生して確認できます）', 'success');
+        showToast(`🎙️ 録音完了（${formatBytesShort(blob.size)}・自動バックアップ済）`, 'success');
       };
 
       ui.recStream = stream;
@@ -463,8 +663,16 @@ function bindRecordEvents() {
     ui.recUrl = URL.createObjectURL(file);
     ui.recMime = file.type || 'audio/mp4';
     ui.recExt = (file.name.split('.').pop() || 'm4a').toLowerCase();
+    savePendingRecordingBackup(file, { mimeType: ui.recMime, ext: ui.recExt });
     renderView();
     showToast(`📎 ${file.name} を選択しました`, 'success');
+  });
+
+  document.getElementById('rec-download-local')?.addEventListener('click', () => {
+    if (ui.recBlob) {
+      triggerBlobLocalDownload(ui.recBlob, ui.recExt || 'm4a');
+      showToast('📥 録音ファイルを端末に保存しました', 'success');
+    }
   });
 
   document.getElementById('rec-clear-audio')?.addEventListener('click', () => {
@@ -472,6 +680,7 @@ function bindRecordEvents() {
     ui.recBlob = null;
     ui.recMime = '';
     revokeRecPreviewUrl();
+    clearPendingRecordingBackup();
     renderView();
   });
 
@@ -519,16 +728,19 @@ function bindRecordEvents() {
               audioUrl = uploaded.fileUrl;
               audioName = uploaded.fileName || audioName;
             } else {
-              showToast(`ドライブ保存エラー: ${uploaded?.error || 'URLを取得できませんでした'}`, 'error');
-              if (!raw && !manualUrl) return;
+              await savePendingRecordingBackup(ui.recBlob, { mimeType: ui.recMime, ext: ui.recExt, draftRaw: raw, draftSection: secIn });
+              showToast(`⚠️ ドライブ保存失敗（録音は自動バックアップ済・「📥端末に保存」または再送できます）: ${uploaded?.error || 'URL未取得'}`, 'error');
+              return;
             }
           } catch (err) {
-            showToast(`ドライブ保存警告: ${err?.message || err}`, 'error');
-            if (!raw && !manualUrl) return;
+            await savePendingRecordingBackup(ui.recBlob, { mimeType: ui.recMime, ext: ui.recExt, draftRaw: raw, draftSection: secIn });
+            showToast(`⚠️ 通信エラーのため録音データを保護しました（電波の良い場所で再送または「📥端末に保存」してください）`, 'error');
+            return;
           }
         } else if (!manualUrl) {
-          showToast('録音保存先（Drive設定）が未登録のため音声アップロードをスキップしました', 'warn');
-          if (!raw) return;
+          await savePendingRecordingBackup(ui.recBlob, { mimeType: ui.recMime, ext: ui.recExt, draftRaw: raw, draftSection: secIn });
+          showToast('録音保存先（Drive設定）が未登録です。「📥 端末に保存」から録音ファイルを保存できます', 'warn');
+          return;
         }
       }
 
@@ -639,6 +851,7 @@ function bindRecordEvents() {
       ui.recBlob = null;
       ui.recMime = '';
       revokeRecPreviewUrl();
+      await clearPendingRecordingBackup();
       renderView();
       showToast(`✨ ${rows.length}件記録しました！`, 'success');
     } catch (err) {
@@ -709,7 +922,7 @@ function renderVoicesView() {
                   ${m.pinned ? '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[9px] font-extrabold">⭐ 重要</span>' : ''}
                   ${(!canManage && isCleared) ? '<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-600 text-[9px] font-extrabold">解決済</span>' : ''}
                 </div>
-                <span class="text-[10px] text-slate-400">${esc(m.author_name)}・${esc(m.time_label ? `${formatShortDate(m.practice_date)} ${m.time_label}` : formatShortDate(m.practice_date))}</span>
+                <span class="text-[10px] text-slate-400">${esc(displayMemoAuthor(m))}・${esc(m.time_label ? `${formatShortDate(m.practice_date)} ${m.time_label}` : formatShortDate(m.practice_date))}</span>
               </div>
               <p class="text-xs font-bold text-slate-900 leading-relaxed whitespace-pre-wrap break-words ${isCleared ? 'line-through text-slate-500' : ''}">${esc(m.summary || m.raw_text)}</p>
               ${renderMediaPlayerHTML(m)}
@@ -849,7 +1062,8 @@ function renderArchiveSearchResultsHTML() {
     }
     if (q) {
       const st = songs.find(s => s.id === m.song_id)?.title || '';
-      const hay = `${m.summary || ''} ${m.raw_text || ''} ${m.section || ''} ${m.author_name || ''} ${m.target_part || ''} ${st}`.toLowerCase();
+      const resolvedAuthor = displayMemoAuthor(m);
+      const hay = `${m.summary || ''} ${m.raw_text || ''} ${m.section || ''} ${m.author_name || ''} ${resolvedAuthor} ${m.target_part || ''} ${st}`.toLowerCase();
       if (!hay.includes(q)) return false;
     }
     return true;
@@ -891,7 +1105,7 @@ function renderArchiveSearchResultsHTML() {
                 ${m.status === 'cleared' ? '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-extrabold">✓ 解決済</span>' : ''}
               </div>
               <div class="flex items-center gap-1.5">
-                <span class="text-slate-400">${esc(m.author_name)}</span>
+                <span class="text-slate-400">${esc(displayMemoAuthor(m))}</span>
                 ${canDel ? `<button type="button" data-del-memo="${esc(m.id)}" class="del-memo-btn px-1.5 py-0.5 rounded-lg text-[10px] font-extrabold text-rose-500 hover:bg-rose-50">削除</button>` : ''}
               </div>
             </div>
@@ -1070,7 +1284,7 @@ function renderDiaryAndSearchView() {
                       ` : `<span class="font-extrabold text-indigo-800">${esc(m.kind === 'exercise' ? '🤸 体操・発声' : '全体')}${m.section ? ` (${esc(m.section)})` : ''}</span>`}
                       ${m.scope === 'personal' ? '<span class="px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 font-extrabold">🔒 個人メモ</span>' : ''}
                     </div>
-                    <span class="text-slate-400">${esc(m.author_name)}</span>
+                    <span class="text-slate-400">${esc(displayMemoAuthor(m))}</span>
                   </div>
                   <p class="text-xs text-slate-800 leading-relaxed whitespace-pre-wrap break-words">${esc(m.summary || m.raw_text)}</p>
                   ${renderMediaPlayerHTML(m)}

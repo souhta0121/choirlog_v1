@@ -1149,9 +1149,9 @@ function bindCreatePlanEvents() {
         updated_at: new Date().toISOString()
       };
 
-      const { error } = await sb.from('daily_plans').upsert(row);
+      const { data: savedRow, error } = await sb.rpc('save_daily_plan_atomic', { p_plan: row });
       if (error) { showToast(error.message, 'error'); return; }
-      db.dailyPlans[today] = row;
+      db.dailyPlans[today] = (savedRow && typeof savedRow === 'object' && savedRow.date) ? savedRow : row;
       ui.planDraft = null;
       renderView();
       showToast(

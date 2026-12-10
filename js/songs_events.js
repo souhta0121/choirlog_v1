@@ -706,7 +706,7 @@ function renderSongsView() {
                       ${(isCleared && keepReadable) ? '<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-extrabold">✓ 解決済</span>' : ''}
                     </div>
                     <div class="flex items-center gap-1.5">
-                      <span class="text-[10px] text-slate-400">${esc(m.author_name)}</span>
+                      <span class="text-[10px] text-slate-400">${esc(typeof resolveMemberDisplayName === 'function' ? resolveMemberDisplayName(m.author_id, m.author_name) : m.author_name)}</span>
                       ${/^\d{4}-\d{2}-\d{2}$/.test(pracIso) ? `
                         <button type="button" data-jump-diary-date="${esc(pracIso)}"
                           class="jump-memo-diary-btn px-1.5 py-0.5 rounded bg-white hover:bg-indigo-50 border border-slate-200 text-[10px] font-extrabold text-indigo-700"
@@ -1022,7 +1022,23 @@ function bindSongsEvents() {
  * 👥 パート割一覧モーダル（ソプラノ1 vs 2 等を群ごとに横並びで比較表示）
  */
 function openPartRosterModal(song) {
-  const members = (db.members || []).filter(m => !(typeof isNonSingingStaffProfile === 'function' ? isNonSingingStaffProfile(m) : m.role === 'advisor'));
+  const isArchivedSong = song.active === false;
+  const allSingingCandidates = (db.members || []).filter(m =>
+    !(typeof isNonSingingStaffProfile === 'function' ? isNonSingingStaffProfile(m) : m.role === 'advisor')
+  );
+  const validParts = getSongParts(song);
+
+  // 引退・OBメンバーは、その曲に担当パート登録（または過去曲での不参加記録）がある場合のみ対象に含め、現役曲の「未選択」には残さない
+  let excludedRetiredCount = 0;
+  const members = allSingingCandidates.filter(m => {
+    const retired = typeof isRetiredMember === 'function' ? isRetiredMember(m) : m.member_status === 'retired';
+    if (!retired) return true;
+    const sp = (m.song_parts || {})[song.id] || '';
+    const hasAssignedPart = Boolean(sp && sp !== '__none__' && validParts.includes(sp));
+    if (hasAssignedPart || (isArchivedSong && sp === '__none__')) return true;
+    excludedRetiredCount++;
+    return false;
+  });
   const grouped = groupSongPartsByMajor(song);
 
   const sortMembers = list => [...list].sort((a, b) => {
@@ -1040,7 +1056,7 @@ function openPartRosterModal(song) {
     const sp = (m.song_parts || {})[song.id] || '';
     if (sp === '__none__') {
       noneMembers.push(m);
-    } else if (!sp || !getSongParts(song).includes(sp)) {
+    } else if (!sp || !validParts.includes(sp)) {
       undecidedMembers.push(m);
     } else {
       assignedSet.add(m.id);
@@ -1051,8 +1067,10 @@ function openPartRosterModal(song) {
     <div class="space-y-3">
       <div class="flex items-center justify-between gap-2">
         <div class="min-w-0">
-          <h2 class="text-sm font-extrabold text-slate-900 break-words">👥 パート割一覧：${esc(song.title)}</h2>
-          <p class="text-[10px] font-bold text-slate-500">参加 ${assignedSet.size}名 ／ 不参加 ${noneMembers.length}名 ／ 未選択 ${undecidedMembers.length}名</p>
+          <h2 class="text-sm font-extrabold text-slate-900 break-words">👥 ${isArchivedSong ? 'パート割履歴' : 'パート割一覧'}：${esc(song.title)}</h2>
+          <p class="text-[10px] font-bold text-slate-500">
+            参加 ${assignedSet.size}名 ／ 不参加 ${noneMembers.length}名 ／ 未選択 ${undecidedMembers.length}名${excludedRetiredCount > 0 ? `（🎓引退・OB ${excludedRetiredCount}名を除外）` : ''}
+          </p>
         </div>
         <button type="button" data-close-modal="1" class="w-8 h-8 rounded-full bg-slate-100 font-bold shrink-0">×</button>
       </div>
@@ -1078,12 +1096,15 @@ function openPartRosterModal(song) {
                       </div>
                       ${ptMembers.length ? `
                         <div class="flex flex-wrap gap-1">
-                          ${ptMembers.map(m => `
-                            <span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-lg bg-slate-50 border border-slate-200 text-[10px] font-bold text-slate-800">
-                              ${m.cohort ? `<span class="text-[9px] font-extrabold text-indigo-600">${esc(m.cohort)}期</span>` : ''}
-                              <span>${esc(m.nickname)}</span>
-                            </span>
-                          `).join('')}
+                          ${ptMembers.map(m => {
+                            const retired = typeof isRetiredMember === 'function' ? isRetiredMember(m) : m.member_status === 'retired';
+                            return `
+                              <span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-lg ${retired ? 'bg-slate-100 border-slate-300 text-slate-600' : 'bg-slate-50 border-slate-200 text-slate-800'} border text-[10px] font-bold">
+                                ${m.cohort ? `<span class="text-[9px] font-extrabold ${retired ? 'text-slate-500' : 'text-indigo-600'}">${esc(m.cohort)}期${retired ? '卒' : ''}</span>` : ''}
+                                <span>${esc(m.nickname)}</span>
+                              </span>
+                            `;
+                          }).join('')}
                         </div>
                       ` : '<p class="text-[10px] text-slate-400">0名</p>'}
                     </div>

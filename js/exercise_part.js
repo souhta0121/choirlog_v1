@@ -514,13 +514,24 @@ function bindCreatePartEvents() {
     const txt = document.getElementById('cpart-text')?.value.trim() || '';
     if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = '保存中...'; }
     try {
-      const { data: latest } = await sb.from('daily_plans').select('*').eq('date', today).maybeSingle();
-      const existing = latest || db.dailyPlans[today] || getTodayPlan();
-      const nextPartPlans = { ...(existing.part_plans || {}), [targetPt]: txt };
-      const row = { ...existing, date: today, part_plans: nextPartPlans, updated_at: new Date().toISOString() };
-      const { error } = await sb.from('daily_plans').upsert(row);
+      const { data: savedPlan, error } = await sb.rpc('save_part_plan_atomic', {
+        p_date: today,
+        p_part: targetPt,
+        p_content: txt,
+        p_updated_by: profile?.nickname || 'パーリー'
+      });
       if (error) { showToast(error.message, 'error'); return; }
-      db.dailyPlans[today] = row;
+      if (savedPlan && typeof savedPlan === 'object') {
+        db.dailyPlans[today] = savedPlan;
+      } else {
+        const fallback = db.dailyPlans[today] || getTodayPlan();
+        db.dailyPlans[today] = {
+          ...fallback,
+          date: today,
+          part_plans: { ...(fallback.part_plans || {}), [targetPt]: txt },
+          updated_at: new Date().toISOString()
+        };
+      }
       if (ui.partPlanDrafts) delete ui.partPlanDrafts[getPartDraftKey(today, targetPt)];
       renderView();
       showToast(`✅ ${targetPt}のパート練習を保存しました！`, 'success');
