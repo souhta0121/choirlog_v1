@@ -93,7 +93,8 @@ const db = {
   absences: [],
   members: [],
   cohorts: [7, 8, 9, 10],
-  driveGasUrl: ''
+  driveGasUrl: '',
+  geminiConfigured: false
 };
 
 const ui = {
@@ -148,7 +149,11 @@ const ui = {
   libMediaType: 'all',
   libOnlyPinned: false,
   libQuery: '',
+  libSelectedTags: [],
+  libTagPaletteOpen: false,
   playingLibId: '',
+  playingSongRefKey: '',
+  rosterCohortFilter: 'all',
   repQuery: '',
   repUsage: 'all',
   repVoicing: 'all',
@@ -202,6 +207,7 @@ function resetSessionState() {
   db.absences = [];
   db.members = [];
   db.driveGasUrl = '';
+  db.geminiConfigured = false;
 
   ui.tab = 'today';
   ui.syncStatusIcon = '⚡';
@@ -250,7 +256,11 @@ function resetSessionState() {
   ui.libMediaType = 'all';
   ui.libOnlyPinned = false;
   ui.libQuery = '';
+  ui.libSelectedTags = [];
+  ui.libTagPaletteOpen = false;
   ui.playingLibId = '';
+  ui.playingSongRefKey = '';
+  ui.rosterCohortFilter = 'all';
   ui.repQuery = '';
   ui.repUsage = 'all';
   ui.repVoicing = 'all';
@@ -394,11 +404,13 @@ async function loadAllData() {
     db.songDatabaseInitialized = false;
     db.songAttrs = {};
     db.driveGasUrl = '';
+    db.geminiConfigured = false;
 
     const metaMap = {};
     (metaRes.data || []).forEach(r => { metaMap[r.key] = r.value; });
     if (Array.isArray(metaMap.cohorts) && metaMap.cohorts.length) db.cohorts = metaMap.cohorts;
     if (typeof metaMap.drive_gas_url === 'string') db.driveGasUrl = metaMap.drive_gas_url;
+    if (typeof metaMap.gemini_ai_configured === 'boolean') db.geminiConfigured = metaMap.gemini_ai_configured;
     if (Array.isArray(metaMap.events)) {
       db.events = metaMap.events;
       db.eventsInitialized = true;
@@ -462,7 +474,7 @@ async function mutateEventInSupabase(mutator) {
 }
 
 /**
- * 曲ごとの組曲名・曲順・作詩・伴奏形態を app_meta(song_attrs) へ保存する
+ * 曲ごとの組曲名・曲順・作詩・伴奏形態・お手本参考音源リストを app_meta(song_attrs) へ保存する
  */
 async function saveSongAttrsToSupabase(nextMap) {
   if (!sb) throw new Error('データベース未接続です');
@@ -473,8 +485,18 @@ async function saveSongAttrsToSupabase(nextMap) {
     const suiteOrder = Number(attr.suiteOrder) > 0 ? Number(attr.suiteOrder) : null;
     const lyricist = String(attr.lyricist || '').trim();
     const accompaniment = String(attr.accompaniment || '').trim();
-    if (suiteName || suiteOrder || lyricist || accompaniment) {
-      cleaned[sid] = { suiteName, suiteOrder, lyricist, accompaniment };
+    const references = Array.isArray(attr.references)
+      ? attr.references
+          .map((r, idx) => ({
+            id: String(r?.id || `sref_${idx + 1}`),
+            label: String(r?.label || '').trim(),
+            url: String(r?.url || '').trim(),
+            note: String(r?.note || '').trim()
+          }))
+          .filter(r => /^https?:\/\//i.test(r.url))
+      : [];
+    if (suiteName || suiteOrder || lyricist || accompaniment || references.length) {
+      cleaned[sid] = { suiteName, suiteOrder, lyricist, accompaniment, references };
     }
   });
   const { error } = await sb.from('app_meta').upsert({
@@ -569,9 +591,18 @@ async function mutateSongDatabaseInSupabase(mutator) {
 // 4. 権限判定・役割ラベル・メールアドレス補助
 // ----------------------------------------------------------------------------
 function isAdvisor() { return profile?.role === 'advisor'; }
-function canEditPlan() { return ['advisor', 'conductor'].includes(profile?.role); }
-function canEditPartPlan() { return ['advisor', 'conductor', 'partLeader'].includes(profile?.role); }
-function canEditExercise() { return ['advisor', 'exercise', 'conductor'].includes(profile?.role); }
+function isInstructorOrStaff() { return ['advisor', 'trainer', 'accompanist'].includes(profile?.role); }
+function isNonSingingStaffProfile(p = profile) {
+  if (!p) return false;
+  return ['advisor', 'trainer'].includes(p.role) || (p.role === 'accompanist' && !p.cohort);
+}
+function canPublishDirectly() { return ['advisor', 'trainer', 'accompanist'].includes(profile?.role); }
+function canManageEvents() { return ['advisor', 'trainer', 'accompanist'].includes(profile?.role); }
+function canEditSongDatabase() { return ['advisor', 'trainer', 'accompanist'].includes(profile?.role); }
+function canEditPlan() { return ['advisor', 'trainer', 'accompanist', 'conductor'].includes(profile?.role); }
+function canEditPartPlan() { return ['advisor', 'trainer', 'accompanist', 'conductor', 'partLeader'].includes(profile?.role); }
+function canEditExercise() { return ['advisor', 'trainer', 'accompanist', 'exercise', 'conductor'].includes(profile?.role); }
+function canManageMemberRoles() { return ['advisor', 'conductor'].includes(profile?.role); }
 
 /**
  * 役割コード（role）を表示用の日本語ラベルに変換する
@@ -579,12 +610,21 @@ function canEditExercise() { return ['advisor', 'exercise', 'conductor'].include
 function getRoleLabel(role) {
   const map = {
     advisor: '🏫 顧問',
+    trainer: '🗣️ ボイストレーナー',
+    accompanist: '🎹 伴奏者',
     conductor: '🎼 学生指揮者',
     partLeader: '🎵 パーリー',
     exercise: '🤸 発声・体操担当',
     member: '🎤 一般部員'
   };
   return map[role] || '🎤 一般部員';
+}
+
+function getRoleIcon(role = profile?.role) {
+  if (role === 'advisor') return '🏫';
+  if (role === 'trainer') return '🗣️';
+  if (role === 'accompanist') return '🎹';
+  return '👤';
 }
 
 /**
@@ -729,11 +769,22 @@ function getActiveSongs() {
 
 function getSongAttrs(songId) {
   const raw = (db.songAttrs && db.songAttrs[songId]) || {};
+  const references = Array.isArray(raw.references)
+    ? raw.references
+        .map((r, idx) => ({
+          id: String(r?.id || `sref_${idx + 1}`),
+          label: String(r?.label || '').trim(),
+          url: String(r?.url || '').trim(),
+          note: String(r?.note || '').trim()
+        }))
+        .filter(r => /^https?:\/\//i.test(r.url))
+    : [];
   return {
     suiteName: String(raw.suiteName || '').trim(),
     suiteOrder: Number(raw.suiteOrder) > 0 ? Number(raw.suiteOrder) : null,
     lyricist: String(raw.lyricist || '').trim(),
-    accompaniment: String(raw.accompaniment || '').trim()
+    accompaniment: String(raw.accompaniment || '').trim(),
+    references
   };
 }
 

@@ -47,6 +47,12 @@ function getMemberMetaBadgeHTML(memberId) {
   if (!memberId) return '';
   const mem = (db.members || []).find(m => m.id === memberId);
   if (!mem || mem.role === 'advisor') return '';
+  if (mem.role === 'trainer') {
+    return `<span class="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[9px] font-extrabold shrink-0">ボイトレ</span>`;
+  }
+  if (mem.role === 'accompanist' && !mem.cohort) {
+    return `<span class="px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-sky-800 text-[9px] font-extrabold shrink-0">伴奏者</span>`;
+  }
   const label = [mem.cohort ? `${mem.cohort}期` : '', mem.part || ''].filter(Boolean).join('・');
   if (!label) return '';
   return `<span class="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-slate-600 text-[9px] font-extrabold shrink-0">${esc(label)}</span>`;

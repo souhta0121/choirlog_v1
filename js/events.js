@@ -105,7 +105,7 @@ function renderEventSongButtonHTML(s, idx) {
         <div class="flex items-center gap-1 flex-wrap mt-1 pl-6">
           ${attrs.suiteName ? `<span class="px-1.5 py-0.5 rounded-md bg-indigo-100 text-indigo-900 text-[9px] font-extrabold">📚 ${esc(attrs.suiteName)}${attrs.suiteOrder ? ` #${attrs.suiteOrder}` : ''}</span>` : ''}
           ${accLabel ? `<span class="px-1.5 py-0.5 rounded-md bg-slate-200/80 text-slate-700 text-[9px] font-extrabold">${esc(accLabel)}</span>` : ''}
-          ${!isAdvisor() ? `<span class="px-1.5 py-0.5 rounded-md ${myPart === '__none__' ? 'bg-slate-200 text-slate-600' : (myPart ? 'bg-violet-100 text-violet-900' : 'bg-amber-50 text-amber-800')} text-[9px] font-extrabold">${esc(partLabel)}</span>` : ''}
+          ${!isNonSingingStaffProfile() ? `<span class="px-1.5 py-0.5 rounded-md ${myPart === '__none__' ? 'bg-slate-200 text-slate-600' : (myPart ? 'bg-violet-100 text-violet-900' : 'bg-amber-50 text-amber-800')} text-[9px] font-extrabold">${esc(partLabel)}</span>` : ''}
           ${msList.length ? `<span class="px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-800 text-[9px] font-extrabold">🚩 目標 ${doneMs}/${msList.length}</span>` : ''}
         </div>
       </div>
@@ -149,7 +149,7 @@ function renderEventsView() {
             ${ev.venue ? `<p class="text-[11px] font-bold text-slate-600 mt-0.5 break-words">📍 会場：${esc(ev.venue)}</p>` : ''}
             ${ev.note ? `<p class="text-[11px] text-slate-500 mt-0.5 whitespace-pre-wrap break-words">📝 ${esc(ev.note)}</p>` : ''}
           </div>
-          ${isAdvisor() ? `
+          ${canManageEvents() ? `
             <button type="button" data-ev-jump-edit="${esc(ev.id)}" class="ev-jump-edit-btn px-2.5 py-1 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-900 text-[10px] font-extrabold shrink-0">
               ✏️ 編集・構成
             </button>
@@ -206,7 +206,7 @@ function renderEventsView() {
           <p class="text-[10px] font-bold text-indigo-200">本番日程・ステージ構成・プログラム曲順</p>
           <h2 class="text-base font-extrabold mt-0.5">🎤 本番・ステージ予定（今後 ${upcoming.length}件）</h2>
         </div>
-        ${isAdvisor() ? `
+        ${canManageEvents() ? `
           <button type="button" data-jump-tab="manageEvents" class="jump-tab-btn px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-navy-950 text-[11px] font-extrabold shadow-sm">
             ⚙️ 本番・構成を管理
           </button>
@@ -220,7 +220,7 @@ function renderEventsView() {
       ` : `
         <div class="p-6 rounded-3xl bg-white border border-slate-200 text-center space-y-2">
           <p class="text-xs font-bold text-slate-500">予定されている今後の本番ステージはまだ登録されていません</p>
-          ${isAdvisor() ? `<button type="button" data-jump-tab="manageEvents" class="jump-tab-btn px-3.5 py-2 rounded-xl bg-amber-500 text-navy-950 text-xs font-extrabold">🎤 本番を登録する</button>` : ''}
+          ${canManageEvents() ? `<button type="button" data-jump-tab="manageEvents" class="jump-tab-btn px-3.5 py-2 rounded-xl bg-amber-500 text-navy-950 text-xs font-extrabold">🎤 本番を登録する</button>` : ''}
         </div>
       `}
 
@@ -360,8 +360,8 @@ function sortSongIdArrayBySuite(songIds) {
 }
 
 function renderManageEventsView() {
-  if (!isAdvisor()) {
-    return '<div class="p-6 rounded-3xl bg-white border border-slate-200 text-center text-xs font-bold text-slate-500">この画面は顧問専用です</div>';
+  if (!canManageEvents()) {
+    return '<div class="p-6 rounded-3xl bg-white border border-slate-200 text-center text-xs font-bold text-slate-500">この画面は顧問・ボイストレーナー・伴奏者専用です</div>';
   }
 
   const events = getEventsList();
@@ -708,7 +708,7 @@ function renderManageEventsView() {
 }
 
 function bindManageEventsEvents() {
-  if (!isAdvisor()) return;
+  if (!canManageEvents()) return;
 
   document.getElementById('cancel-edit-ev-btn')?.addEventListener('click', () => {
     ui.editingEventId = '';

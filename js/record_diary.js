@@ -662,13 +662,13 @@ function renderVoicesView() {
   const songs = db.songs || [];
   const hasBasicPart = Boolean(profile?.part && PARTS.includes(profile.part));
   const myMainPart = hasBasicPart ? profile.part : '';
-  const partTabLabel = (!isAdvisor() && hasBasicPart) ? myMainPart.slice(0, 3) : 'パート';
+  const partTabLabel = (!isNonSingingStaffProfile() && hasBasicPart) ? myMainPart.slice(0, 3) : 'パート';
   const mySongParts = profile?.song_parts || {};
 
   const allList = memos.filter(m => m.kind !== 'exercise' && m.scope === 'all');
   const partList = memos.filter(m => {
     if (m.kind === 'exercise' || m.scope !== 'part') return false;
-    if (isAdvisor() || !hasBasicPart) return true;
+    if (isNonSingingStaffProfile() || !hasBasicPart) return true;
     const assigned = mySongParts[m.song_id];
     if (assigned && assigned !== '__none__' && m.target_part === assigned) return true;
     return m.target_part === myMainPart || String(m.target_part || '').startsWith(myMainPart);

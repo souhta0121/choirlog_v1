@@ -144,8 +144,8 @@ function renderCreateExerciseView() {
 
             <div class="grid grid-cols-2 gap-2">
               <button type="submit" data-cexmode="draft" class="cex-sub-btn py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold">💾 下書き</button>
-              <button type="submit" data-cexmode="${isAdvisor() ? 'approved' : 'pending'}" class="cex-sub-btn py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-md">
-                ${isAdvisor() ? '✅ 承認・公開' : '📨 顧問へ申請'}
+              <button type="submit" data-cexmode="${canPublishDirectly() ? 'approved' : 'pending'}" class="cex-sub-btn py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-md">
+                ${canPublishDirectly() ? '✅ 承認・公開' : '📨 顧問へ申請'}
               </button>
             </div>
           </form>

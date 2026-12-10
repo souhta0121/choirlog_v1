@@ -66,8 +66,74 @@ function groupSongPartsByMajor(song) {
 }
 
 // ----------------------------------------------------------------------------
-// 2. 画面：🎼 曲・マイルストーン（組曲整理・担当パート選択・目標・課題一覧）
+// 2. 画面：🎼 曲・マイルストーン（組曲整理・お手本参考音源・担当パート選択・目標・課題一覧）
 // ----------------------------------------------------------------------------
+
+const SONG_REFERENCE_LABEL_PRESETS = [
+  '🏆 全国大会・コンクール名演',
+  '🎼 プロ合唱団・模範演奏',
+  '🎹 ピアノ伴奏・テンポ参考',
+  '🎧 パート音取り・ハーモニー参考',
+  '🎤 発音・ディクション参考'
+];
+
+/**
+ * 曲に紐づく全お手本参考音源（曲個別の登録分 ＋ デジタル書庫連動分）を統合して返す
+ */
+function getCombinedSongReferences(song) {
+  if (!song) return [];
+  const out = [];
+  const seenUrls = new Set();
+  const parseMedia = typeof parseRepertoireRefMedia === 'function'
+    ? parseRepertoireRefMedia
+    : (u => ({ kind: /^https?:\/\//i.test(String(u || '')) ? 'link' : 'none', label: '🔗 参考リンク', embedUrl: '', openUrl: String(u || '').trim(), startSec: 0 }));
+
+  const attrs = typeof getSongAttrs === 'function' ? getSongAttrs(song.id) : {};
+  const curated = Array.isArray(attrs.references) ? attrs.references : [];
+  curated.forEach((r, idx) => {
+    const u = String(r?.url || '').trim();
+    if (!u || !/^https?:\/\//i.test(u) || seenUrls.has(u)) return;
+    const media = parseMedia(u);
+    if (media.kind === 'none' || !media.openUrl) return;
+    seenUrls.add(u);
+    const id = String(r.id || `cref_${idx + 1}`);
+    out.push({
+      key: `curated__${song.id}__${id}`,
+      id,
+      label: String(r.label || '').trim() || media.label || '🎧 お手本参考音源',
+      url: u,
+      note: String(r.note || '').trim(),
+      source: 'curated',
+      media
+    });
+  });
+
+  const linkedReps = typeof findRepertoireEntriesForSong === 'function' ? findRepertoireEntriesForSong(song) : [];
+  linkedReps.forEach(rep => {
+    const repRefs = typeof getRepertoireAllReferences === 'function'
+      ? getRepertoireAllReferences(rep)
+      : (rep.referenceUrl ? [{ key: rep.id, id: 'main', label: rep.referenceLabel || '', url: rep.referenceUrl, media: parseMedia(rep.referenceUrl) }] : []);
+    repRefs.forEach(rr => {
+      const u = String(rr?.url || '').trim();
+      if (!u || seenUrls.has(u)) return;
+      const media = rr.media || parseMedia(u);
+      if (!media || media.kind === 'none' || !media.openUrl) return;
+      seenUrls.add(u);
+      out.push({
+        key: `archive__${song.id}__${rr.key}`,
+        id: rr.id || 'rep',
+        label: String(rr.label || '').trim() || media.label || '▶️ 書庫の参考音源',
+        url: u,
+        note: '',
+        source: 'archive',
+        repTitle: rep.title || '',
+        media
+      });
+    });
+  });
+
+  return out;
+}
 
 function renderSongsView() {
   const totalSongsCount = (db.songs || []).length;
@@ -101,6 +167,8 @@ function renderSongsView() {
   const linkedReps = typeof findRepertoireEntriesForSong === 'function' ? findRepertoireEntriesForSong(song) : [];
   const repFolderUrl = linkedReps.find(x => x.folderUrl)?.folderUrl || '';
   const repRefUrl = linkedReps.find(x => x.referenceUrl)?.referenceUrl || '';
+  const combinedRefs = getCombinedSongReferences(song);
+  const nonSingingStaff = typeof isNonSingingStaffProfile === 'function' ? isNonSingingStaffProfile() : isAdvisor();
   const sameSuiteSongs = songAttrs.suiteName
     ? sortSongsBySuite(allActiveSongs.filter(s => getSongAttrs(s.id).suiteName === songAttrs.suiteName))
     : [];
@@ -218,7 +286,7 @@ function renderSongsView() {
         </section>
 
         <!-- 自分のこの曲での担当パート選択（部員用・モバイルでは曲ヘッダーの下に出るよう order 制御不要で自然な位置） -->
-        ${!isAdvisor() ? `
+        ${!nonSingingStaff ? `
           <section class="hidden lg:block bg-white rounded-3xl border border-slate-200 p-4 space-y-2 shadow-sm">
             <div class="flex items-center justify-between gap-2">
               <span class="text-xs font-extrabold text-slate-900">🎵 あなたの担当パート</span>
@@ -320,7 +388,80 @@ function renderSongsView() {
             </div>
           ` : ''}
         </section>
-        ${!isAdvisor() ? `
+
+        <!-- 🎧 お手本・上手な参考音源プレイヤー（曲ごとにすぐ試聴可能） -->
+        <section id="song-model-refs-card" class="bg-white rounded-3xl border border-rose-200/90 p-4 md:p-5 space-y-2.5 shadow-sm">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <h3 class="text-xs font-extrabold text-slate-900">🎧 お手本・上手な参考音源</h3>
+              <span class="px-2 py-0.5 rounded-lg ${combinedRefs.length ? 'bg-rose-50 text-rose-800 border border-rose-200' : 'bg-slate-100 text-slate-500'} text-[10px] font-extrabold">${combinedRefs.length}件</span>
+            </div>
+            ${canEditPartPlan() ? `
+              <button type="button" id="open-song-refs-btn" class="px-2.5 py-1 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-800 text-[10px] font-extrabold shrink-0 transition">
+                ＋ お手本音源を追加・管理
+              </button>
+            ` : ''}
+          </div>
+
+          ${combinedRefs.length ? `
+            <div class="space-y-2">
+              ${combinedRefs.map(ref => {
+                const media = ref.media;
+                const isPlaying = ui.playingSongRefKey === ref.key;
+                const canInline = media.kind === 'iframe' || media.kind === 'audio' || media.kind === 'video';
+                return `
+                  <div class="p-3 rounded-2xl bg-rose-50/40 border border-rose-200/80 space-y-2">
+                    <div class="flex items-start justify-between gap-2 flex-wrap">
+                      <div class="min-w-0 space-y-0.5">
+                        <div class="flex items-center gap-1.5 flex-wrap">
+                          <span class="text-xs font-extrabold text-slate-900 break-words">${esc(ref.label)}</span>
+                          ${ref.source === 'archive' ? '<span class="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-800 text-[9px] font-extrabold">🗄️ 書庫連動</span>' : ''}
+                        </div>
+                        ${ref.note ? `<p class="text-[11px] text-slate-600 leading-relaxed break-words">💡 ${esc(ref.note)}</p>` : ''}
+                      </div>
+                      <div class="flex items-center gap-1.5 shrink-0">
+                        ${canInline ? `
+                          <button type="button" data-song-ref-play="${esc(ref.key)}"
+                            class="song-ref-play-btn px-3 py-1.5 rounded-xl ${isPlaying ? 'bg-slate-700 text-white' : 'bg-rose-600 hover:bg-rose-700 text-white'} text-[11px] font-extrabold shadow-sm transition">
+                            ${isPlaying ? '⏹️ 閉じる' : '▶️ ここで聴く'}
+                          </button>
+                        ` : ''}
+                        <a href="${esc(media.openUrl)}" target="_blank" rel="noopener noreferrer"
+                          class="px-2.5 py-1.5 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-indigo-700 text-[10px] font-extrabold">
+                          🔗 別タブ
+                        </a>
+                      </div>
+                    </div>
+                    ${(isPlaying && media.kind === 'iframe') ? `
+                      <div class="aspect-video w-full rounded-xl overflow-hidden border border-slate-300 bg-black">
+                        <iframe src="${esc(media.embedUrl)}" class="w-full h-full"
+                          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                          allowfullscreen loading="lazy"></iframe>
+                      </div>
+                    ` : ''}
+                    ${(isPlaying && media.kind === 'video') ? `
+                      <video controls class="w-full max-h-72 rounded-xl bg-black" src="${esc(media.openUrl)}"></video>
+                    ` : ''}
+                    ${(isPlaying && media.kind === 'audio') ? `
+                      <audio controls class="w-full" src="${esc(media.openUrl)}"></audio>
+                    ` : ''}
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          ` : `
+            <div class="p-3 rounded-2xl bg-slate-50 border border-dashed border-slate-200 flex items-center justify-between gap-2 flex-wrap">
+              <p class="text-[11px] text-slate-500">まだこの曲のお手本・参考音源が登録されていません（全国大会の名演や模範演奏を登録しておくと全員すぐ聴けます）</p>
+              ${canEditPartPlan() ? `
+                <button type="button" id="empty-add-song-ref-btn" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-extrabold shrink-0 shadow-sm">
+                  ＋ お手本音源を登録
+                </button>
+              ` : ''}
+            </div>
+          `}
+        </section>
+
+        ${!nonSingingStaff ? `
           <section class="lg:hidden bg-white rounded-3xl border border-slate-200 p-3.5 space-y-2 shadow-sm">
             <div class="flex items-center justify-between gap-2">
               <span class="text-xs font-extrabold text-slate-900">🎵 この曲のあなたの担当パート</span>
@@ -480,6 +621,18 @@ function bindSongsEvents() {
     if (song) openSongFormModal(song);
   });
 
+  document.getElementById('open-song-refs-btn')?.addEventListener('click', () => {
+    if (song) openSongReferencesModal(song);
+  });
+  document.getElementById('empty-add-song-ref-btn')?.addEventListener('click', () => {
+    if (song) openSongReferencesModal(song);
+  });
+  document.querySelectorAll('.song-ref-play-btn').forEach(b => b.addEventListener('click', () => {
+    const key = b.dataset.songRefPlay || '';
+    ui.playingSongRefKey = ui.playingSongRefKey === key ? '' : key;
+    renderView();
+  }));
+
   document.getElementById('jump-song-rep-btn')?.addEventListener('click', () => {
     if (!song) return;
     ui.repUsage = 'all';
@@ -632,7 +785,7 @@ function bindSongsEvents() {
  * 👥 パート割一覧モーダル（ソプラノ1 vs 2 等を群ごとに横並びで比較表示）
  */
 function openPartRosterModal(song) {
-  const members = (db.members || []).filter(m => m.role !== 'advisor');
+  const members = (db.members || []).filter(m => !(typeof isNonSingingStaffProfile === 'function' ? isNonSingingStaffProfile(m) : m.role === 'advisor'));
   const grouped = groupSongPartsByMajor(song);
 
   const sortMembers = list => [...list].sort((a, b) => {
@@ -867,7 +1020,7 @@ async function deleteSongCompletely(targetSong) {
   };
   if (Array.isArray(db.events) && db.events.some(eventContainsSong)) {
     db.events = stripSongFromEvents(db.events);
-    if (isAdvisor()) {
+    if (typeof canManageEvents === 'function' ? canManageEvents() : isAdvisor()) {
       try {
         if (typeof mutateEventInSupabase === 'function') {
           await mutateEventInSupabase(stripSongFromEvents);
@@ -1184,7 +1337,8 @@ function openSongFormModal(existingSong, onDone, prefill = null) {
           suiteName,
           suiteOrder,
           lyricist: root.querySelector('#sf-lyricist')?.value.trim() || '',
-          accompaniment: root.querySelector('#sf-acc')?.value || ''
+          accompaniment: root.querySelector('#sf-acc')?.value || '',
+          references: Array.isArray(curAttrs.references) ? curAttrs.references : []
         };
 
         let attrWarn = false;
@@ -1215,6 +1369,178 @@ function openSongFormModal(existingSong, onDone, prefill = null) {
           submitBtn.disabled = false;
           submitBtn.textContent = existingSong ? '✅ 曲の変更を保存する' : '🎼 この曲を登録する';
         }
+      }
+    });
+  });
+}
+
+/**
+ * 🎧 曲ごとのお手本・上手な参考音源 追加・管理モーダル
+ */
+function openSongReferencesModal(song) {
+  if (!song || !canEditPartPlan()) {
+    showToast('お手本音源の追加・管理は顧問・指導者・リーダーのみ可能です', 'warn');
+    return;
+  }
+  let confirmDeleteId = '';
+
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <h2 class="text-sm font-extrabold text-slate-900 truncate">🎧 お手本・参考音源の管理：${esc(song.title)}</h2>
+          <p class="text-[10px] font-bold text-slate-500">YouTube（?t=秒数指定OK）・Googleドライブ音源・動画リンクを複数登録できます</p>
+        </div>
+        <button type="button" data-close-modal="1" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 font-bold shrink-0">×</button>
+      </div>
+
+      <form id="sref-add-form" class="p-3.5 rounded-2xl bg-rose-50/60 border border-rose-200 space-y-2.5">
+        <p class="text-[11px] font-extrabold text-rose-950">＋ 新しいお手本・参考音源を追加</p>
+        <div class="flex flex-wrap gap-1">
+          ${SONG_REFERENCE_LABEL_PRESETS.map(lb => `
+            <button type="button" data-sref-preset="${esc(lb)}"
+              class="sref-preset-chip px-2 py-0.5 rounded-lg bg-white hover:bg-rose-100 border border-rose-200 text-rose-900 text-[10px] font-extrabold">
+              ${esc(lb)}
+            </button>
+          `).join('')}
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-[190px_1fr] gap-1.5">
+          <input id="sref-label" type="text" maxlength="60" placeholder="タイトル・演奏団体名（例：〇〇高校 全国金賞）"
+            class="w-full px-3 py-2 rounded-xl bg-white border border-rose-200 text-xs font-bold">
+          <input id="sref-url" type="url" required placeholder="https://youtu.be/... または Drive共有URL *"
+            class="w-full px-3 py-2 rounded-xl bg-white border border-rose-200 text-xs">
+        </div>
+        <input id="sref-note" type="text" maxlength="140" placeholder="聴きどころメモ（任意・例：冒頭の母音の揃い方と35小節〜のクレッシェンドが理想！）"
+          class="w-full px-3 py-2 rounded-xl bg-white border border-rose-200 text-xs">
+        <button type="submit" id="sref-submit-btn"
+          class="w-full py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-sm transition">
+          🎧 この参考音源を追加する
+        </button>
+      </form>
+
+      <div class="space-y-1.5">
+        <p class="text-[11px] font-extrabold text-slate-700">登録済みのお手本音源一覧</p>
+        <div id="sref-list-wrap" class="space-y-2 max-h-72 overflow-y-auto"></div>
+      </div>
+    </div>
+  `, root => {
+    const listWrap = root.querySelector('#sref-list-wrap');
+    const labelIn = root.querySelector('#sref-label');
+    const urlIn = root.querySelector('#sref-url');
+    const noteIn = root.querySelector('#sref-note');
+
+    root.querySelectorAll('.sref-preset-chip').forEach(btn => btn.addEventListener('click', () => {
+      if (labelIn) {
+        labelIn.value = btn.dataset.srefPreset || '';
+        labelIn.focus();
+      }
+    }));
+
+    const saveCuratedReferences = async nextRefs => {
+      const cur = getSongAttrs(song.id);
+      const nextSingle = {
+        ...cur,
+        references: nextRefs
+      };
+      if (typeof updateSingleSongAttrInSupabase === 'function') {
+        await updateSingleSongAttrInSupabase(song.id, nextSingle);
+      } else {
+        await saveSongAttrsToSupabase({ ...(db.songAttrs || {}), [song.id]: nextSingle });
+      }
+    };
+
+    const drawRefs = () => {
+      const allRefs = getCombinedSongReferences(song);
+      if (!allRefs.length) {
+        listWrap.innerHTML = '<p class="text-center text-xs text-slate-400 py-4">まだ登録された参考音源はありません</p>';
+        return;
+      }
+      listWrap.innerHTML = allRefs.map(r => {
+        const isConfirm = confirmDeleteId === r.id;
+        return `
+          <div class="p-2.5 rounded-2xl bg-slate-50 border border-slate-200 flex items-start justify-between gap-2">
+            <div class="min-w-0 space-y-0.5">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="text-xs font-extrabold text-slate-900 break-words">${esc(r.label)}</span>
+                ${r.source === 'archive' ? '<span class="px-1.5 py-0.5 rounded bg-indigo-50 border border-indigo-200 text-indigo-800 text-[9px] font-extrabold">🗄️ デジタル書庫から自動連動</span>' : ''}
+              </div>
+              ${r.note ? `<p class="text-[10px] text-slate-600 break-words">💡 ${esc(r.note)}</p>` : ''}
+              <a href="${esc(r.url)}" target="_blank" rel="noopener noreferrer" class="block text-[10px] text-indigo-600 hover:underline truncate">${esc(r.url)}</a>
+            </div>
+            ${r.source === 'curated' ? `
+              <button type="button" data-sref-del="${esc(r.id)}"
+                class="sref-del-btn px-2.5 py-1 rounded-xl ${isConfirm ? 'bg-rose-600 text-white' : 'bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700'} text-[10px] font-extrabold shrink-0">
+                ${isConfirm ? '本当に削除？' : '削除'}
+              </button>
+            ` : ''}
+          </div>
+        `;
+      }).join('');
+
+      listWrap.querySelectorAll('.sref-del-btn').forEach(btn => btn.addEventListener('click', async () => {
+        const rid = btn.dataset.srefDel;
+        if (confirmDeleteId !== rid) {
+          confirmDeleteId = rid;
+          drawRefs();
+          return;
+        }
+        btn.disabled = true;
+        try {
+          const curRefs = Array.isArray(getSongAttrs(song.id).references) ? getSongAttrs(song.id).references : [];
+          const nextRefs = curRefs.filter(x => x.id !== rid);
+          await saveCuratedReferences(nextRefs);
+          confirmDeleteId = '';
+          if (ui.playingSongRefKey && ui.playingSongRefKey.endsWith(`__${rid}`)) {
+            ui.playingSongRefKey = '';
+          }
+          drawRefs();
+          renderView();
+          showToast('🗑️ 参考音源を削除しました', 'info');
+        } catch (err) {
+          btn.disabled = false;
+          showToast(`削除エラー：${err?.message || err}`, 'error');
+        }
+      }));
+    };
+
+    drawRefs();
+
+    root.querySelector('#sref-add-form')?.addEventListener('submit', async e => {
+      e.preventDefault();
+      const u = urlIn?.value.trim() || '';
+      if (!u || !/^https?:\/\//i.test(u)) {
+        showToast('https:// から始まる参考音源URLを入力してください', 'warn');
+        return;
+      }
+      const lb = labelIn?.value.trim() || '';
+      const nt = noteIn?.value.trim() || '';
+      const subBtn = root.querySelector('#sref-submit-btn');
+      if (subBtn) { subBtn.disabled = true; subBtn.textContent = '追加中...'; }
+
+      try {
+        const curRefs = Array.isArray(getSongAttrs(song.id).references) ? getSongAttrs(song.id).references : [];
+        if (curRefs.some(x => x.url === u)) {
+          showToast('同じURLがすでに登録されています', 'warn');
+          return;
+        }
+        const media = typeof parseRepertoireRefMedia === 'function' ? parseRepertoireRefMedia(u) : { label: '🎧 お手本参考音源' };
+        const newItem = {
+          id: genId('sref'),
+          label: lb || media.label || '🎧 お手本参考音源',
+          url: u,
+          note: nt
+        };
+        await saveCuratedReferences([...curRefs, newItem]);
+        if (labelIn) labelIn.value = '';
+        if (urlIn) urlIn.value = '';
+        if (noteIn) noteIn.value = '';
+        drawRefs();
+        renderView();
+        showToast('🎧 お手本・参考音源を追加しました！', 'success');
+      } catch (err) {
+        showToast(`保存エラー：${err?.message || err}`, 'error');
+      } finally {
+        if (subBtn) { subBtn.disabled = false; subBtn.textContent = '🎧 この参考音源を追加する'; }
       }
     });
   });

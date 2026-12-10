@@ -137,15 +137,15 @@ function renderTodayView() {
             </div>
           ` : '')}
         </section>
-      ` : (isAdvisor() ? `
+      ` : (canManageEvents() ? `
         <section class="p-3.5 rounded-3xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2">
           <span class="text-xs font-extrabold text-amber-950">🎤 本番ステージ予定が未登録です</span>
           <button type="button" data-jump-tab="manageEvents" class="jump-tab-btn px-3 py-1.5 rounded-xl bg-amber-500 text-navy-950 text-[10px] font-extrabold shrink-0">本番を登録する</button>
         </section>
       ` : '')}
 
-      <!-- 顧問用：申請中メニューのワンタップ承認＆コメント送信ボックス -->
-      ${(isAdvisor() && (dp.status === 'pending' || ex.status === 'pending')) ? `
+      <!-- 顧問・指導者用：申請中メニューのワンタップ承認＆コメント送信ボックス -->
+      ${(canPublishDirectly() && (dp.status === 'pending' || ex.status === 'pending')) ? `
         <section class="p-3.5 md:p-4 rounded-3xl bg-amber-50 border border-amber-300 space-y-2.5 shadow-sm">
           <p class="text-xs font-extrabold text-amber-950">🏫 顧問承認待ちのメニューがあります</p>
           <div class="grid grid-cols-1 ${(dp.status === 'pending' && ex.status === 'pending') ? 'lg:grid-cols-2' : ''} gap-2.5">
@@ -294,7 +294,7 @@ function renderTodayView() {
                 <p class="p-2.5 rounded-2xl bg-violet-50/60 border border-violet-200 text-[11px] font-bold text-violet-950 break-words">📌 ${esc(dp.part_practice_note)}</p>
               ` : ''}
 
-              ${(!isAdvisor() && myPart) ? `
+              ${(!isNonSingingStaffProfile() && myPart) ? `
                 <div class="p-3.5 rounded-2xl bg-violet-50/80 border-2 border-violet-300 space-y-1">
                   <div class="flex items-center justify-between gap-2 flex-wrap">
                     <span class="text-xs font-extrabold text-violet-950">
@@ -319,7 +319,7 @@ function renderTodayView() {
                   </div>
                 ` : ''}
               ` : `
-                ${!isAdvisor() ? `<p class="text-[10px] font-bold text-slate-500">※右上プロフィールで基本パートを設定すると、自分のパートが一番上に大きく表示されます</p>` : ''}
+                ${!isNonSingingStaffProfile() ? `<p class="text-[10px] font-bold text-slate-500">※右上プロフィールで基本パートを設定すると、自分のパートが一番上に大きく表示されます</p>` : ''}
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2 gap-2">
                   ${PARTS.map(pt => `
                     <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
@@ -400,6 +400,7 @@ function renderTodayView() {
                     const slotDur = (s.startTime && s.endTime) ? formatDur(s.startTime, s.endTime) : '';
                     const isEx = s.typeId === 'exercise' || /体操|発声/.test(s.title || '');
                     const isPart = s.typeId === 'part' || /パート/.test(s.title || '');
+                    const slotSongObj = s.songId ? (db.songs || []).find(sg => sg.id === s.songId) : null;
                     const dotCls = isEx ? 'bg-emerald-600' : (isPart ? 'bg-violet-600' : 'bg-indigo-600');
                     return `
                       <div class="relative">
@@ -407,8 +408,9 @@ function renderTodayView() {
                         <div class="p-3 md:p-3.5 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-1">
                           <div class="flex items-center justify-between gap-2 flex-wrap">
                             <span class="text-[11px] font-extrabold text-navy-900">${esc(slotRange || '時間未設定')}</span>
-                            <div class="flex items-center gap-1">
+                            <div class="flex items-center gap-1 flex-wrap">
                               ${slotDur ? `<span class="px-1.5 py-0.5 rounded bg-white border border-slate-200 text-[9px] font-extrabold text-slate-500">${esc(slotDur)}</span>` : ''}
+                              ${slotSongObj ? `<button type="button" data-today-song="${esc(slotSongObj.id)}" class="today-song-btn px-2 py-0.5 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-900 text-[9px] font-extrabold">🎧 曲・参考音源 ›</button>` : ''}
                               ${isEx ? `<button type="button" data-today-sub="exercise" class="lg:hidden today-sub-btn px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 text-[9px] font-extrabold">メニューを見る ›</button>` : ''}
                               ${isPart ? `<button type="button" data-today-sub="part" class="lg:hidden today-sub-btn px-2 py-0.5 rounded-lg bg-violet-100 text-violet-900 text-[9px] font-extrabold">パート練を見る ›</button>` : ''}
                             </div>
@@ -901,8 +903,8 @@ function renderCreatePlanView() {
 
           <div class="grid grid-cols-2 gap-2.5 pt-1">
             <button type="submit" data-cpmode="draft" class="cp-sub-btn py-3 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold transition">💾 下書き保存</button>
-            <button type="submit" data-cpmode="${isAdvisor() ? 'approved' : 'pending'}" class="cp-sub-btn py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-md transition">
-              ${isAdvisor() ? '✅ 承認・公開する' : '📨 顧問へ申請する'}
+            <button type="submit" data-cpmode="${canPublishDirectly() ? 'approved' : 'pending'}" class="cp-sub-btn py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-md transition">
+              ${canPublishDirectly() ? '✅ 承認・公開する' : '📨 顧問へ申請する'}
             </button>
           </div>
         </section>

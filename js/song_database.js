@@ -2047,6 +2047,47 @@ function hasRepertoirePracticeAudio(item) {
   return Boolean(pa && pa !== 'なし' && pa !== '×');
 }
 
+/**
+ * 書庫レコードが持つ全参考音源リスト（メイン referenceUrl ＋ extraReferences）を正規化して返す
+ */
+function getRepertoireAllReferences(item) {
+  if (!item) return [];
+  const out = [];
+  const seenUrls = new Set();
+  const mainUrl = String(item.referenceUrl || '').trim();
+  if (mainUrl && /^https?:\/\//i.test(mainUrl)) {
+    const media = parseRepertoireRefMedia(mainUrl);
+    if (media.kind !== 'none' && media.openUrl) {
+      seenUrls.add(mainUrl);
+      out.push({
+        key: item.id,
+        id: 'main',
+        label: String(item.referenceLabel || '').trim() || media.label || '▶️ 参考音源',
+        url: mainUrl,
+        media
+      });
+    }
+  }
+  if (Array.isArray(item.extraReferences)) {
+    item.extraReferences.forEach((ex, idx) => {
+      const u = String(ex?.url || '').trim();
+      if (!u || !/^https?:\/\//i.test(u) || seenUrls.has(u)) return;
+      const media = parseRepertoireRefMedia(u);
+      if (media.kind === 'none' || !media.openUrl) return;
+      seenUrls.add(u);
+      const rid = String(ex?.id || `ex_${idx + 1}`);
+      out.push({
+        key: `${item.id}__${rid}`,
+        id: rid,
+        label: String(ex?.label || '').trim() || media.label || `▶️ 参考音源 ${out.length + 1}`,
+        url: u,
+        media
+      });
+    });
+  }
+  return out;
+}
+
 function parseRepertoireDurationSec(durStr) {
   const s = String(durStr || '').trim();
   if (!s) return null;
@@ -2303,10 +2344,11 @@ function filterAndSortRepertoire(allItems) {
     if (compF && String(it.composer || '').trim() !== compF) return false;
     if (onlySheet && !hasRepertoireSheet(it)) return false;
     if (onlyPrac && !hasRepertoirePracticeAudio(it)) return false;
-    if (onlyRef && !String(it.referenceUrl || '').trim()) return false;
+    if (onlyRef && getRepertoireAllReferences(it).length === 0) return false;
 
     if (q) {
-      const hay = `${it.title || ''} ${it.composer || ''} ${it.usage || ''} ${it.voicing || ''} ${it.duration || ''} ${it.note || ''} ${it.practiceAudio || ''}`.toLowerCase();
+      const extraLabels = Array.isArray(it.extraReferences) ? it.extraReferences.map(r => r?.label || '').join(' ') : '';
+      const hay = `${it.title || ''} ${it.composer || ''} ${it.usage || ''} ${it.voicing || ''} ${it.duration || ''} ${it.note || ''} ${it.practiceAudio || ''} ${it.referenceLabel || ''} ${extraLabels}`.toLowerCase();
       // スペース区切りの複数キーワードAND検索に対応
       const words = q.split(/[\s　]+/).filter(Boolean);
       if (!words.every(w => hay.includes(w))) return false;
@@ -2345,43 +2387,48 @@ function filterAndSortRepertoire(allItems) {
 // ----------------------------------------------------------------------------
 
 function renderRepertoireMediaBoxHTML(item) {
-  if (!item?.referenceUrl) return '';
-  const media = parseRepertoireRefMedia(item.referenceUrl);
-  if (media.kind === 'none' || !media.openUrl) return '';
-
-  const isPlaying = ui.playingRepId === item.id;
-  const canInline = media.kind === 'iframe' || media.kind === 'audio' || media.kind === 'video';
+  const refs = getRepertoireAllReferences(item);
+  if (!refs.length) return '';
 
   return `
-    <div class="p-2.5 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-2">
-      <div class="flex items-center justify-between gap-2 flex-wrap">
-        <span class="text-[11px] font-extrabold text-slate-700 truncate">${esc(media.label)}</span>
-        <div class="flex items-center gap-1.5 shrink-0">
-          ${canInline ? `
-            <button type="button" data-rep-play="${esc(item.id)}"
-              class="rep-play-btn px-2.5 py-1 rounded-xl ${isPlaying ? 'bg-slate-700 text-white' : 'bg-rose-600 hover:bg-rose-700 text-white'} text-[10px] font-extrabold transition">
-              ${isPlaying ? '⏹️ 閉じる' : '▶️ ここで試聴'}
-            </button>
-          ` : ''}
-          <a href="${esc(media.openUrl)}" target="_blank" rel="noopener noreferrer"
-            class="px-2.5 py-1 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-indigo-700 text-[10px] font-extrabold">
-            🔗 別タブ
-          </a>
-        </div>
-      </div>
-      ${(isPlaying && media.kind === 'iframe') ? `
-        <div class="aspect-video w-full rounded-xl overflow-hidden border border-slate-300 bg-black">
-          <iframe src="${esc(media.embedUrl)}" class="w-full h-full"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-            allowfullscreen loading="lazy"></iframe>
-        </div>
-      ` : ''}
-      ${(isPlaying && media.kind === 'video') ? `
-        <video controls class="w-full max-h-64 rounded-xl bg-black" src="${esc(media.openUrl)}"></video>
-      ` : ''}
-      ${(isPlaying && media.kind === 'audio') ? `
-        <audio controls class="w-full" src="${esc(media.openUrl)}"></audio>
-      ` : ''}
+    <div class="space-y-1.5">
+      ${refs.map(ref => {
+        const media = ref.media;
+        const isPlaying = ui.playingRepId === ref.key;
+        const canInline = media.kind === 'iframe' || media.kind === 'audio' || media.kind === 'video';
+        return `
+          <div class="p-2.5 rounded-2xl bg-rose-50/40 border border-rose-200/80 space-y-2">
+            <div class="flex items-center justify-between gap-2 flex-wrap">
+              <span class="text-[11px] font-extrabold text-slate-800 break-words">🎧 ${esc(ref.label)}</span>
+              <div class="flex items-center gap-1.5 shrink-0">
+                ${canInline ? `
+                  <button type="button" data-rep-play="${esc(ref.key)}"
+                    class="rep-play-btn px-2.5 py-1 rounded-xl ${isPlaying ? 'bg-slate-700 text-white' : 'bg-rose-600 hover:bg-rose-700 text-white'} text-[10px] font-extrabold transition shadow-sm">
+                    ${isPlaying ? '⏹️ 閉じる' : '▶️ ここで聴く'}
+                  </button>
+                ` : ''}
+                <a href="${esc(media.openUrl)}" target="_blank" rel="noopener noreferrer"
+                  class="px-2.5 py-1 rounded-xl bg-white hover:bg-slate-100 border border-slate-200 text-indigo-700 text-[10px] font-extrabold">
+                  🔗 別タブ
+                </a>
+              </div>
+            </div>
+            ${(isPlaying && media.kind === 'iframe') ? `
+              <div class="aspect-video w-full rounded-xl overflow-hidden border border-slate-300 bg-black">
+                <iframe src="${esc(media.embedUrl)}" class="w-full h-full"
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                  allowfullscreen loading="lazy"></iframe>
+              </div>
+            ` : ''}
+            ${(isPlaying && media.kind === 'video') ? `
+              <video controls class="w-full max-h-64 rounded-xl bg-black" src="${esc(media.openUrl)}"></video>
+            ` : ''}
+            ${(isPlaying && media.kind === 'audio') ? `
+              <audio controls class="w-full" src="${esc(media.openUrl)}"></audio>
+            ` : ''}
+          </div>
+        `;
+      }).join('')}
     </div>
   `;
 }
@@ -2389,7 +2436,7 @@ function renderRepertoireMediaBoxHTML(item) {
 function renderRepertoireResultsSectionHTML() {
   const allItems = getSongDatabaseList();
   const filtered = filterAndSortRepertoire(allItems);
-  const advisorMode = isAdvisor();
+  const canEditRep = typeof canEditSongDatabase === 'function' ? canEditSongDatabase() : isAdvisor();
   const canAdoptSong = canEditPartPlan();
   const hasAnyFilter = Boolean(
     (ui.repUsage && ui.repUsage !== 'all') ||
@@ -2422,12 +2469,12 @@ function renderRepertoireResultsSectionHTML() {
         const hasPiano = /ピアノ|piano/i.test(vText);
         const pracAudio = String(it.practiceAudio || '').trim();
         const practiceSong = findActivePracticeSongForRepertoire(it);
-        const isPlayingThis = ui.playingRepId === it.id;
+        const isPlayingThis = Boolean(ui.playingRepId && (ui.playingRepId === it.id || ui.playingRepId.startsWith(`${it.id}__`)));
 
         return `
           <article class="${isPlayingThis ? 'md:col-span-2 xl:col-span-2 ' : ''}p-4 rounded-3xl bg-white border ${it.usage === 'コンクール〇' ? 'border-amber-300 shadow-sm' : 'border-slate-200 shadow-sm'} space-y-2.5 flex flex-col justify-between">
             <div class="space-y-2.5">
-              <!-- 上段バッジ群 ＋ 顧問専用編集ボタン -->
+              <!-- 上段バッジ群 ＋ 編集ボタン -->
               <div class="flex items-start justify-between gap-2">
                 <div class="flex items-center gap-1 flex-wrap">
                   <span class="px-2 py-0.5 rounded-lg border text-[10px] font-extrabold ${uBadge.cls}">${esc(uBadge.label)}</span>
@@ -2440,7 +2487,7 @@ function renderRepertoireResultsSectionHTML() {
                     </button>
                   ` : ''}
                 </div>
-                ${advisorMode ? `
+                ${canEditRep ? `
                   <button type="button" data-rep-edit="${esc(it.id)}"
                     class="rep-edit-btn px-2 py-1 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-[10px] font-extrabold shrink-0">
                     ✏️ 編集
@@ -2523,7 +2570,7 @@ function renderRepertoireResultsSectionHTML() {
 
 function renderRepertoireView() {
   const allItems = getSongDatabaseList();
-  const advisorMode = isAdvisor();
+  const canEditRep = typeof canEditSongDatabase === 'function' ? canEditSongDatabase() : isAdvisor();
   const usageF = ui.repUsage || 'all';
   const voicingF = ui.repVoicing || 'all';
   const accompF = ui.repAccomp || 'all';
@@ -2532,7 +2579,7 @@ function renderRepertoireView() {
   const driveCount = allItems.filter(x => Boolean(x.folderUrl)).length;
   const sheetAnyCount = allItems.filter(hasRepertoireSheet).length;
   const pracCount = allItems.filter(hasRepertoirePracticeAudio).length;
-  const refCount = allItems.filter(x => Boolean(String(x.referenceUrl || '').trim())).length;
+  const refCount = allItems.filter(x => getRepertoireAllReferences(x).length > 0).length;
 
   // 用途フィルターごとの該当件数
   const usageCounts = {};
@@ -2574,7 +2621,7 @@ function renderRepertoireView() {
           </div>
         </div>
 
-        ${advisorMode ? `
+        ${canEditRep ? `
           <div class="flex items-center gap-2 flex-wrap pt-1 border-t border-white/10">
             <button type="button" id="rep-add-btn"
               class="px-3.5 py-2 rounded-2xl bg-amber-400 hover:bg-amber-300 text-navy-950 text-xs font-extrabold shadow-sm transition">
@@ -2584,7 +2631,7 @@ function renderRepertoireView() {
               class="px-3 py-2 rounded-2xl bg-white/15 hover:bg-white/25 text-white text-[11px] font-extrabold transition">
               📥 CSV・スプレッドシート一括取込
             </button>
-            <span class="text-[10px] font-bold text-amber-200/90">※追加・編集・一括取込は顧問のみ操作可能です</span>
+            <span class="text-[10px] font-bold text-amber-200/90">※追加・編集・一括取込は顧問・ボイストレーナー・伴奏者が操作可能です</span>
           </div>
         ` : ''}
       </section>
@@ -2690,8 +2737,9 @@ function renderRepertoireView() {
 // ----------------------------------------------------------------------------
 
 function openRepertoireFormModal(existingItem) {
-  if (!isAdvisor()) {
-    showToast('楽曲データベースの追加・編集は顧問専用です', 'warn');
+  const canEditRep = typeof canEditSongDatabase === 'function' ? canEditSongDatabase() : isAdvisor();
+  if (!canEditRep) {
+    showToast('楽曲データベースの追加・編集は顧問・ボイストレーナー・伴奏者のみ可能です', 'warn');
     return;
   }
   const isEdit = Boolean(existingItem);
@@ -2699,6 +2747,9 @@ function openRepertoireFormModal(existingItem) {
   const folderInitVal = existingItem
     ? (existingItem.folderUrl || (existingItem.sheetStatus === 'available' ? 'あり' : (existingItem.sheetStatus === 'none' ? 'なし' : '')))
     : '';
+  let extraRefs = Array.isArray(existingItem?.extraReferences)
+    ? existingItem.extraReferences.map(r => ({ id: r.id || genId('rref'), label: String(r.label || ''), url: String(r.url || '') }))
+    : [];
 
   openModal(`
     <div class="space-y-3">
@@ -2790,11 +2841,22 @@ function openRepertoireFormModal(existingItem) {
           </div>
         </div>
 
-        <div>
-          <label class="block text-[10px] font-extrabold text-slate-600 mb-1">▶️ 参考音源URL（YouTube等・?t=436 のような秒数付きリンクもそのまま再生対応）</label>
-          <input id="rf-ref" type="url" value="${esc(existingItem?.referenceUrl || '')}"
-            placeholder="https://youtu.be/... または https://www.youtube.com/watch?v=..."
-            class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+        <div class="p-3 rounded-2xl bg-rose-50/50 border border-rose-200 space-y-2">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <label class="block text-[10px] font-extrabold text-rose-950">🎧 上手な参考音源（YouTube等・?t=436 の秒数付きリンクや複数演奏登録に対応）</label>
+            <button type="button" id="rf-add-extra-ref" class="px-2 py-0.5 rounded-lg bg-white hover:bg-rose-100 border border-rose-300 text-rose-800 text-[10px] font-extrabold shrink-0">
+              ＋ 参考音源をもう1件追加
+            </button>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-[170px_1fr] gap-1.5">
+            <input id="rf-ref-label" type="text" maxlength="50" value="${esc(existingItem?.referenceLabel || '')}"
+              placeholder="ラベル（例：全国大会名演）"
+              class="w-full px-2.5 py-2 rounded-xl bg-white border border-rose-200 text-xs font-bold">
+            <input id="rf-ref" type="url" value="${esc(existingItem?.referenceUrl || '')}"
+              placeholder="https://youtu.be/... または https://www.youtube.com/watch?v=..."
+              class="w-full px-3 py-2 rounded-xl bg-white border border-rose-200 text-xs">
+          </div>
+          <div id="rf-extra-refs-wrap" class="space-y-1.5"></div>
         </div>
 
         <div>
@@ -2829,6 +2891,45 @@ function openRepertoireFormModal(existingItem) {
       if (inp) inp.value = btn.dataset.rfPrac || '';
     }));
 
+    const extraWrap = root.querySelector('#rf-extra-refs-wrap');
+    const syncExtraInputs = () => {
+      if (!extraWrap) return;
+      extraWrap.querySelectorAll('[data-exref-idx]').forEach(row => {
+        const idx = Number(row.dataset.exrefIdx);
+        if (!extraRefs[idx]) return;
+        extraRefs[idx].label = row.querySelector('.rf-exref-label')?.value.trim() || '';
+        extraRefs[idx].url = row.querySelector('.rf-exref-url')?.value.trim() || '';
+      });
+    };
+    const renderExtraRefs = () => {
+      if (!extraWrap) return;
+      if (!extraRefs.length) {
+        extraWrap.innerHTML = '';
+        return;
+      }
+      extraWrap.innerHTML = extraRefs.map((er, idx) => `
+        <div data-exref-idx="${idx}" class="grid grid-cols-1 sm:grid-cols-[170px_1fr_auto] gap-1.5 items-center pt-1 border-t border-rose-200/60">
+          <input type="text" maxlength="50" value="${esc(er.label)}" placeholder="ラベル（例：プロ模範演奏）"
+            class="rf-exref-label w-full px-2.5 py-1.5 rounded-xl bg-white border border-rose-200 text-xs font-bold">
+          <input type="url" value="${esc(er.url)}" placeholder="https://youtu.be/..."
+            class="rf-exref-url w-full px-3 py-1.5 rounded-xl bg-white border border-rose-200 text-xs">
+          <button type="button" data-del-exref="${idx}" class="rf-del-exref px-2 py-1.5 rounded-xl bg-white hover:bg-rose-100 border border-rose-200 text-rose-700 text-[10px] font-extrabold">削除</button>
+        </div>
+      `).join('');
+      extraWrap.querySelectorAll('.rf-del-exref').forEach(b => b.addEventListener('click', () => {
+        syncExtraInputs();
+        const idx = Number(b.dataset.delExref);
+        extraRefs.splice(idx, 1);
+        renderExtraRefs();
+      }));
+    };
+    renderExtraRefs();
+    root.querySelector('#rf-add-extra-ref')?.addEventListener('click', () => {
+      syncExtraInputs();
+      extraRefs.push({ id: genId('rref'), label: '', url: '' });
+      renderExtraRefs();
+    });
+
     const delBtn = root.querySelector('#rf-del-btn');
     if (delBtn && isEdit) {
       delBtn.addEventListener('click', async () => {
@@ -2862,9 +2963,20 @@ function openRepertoireFormModal(existingItem) {
       const folderRaw = root.querySelector('#rf-folder')?.value.trim() || '';
       const isFolderUrl = /^https?:\/\//i.test(folderRaw);
       const refRaw = root.querySelector('#rf-ref')?.value.trim() || '';
+      const refLabelRaw = root.querySelector('#rf-ref-label')?.value.trim() || '';
       if (refRaw && !/^https?:\/\//i.test(refRaw)) {
         showToast('参考音源URLは https:// から始まるリンクを入力してください', 'warn');
         return;
+      }
+      syncExtraInputs();
+      const validExtraRefs = [];
+      for (const er of extraRefs) {
+        if (!er.url) continue;
+        if (!/^https?:\/\//i.test(er.url)) {
+          showToast('追加の参考音源URLも https:// から始まるリンクを入力してください', 'warn');
+          return;
+        }
+        validExtraRefs.push({ id: er.id || genId('rref'), label: er.label, url: er.url });
       }
 
       const nextEntry = {
@@ -2882,7 +2994,9 @@ function openRepertoireFormModal(existingItem) {
           ? 'drive'
           : (folderRaw === 'あり' ? 'available' : (folderRaw === 'なし' ? 'none' : (folderRaw ? 'available' : ''))),
         practiceAudio: root.querySelector('#rf-prac')?.value.trim() || '',
-        referenceUrl: refRaw
+        referenceUrl: refRaw,
+        referenceLabel: refRaw ? refLabelRaw : '',
+        extraReferences: validExtraRefs
       };
 
       const saveBtn = root.querySelector('#rf-save-btn');
@@ -3024,7 +3138,11 @@ function mergeRepertoireLists(baseList, incomingList) {
         folderUrl: inc.folderUrl || prev.folderUrl,
         sheetStatus: inc.sheetStatus || prev.sheetStatus,
         practiceAudio: inc.practiceAudio || prev.practiceAudio,
-        referenceUrl: inc.referenceUrl || prev.referenceUrl
+        referenceUrl: inc.referenceUrl || prev.referenceUrl,
+        referenceLabel: inc.referenceLabel || prev.referenceLabel || '',
+        extraReferences: Array.isArray(inc.extraReferences) && inc.extraReferences.length
+          ? inc.extraReferences
+          : (Array.isArray(prev.extraReferences) ? prev.extraReferences : [])
       };
       updated++;
     } else {
@@ -3037,15 +3155,16 @@ function mergeRepertoireLists(baseList, incomingList) {
 }
 
 function openRepertoireImportModal() {
-  if (!isAdvisor()) {
-    showToast('一括取込は顧問専用です', 'warn');
+  const canEditRep = typeof canEditSongDatabase === 'function' ? canEditSongDatabase() : isAdvisor();
+  if (!canEditRep) {
+    showToast('一括取込は顧問・ボイストレーナー・伴奏者のみ可能です', 'warn');
     return;
   }
 
   openModal(`
     <div class="space-y-3">
       <div class="flex items-center justify-between">
-        <h2 class="text-sm font-extrabold text-slate-900">📥 CSV ／ スプレッドシート一括取込（顧問専用）</h2>
+        <h2 class="text-sm font-extrabold text-slate-900">📥 CSV ／ スプレッドシート一括取込</h2>
         <button type="button" data-close-modal="1" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 font-bold">×</button>
       </div>
 
@@ -3235,7 +3354,8 @@ function bindRepertoireResultsEvents(scopeRoot) {
   }));
 
   scopeRoot.querySelectorAll('.rep-edit-btn').forEach(b => b.addEventListener('click', () => {
-    if (!isAdvisor()) return;
+    const canEditRep = typeof canEditSongDatabase === 'function' ? canEditSongDatabase() : isAdvisor();
+    if (!canEditRep) return;
     const item = getSongDatabaseList().find(x => x.id === b.dataset.repEdit);
     if (item) openRepertoireFormModal(item);
   }));
@@ -3264,12 +3384,14 @@ function bindRepertoireResultsEvents(scopeRoot) {
 }
 
 function bindRepertoireEvents() {
+  const canEditRep = () => (typeof canEditSongDatabase === 'function' ? canEditSongDatabase() : isAdvisor());
+
   document.getElementById('rep-add-btn')?.addEventListener('click', () => {
-    if (isAdvisor()) openRepertoireFormModal(null);
+    if (canEditRep()) openRepertoireFormModal(null);
   });
 
   document.getElementById('rep-import-btn')?.addEventListener('click', () => {
-    if (isAdvisor()) openRepertoireImportModal();
+    if (canEditRep()) openRepertoireImportModal();
   });
 
   document.getElementById('rep-export-csv-btn')?.addEventListener('click', exportRepertoireToCSV);

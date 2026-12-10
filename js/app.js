@@ -11,7 +11,7 @@
 function renderView() {
   // 権限のない運営専用タブが残っていた場合は安全にトップ画面へ戻す
   if (
-    (ui.tab === 'manageEvents' && !isAdvisor()) ||
+    (ui.tab === 'manageEvents' && !canManageEvents()) ||
     (ui.tab === 'createPlan' && !canEditPlan()) ||
     (ui.tab === 'createExercise' && !canEditExercise()) ||
     (ui.tab === 'createPart' && !canEditPartPlan())
@@ -26,7 +26,8 @@ function renderView() {
 
   if (hdrDate) hdrDate.textContent = formatTodayHeader();
   if (hdrDesktopDate) hdrDesktopDate.textContent = `📅 ${formatJPDate(getTodayISO())}`;
-  if (hdrProf) hdrProf.textContent = `${isAdvisor() ? '🏫' : '👤'} ${profile?.nickname || '設定'}`;
+  const roleIcon = typeof getRoleIcon === 'function' ? getRoleIcon(profile?.role) : (isAdvisor() ? '🏫' : '👤');
+  if (hdrProf) hdrProf.textContent = `${roleIcon} ${profile?.nickname || '氏名・役職設定'}`;
 
   const extView = (window.ChoirViews && window.ChoirViews[ui.tab]) || null;
   if (hdrTitle) hdrTitle.textContent = extView?.title || 'ChoirLog';
@@ -117,12 +118,14 @@ function getNavMenuGroups() {
     {
       id: 'admin',
       label: '🛠️ 運営・作成メニュー',
-      hidden: !(canEditPlan() || canEditPartPlan() || canEditExercise()),
+      hidden: !(canManageEvents() || canEditPlan() || canEditPartPlan() || canEditExercise() || canManageMemberRoles()),
       items: [
-        ...(isAdvisor() ? [{ tab: 'manageEvents', label: '🎤 本番・演奏曲を管理する' }] : []),
+        ...(canManageEvents() ? [{ tab: 'manageEvents', label: '🎤 本番・演奏曲を管理する' }] : []),
         ...(canEditPlan() ? [{ tab: 'createPlan', label: '📝 今日の予定を作る' }] : []),
         ...(canEditExercise() ? [{ tab: 'createExercise', label: '🤸 今日の発声を作る' }] : []),
         ...(canEditPartPlan() ? [{ tab: 'createPart', label: '🎵 パート練習を作る' }] : []),
+        ...(canManageMemberRoles() ? [{ action: 'roster', label: '👥 名簿・役職変更（代交代）' }] : []),
+        ...(isAdvisor() ? [{ action: 'gemini', label: '🤖 Gemini AI 設定', badge: db.geminiConfigured ? 'ON' : '未設定', badgeTone: db.geminiConfigured ? 'indigo' : 'amber' }] : []),
         ...(isAdvisor() ? [{ action: 'drive', label: '📁 録音保存先（Drive）設定' }] : [])
       ]
     }
@@ -134,7 +137,7 @@ function renderDesktopSidebar() {
   if (!aside) return;
   const groups = getNavMenuGroups();
   const roleLabel = getRoleLabel(profile?.role);
-  const subMeta = (!isAdvisor() && (profile?.cohort || profile?.part))
+  const subMeta = (!isNonSingingStaffProfile() && (profile?.cohort || profile?.part))
     ? [profile.cohort ? `${profile.cohort}期生` : '', profile.part || ''].filter(Boolean).join('・')
     : '';
 
@@ -180,6 +183,7 @@ function renderDesktopSidebar() {
         <div class="min-w-0">
           <p class="text-xs font-extrabold text-white truncate">${esc(profile?.nickname || '部員')}</p>
           <p class="text-[11px] font-bold text-indigo-300 truncate">${esc(roleLabel)}${subMeta ? `（${esc(subMeta)}）` : ''}</p>
+          <p class="text-[10px] text-slate-400 mt-0.5">✏️ 氏名・役職・PW変更</p>
         </div>
         <span class="text-xs text-slate-400 shrink-0">⚙️</span>
       </button>
@@ -196,6 +200,10 @@ function renderDesktopSidebar() {
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else if (b.dataset.sact === 'drive') {
       openDriveSettingModal();
+    } else if (b.dataset.sact === 'gemini') {
+      openGeminiSettingModal();
+    } else if (b.dataset.sact === 'roster') {
+      openMemberRosterModal();
     }
   }));
   aside.querySelector('#desk-profile-btn')?.addEventListener('click', openProfileModal);
@@ -269,6 +277,10 @@ function openDrawer() {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       } else if (b.dataset.dact === 'drive') {
         openDriveSettingModal();
+      } else if (b.dataset.dact === 'gemini') {
+        openGeminiSettingModal();
+      } else if (b.dataset.dact === 'roster') {
+        openMemberRosterModal();
       }
     }));
   };
@@ -290,11 +302,12 @@ function openProfileModal() {
   const resettableMembers = [...(db.members || [])]
     .filter(m => m.role !== 'advisor')
     .sort((a, b) => ((Number(a.cohort) || 999) - (Number(b.cohort) || 999)) || String(a.nickname || '').localeCompare(String(b.nickname || ''), 'ja'));
+  const isFixedStaffRole = profile?.role === 'advisor' || profile?.role === 'trainer';
 
   openModal(`
     <div class="space-y-3">
       <div class="flex items-center justify-between">
-        <h2 class="text-sm font-extrabold text-slate-900">👤 プロフィール・アカウント設定</h2>
+        <h2 class="text-sm font-extrabold text-slate-900">👤 氏名（登録名）・役職・アカウント設定</h2>
         <button type="button" data-close-modal="1" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 font-bold">×</button>
       </div>
 
@@ -309,44 +322,56 @@ function openProfileModal() {
         </span>
       </div>
 
-      <!-- 基本プロフィール編集 -->
+      <!-- 基本プロフィール編集（実名への変更・代交代時の役職変更） -->
       <form id="prof-edit-form" class="space-y-2.5">
         <div>
-          <label class="block text-[10px] font-extrabold text-slate-600 mb-1">表示名（ニックネーム）</label>
-          <input id="pe-nick" type="text" required maxlength="16" value="${esc(profile?.nickname || '')}"
-            class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
+          <label for="pe-nick" class="block text-[10px] font-extrabold text-slate-700 mb-1">氏名（実名フルネーム・後からいつでも変更可）*</label>
+          <input id="pe-nick" type="text" required maxlength="24" value="${esc(profile?.nickname || '')}"
+            placeholder="例：山田 花子"
+            class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-indigo-200 text-xs font-bold">
+          <p class="mt-1 text-[10px] text-slate-500">※顧問・指導者が把握しやすいよう、本名のフルネームにしてください。</p>
         </div>
-        ${!isAdvisor() ? `
+        ${!isFixedStaffRole ? `
           <div class="grid grid-cols-2 gap-2">
             <div>
-              <label class="block text-[10px] font-extrabold text-slate-600 mb-1">基本パート</label>
+              <label for="pe-part" class="block text-[10px] font-extrabold text-slate-600 mb-1">基本パート</label>
               <select id="pe-part" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
                 <option value="" ${!profile?.part ? 'selected' : ''}>未設定</option>
                 ${PARTS.map(pt => `<option value="${pt}" ${profile?.part === pt ? 'selected' : ''}>${pt}</option>`).join('')}
               </select>
             </div>
             <div>
-              <label class="block text-[10px] font-extrabold text-slate-600 mb-1">期生</label>
+              <label for="pe-cohort" class="block text-[10px] font-extrabold text-slate-600 mb-1">期生</label>
               <select id="pe-cohort" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
+                <option value="" ${!profile?.cohort ? 'selected' : ''}>外部・期生なし</option>
                 ${cohortList.map(c => `<option value="${c}" ${Number(profile?.cohort) === Number(c) ? 'selected' : ''}>${c}期生</option>`).join('')}
               </select>
             </div>
           </div>
-          <div>
-            <label class="block text-[10px] font-extrabold text-slate-600 mb-1">役割・係（代交代・担当変更時もここから変更OK）</label>
-            <select id="pe-role" class="w-full px-3 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs font-bold">
+          <div class="p-2.5 rounded-2xl bg-indigo-50/60 border border-indigo-200 space-y-1">
+            <label for="pe-role" class="block text-[10px] font-extrabold text-indigo-950">🔄 役職・係（代交代・担当変更時はここから切り替え）</label>
+            <select id="pe-role" class="w-full px-3 py-2 rounded-xl bg-white border border-indigo-200 text-xs font-extrabold text-slate-900">
               <option value="member" ${profile?.role === 'member' ? 'selected' : ''}>🎤 一般部員</option>
               <option value="conductor" ${profile?.role === 'conductor' ? 'selected' : ''}>🎼 学生指揮者</option>
               <option value="partLeader" ${profile?.role === 'partLeader' ? 'selected' : ''}>🎵 パーリー</option>
               <option value="exercise" ${profile?.role === 'exercise' ? 'selected' : ''}>🤸 発声・体操担当</option>
+              <option value="accompanist" ${profile?.role === 'accompanist' ? 'selected' : ''}>🎹 伴奏者</option>
             </select>
+            <p class="text-[10px] text-indigo-800/80">※引退・代交代で役職を引き継ぐ際も、旧担当→「一般部員」、新担当→「学生指揮者」等へ変更できます。</p>
           </div>
-          <p class="text-[10px] text-slate-400">※曲ごとの細かい担当パート（S1/S2等）は「🎼 曲」画面から選べます。</p>
         ` : ''}
         <button type="submit" id="pe-save-btn" class="w-full py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm">
-          💾 プロフィールを保存する
+          💾 氏名・プロフィールの変更を保存する
         </button>
       </form>
+
+      ${canManageMemberRoles() ? `
+        <button type="button" id="open-roster-from-prof-btn"
+          class="w-full py-2.5 px-3 rounded-2xl bg-violet-50 hover:bg-violet-100 border border-violet-200 text-violet-900 text-xs font-extrabold flex items-center justify-between transition">
+          <span>👥 部員・スタッフ名簿 ＆ 役職一括変更（代交代）</span>
+          <span>開く ›</span>
+        </button>
+      ` : ''}
 
       <!-- パスワード変更（折りたたみ） -->
       <div class="rounded-2xl border border-slate-200 overflow-hidden">
@@ -437,15 +462,16 @@ function openProfileModal() {
       ` : ''}
     </div>
   `, root => {
-    // 1. 基本プロフィールの保存（自分の表示名・基本パート・期生・係）
+    // 1. 基本プロフィールの保存（自分の氏名・基本パート・期生・役職）
     root.querySelector('#prof-edit-form')?.addEventListener('submit', async e => {
       e.preventDefault();
       if (!sb || !currentUser) return;
       const nickname = root.querySelector('#pe-nick')?.value.trim() || profile?.nickname || '部員';
       const patch = { nickname, updated_at: new Date().toISOString() };
-      if (!isAdvisor()) {
+      if (!isFixedStaffRole) {
         patch.part = root.querySelector('#pe-part')?.value || '';
-        patch.cohort = Number(root.querySelector('#pe-cohort')?.value) || null;
+        const rawCohort = root.querySelector('#pe-cohort')?.value || '';
+        patch.cohort = rawCohort ? (Number(rawCohort) || null) : null;
         patch.role = root.querySelector('#pe-role')?.value || profile?.role || 'member';
       }
       const saveBtn = root.querySelector('#pe-save-btn');
@@ -461,12 +487,16 @@ function openProfileModal() {
         if (meInMembers) Object.assign(meInMembers, patch);
         closeModal();
         renderView();
-        showToast('✅ プロフィールを保存しました！', 'success');
+        showToast('✅ 氏名・役職設定を保存しました！', 'success');
       } catch (err) {
         showToast(`通信エラー：${err?.message || err}`, 'error');
       } finally {
-        if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = '💾 プロフィールを保存する'; }
+        if (saveBtn) { saveBtn.disabled = false; saveBtn.textContent = '💾 氏名・プロフィールの変更を保存する'; }
       }
+    });
+
+    root.querySelector('#open-roster-from-prof-btn')?.addEventListener('click', () => {
+      openMemberRosterModal();
     });
 
     // 2. 自分のログインパスワード変更（折りたたみ開閉・👁️表示切替・更新処理）
@@ -674,6 +704,359 @@ function openDriveSettingModal() {
   });
 }
 
+/**
+ * 🤖 Gemini AI 設定モーダル（顧問専用：APIキーはブラウザへ返らない public.app_secrets へ暗号通信保存）
+ */
+function openGeminiSettingModal() {
+  if (!isAdvisor()) {
+    showToast('Gemini AI設定は顧問専用です', 'warn');
+    return;
+  }
+  let clearConfirmStep = false;
+
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-center justify-between">
+        <h2 class="text-sm font-extrabold text-slate-900">🤖 Gemini AI 設定（顧問専用）</h2>
+        <button type="button" data-close-modal="1" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 font-bold">×</button>
+      </div>
+
+      <div class="p-3 rounded-2xl ${db.geminiConfigured ? 'bg-emerald-50 border-emerald-200 text-emerald-950' : 'bg-amber-50 border-amber-200 text-amber-950'} border space-y-1">
+        <p class="text-xs font-extrabold">
+          ${db.geminiConfigured ? '✅ Gemini APIキー登録済み（AI自動補完・タグ付け有効）' : '⚠️ Gemini APIキーが未登録です'}
+        </p>
+        <p class="text-[11px] opacity-90 leading-relaxed">
+          登録したキーは Supabase の非公開領域（<code>app_secrets</code>）に保存され、サーバー上の Edge Function から呼び出されます（生徒のブラウザや GitHub 上にキーは一切公開されません）。
+        </p>
+      </div>
+
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between">
+          <label for="gem-key-in" class="text-[11px] font-extrabold text-slate-700">
+            ${db.geminiConfigured ? '新しい Gemini API キー（更新する場合のみ入力）' : 'Gemini API キーを入力'}
+          </label>
+          <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer"
+            class="text-[10px] font-extrabold text-indigo-600 hover:underline">
+            🔑 Google AI Studio で取得 ↗
+          </a>
+        </div>
+        <div class="relative">
+          <input id="gem-key-in" type="password" autocomplete="off" placeholder="AIzaSy..."
+            class="w-full pl-3 pr-10 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-mono font-bold">
+          <button type="button" id="gem-key-eye-btn"
+            class="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg text-slate-500 hover:bg-slate-200/70 text-xs">👁️</button>
+        </div>
+      </div>
+
+      <p id="gem-status-msg" class="hidden text-[11px] font-bold p-2.5 rounded-xl border"></p>
+
+      <div class="flex items-center gap-2 pt-1">
+        ${db.geminiConfigured ? `
+          <button type="button" id="gem-clear-btn"
+            class="px-3 py-2.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-extrabold shrink-0">
+            キー削除
+          </button>
+        ` : ''}
+        ${db.geminiConfigured ? `
+          <button type="button" id="gem-ping-btn"
+            class="px-3 py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold shrink-0">
+            接続テスト
+          </button>
+        ` : ''}
+        <button type="button" id="gem-save-btn"
+          class="flex-1 py-2.5 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm transition">
+          💾 保存して有効化する
+        </button>
+      </div>
+    </div>
+  `, root => {
+    const inp = root.querySelector('#gem-key-in');
+    const msgEl = root.querySelector('#gem-status-msg');
+    const showMsg = (txt, ok) => {
+      if (!msgEl) return;
+      msgEl.textContent = txt;
+      msgEl.className = `text-[11px] font-bold p-2.5 rounded-xl border ${ok ? 'bg-emerald-50 border-emerald-200 text-emerald-800' : 'bg-rose-50 border-rose-200 text-rose-700'}`;
+      msgEl.classList.remove('hidden');
+    };
+
+    root.querySelector('#gem-key-eye-btn')?.addEventListener('click', () => {
+      if (!inp) return;
+      inp.type = inp.type === 'password' ? 'text' : 'password';
+    });
+
+    root.querySelector('#gem-ping-btn')?.addEventListener('click', async e => {
+      if (!sb) return;
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = '確認中...';
+      try {
+        const { data, error } = await sb.functions.invoke('gemini-assist', { body: { mode: 'ping' } });
+        if (error || !data?.ok) {
+          showMsg(data?.error || error?.message || '接続テストに失敗しました', false);
+        } else {
+          showMsg(`✅ ${data.message || 'Gemini APIへの接続を確認しました！'}`, true);
+        }
+      } catch (err) {
+        showMsg(`通信エラー：${err?.message || err}`, false);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '接続テスト';
+      }
+    });
+
+    root.querySelector('#gem-clear-btn')?.addEventListener('click', async e => {
+      if (!sb) return;
+      const btn = e.currentTarget;
+      if (!clearConfirmStep) {
+        clearConfirmStep = true;
+        btn.textContent = '本当に削除？';
+        btn.className = 'px-3 py-2.5 rounded-2xl bg-rose-600 text-white text-xs font-extrabold shrink-0';
+        return;
+      }
+      btn.disabled = true;
+      try {
+        const { data, error } = await sb.rpc('set_gemini_api_key', { p_api_key: '' });
+        if (error || !data?.ok) {
+          showMsg(error?.message || data?.error || '削除に失敗しました', false);
+          btn.disabled = false;
+          return;
+        }
+        db.geminiConfigured = false;
+        closeModal();
+        renderView();
+        showToast('Gemini APIキーを削除しました', 'info');
+      } catch (err) {
+        btn.disabled = false;
+        showMsg(`エラー：${err?.message || err}`, false);
+      }
+    });
+
+    root.querySelector('#gem-save-btn')?.addEventListener('click', async e => {
+      if (!sb) return;
+      const keyVal = inp?.value.trim() || '';
+      if (!keyVal) {
+        showMsg('Gemini APIキー（AIza...）を入力してください', false);
+        return;
+      }
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = '保存・テスト中...';
+      try {
+        const { data, error } = await sb.rpc('set_gemini_api_key', { p_api_key: keyVal });
+        if (error || !data?.ok) {
+          showMsg(error?.message || data?.error || '保存に失敗しました', false);
+          return;
+        }
+        db.geminiConfigured = true;
+        const ping = await sb.functions.invoke('gemini-assist', { body: { mode: 'ping' } });
+        if (ping.error || !ping.data?.ok) {
+          showMsg(`キーは保存しましたが接続確認で警告がありました：${ping.data?.error || ping.error?.message || 'キー文字列をご確認ください'}`, false);
+          renderView();
+          return;
+        }
+        closeModal();
+        renderView();
+        showToast('🤖 Gemini APIキーを保存し、接続を確認しました！', 'success');
+      } catch (err) {
+        showMsg(`通信エラー：${err?.message || err}`, false);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '💾 保存して有効化する';
+      }
+    });
+  });
+}
+
+/**
+ * 👥 部員・スタッフ名簿 ＆ 役職一括変更モーダル（代交代・氏名修正対応）
+ */
+function openMemberRosterModal() {
+  if (!canManageMemberRoles()) {
+    showToast('名簿・役職管理は顧問・学生指揮者専用です', 'warn');
+    return;
+  }
+
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-extrabold text-slate-900">👥 部員・指導者名簿 ＆ 役職変更（代交代対応）</h2>
+          <p class="text-[10px] text-slate-500 mt-0.5">
+            ${isAdvisor()
+              ? '代交代時の役職（学指揮・パーリー・発声担当・伴奏者）の切り替えや、登録名の実名修正が行えます'
+              : '代交代や係変更に伴う部員の役職（学指揮・パーリー・発声担当・伴奏者⇔一般部員）を切り替えられます'}
+          </p>
+        </div>
+        <button type="button" data-close-modal="1" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 font-bold shrink-0">×</button>
+      </div>
+
+      <div id="roster-officers-summary" class="p-3 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-1 text-[11px]"></div>
+      <div id="roster-filter-bar" class="flex flex-wrap gap-1"></div>
+      <div id="roster-list-wrap" class="space-y-2 max-h-[55vh] overflow-y-auto pr-0.5"></div>
+    </div>
+  `, root => {
+    const summaryEl = root.querySelector('#roster-officers-summary');
+    const filterEl = root.querySelector('#roster-filter-bar');
+    const listEl = root.querySelector('#roster-list-wrap');
+
+    const drawRoster = () => {
+      const members = [...(db.members || [])].sort((a, b) => {
+        const aStaff = isNonSingingStaffProfile(a) ? 0 : 1;
+        const bStaff = isNonSingingStaffProfile(b) ? 0 : 1;
+        if (aStaff !== bStaff) return aStaff - bStaff;
+        const ca = Number(a.cohort) || 999;
+        const cb = Number(b.cohort) || 999;
+        if (ca !== cb) return ca - cb;
+        return String(a.nickname || '').localeCompare(String(b.nickname || ''), 'ja');
+      });
+
+      const fmtPerson = m => `${m.nickname || '未設定'}${m.cohort ? `(${m.cohort}期)` : ''}`;
+      const conductors = members.filter(m => m.role === 'conductor').map(fmtPerson);
+      const partLeaders = members.filter(m => m.role === 'partLeader').map(fmtPerson);
+      const exLeaders = members.filter(m => m.role === 'exercise').map(fmtPerson);
+      const accompanists = members.filter(m => m.role === 'accompanist').map(fmtPerson);
+      const trainers = members.filter(m => m.role === 'trainer').map(fmtPerson);
+
+      if (summaryEl) {
+        summaryEl.innerHTML = `
+          <p class="text-[10px] font-extrabold text-indigo-900">📌 現在の役職・指導体制（全${members.length}名）</p>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-3 gap-y-0.5 text-[11px] text-slate-700">
+            <p><strong class="text-indigo-950">🎼 学指揮：</strong>${esc(conductors.join('、') || '未設定')}</p>
+            <p><strong class="text-violet-950">🎵 パーリー：</strong>${esc(partLeaders.join('、') || '未設定')}</p>
+            <p><strong class="text-emerald-950">🤸 発声担当：</strong>${esc(exLeaders.join('、') || '未設定')}</p>
+            <p><strong class="text-sky-950">🎹 伴奏者：</strong>${esc(accompanists.join('、') || '未設定')}</p>
+            ${trainers.length ? `<p class="sm:col-span-2"><strong class="text-teal-950">🗣️ ボイトレ：</strong>${esc(trainers.join('、'))}</p>` : ''}
+          </div>
+        `;
+      }
+
+      const cohortsInDb = [...new Set(members.map(m => Number(m.cohort)).filter(n => Number.isFinite(n) && n > 0))].sort((a, b) => a - b);
+      const curF = ui.rosterCohortFilter || 'all';
+      const filterTabs = [
+        { id: 'all', label: `すべて (${members.length})` },
+        { id: 'staff', label: '🏫 顧問・指導・伴奏' },
+        ...cohortsInDb.map(c => ({ id: String(c), label: `${c}期生 (${members.filter(m => Number(m.cohort) === c).length})` }))
+      ];
+
+      if (filterEl) {
+        filterEl.innerHTML = filterTabs.map(t => `
+          <button type="button" data-ros-f="${esc(t.id)}"
+            class="ros-f-btn px-2.5 py-1 rounded-xl text-[10px] font-extrabold border transition ${curF === t.id ? 'bg-navy-900 text-white border-navy-900' : 'bg-slate-50 hover:bg-indigo-50 text-slate-700 border-slate-200'}">
+            ${esc(t.label)}
+          </button>
+        `).join('');
+        filterEl.querySelectorAll('.ros-f-btn').forEach(b => b.addEventListener('click', () => {
+          ui.rosterCohortFilter = b.dataset.rosF || 'all';
+          drawRoster();
+        }));
+      }
+
+      const filtered = members.filter(m => {
+        if (curF === 'all') return true;
+        if (curF === 'staff') return isNonSingingStaffProfile(m) || m.role === 'accompanist';
+        return String(m.cohort || '') === curF;
+      });
+
+      const advisorMode = isAdvisor();
+      const studentRoleOptions = [
+        { val: 'member', label: '🎤 一般部員' },
+        { val: 'conductor', label: '🎼 学生指揮者' },
+        { val: 'partLeader', label: '🎵 パーリー' },
+        { val: 'exercise', label: '🤸 発声・体操担当' },
+        { val: 'accompanist', label: '🎹 伴奏者' }
+      ];
+      const advisorRoleOptions = [
+        ...studentRoleOptions,
+        { val: 'trainer', label: '🗣️ ボイストレーナー' },
+        { val: 'advisor', label: '🏫 顧問' }
+      ];
+
+      if (listEl) {
+        listEl.innerHTML = filtered.length ? filtered.map(m => {
+          const isMe = Boolean(currentUser?.id && m.id === currentUser.id);
+          const canEditThisRow = advisorMode
+            ? true
+            : (m.role !== 'advisor' && m.role !== 'trainer');
+          const roleOpts = advisorMode ? advisorRoleOptions : studentRoleOptions;
+
+          return `
+            <div data-ros-row="${esc(m.id)}" class="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div class="min-w-0 flex-1 space-y-1">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  ${m.cohort ? `<span class="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-900 text-[10px] font-extrabold">${esc(m.cohort)}期生</span>` : '<span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-950 text-[10px] font-extrabold">指導・外部</span>'}
+                  ${m.part ? `<span class="px-1.5 py-0.5 rounded bg-violet-50 border border-violet-200 text-violet-900 text-[10px] font-extrabold">${esc(m.part)}</span>` : ''}
+                  ${isMe ? '<span class="px-1.5 py-0.5 rounded bg-navy-900 text-white text-[9px] font-extrabold">あなた</span>' : ''}
+                </div>
+                ${advisorMode ? `
+                  <input type="text" data-ros-nick="${esc(m.id)}" maxlength="24" value="${esc(m.nickname || '')}"
+                    placeholder="氏名（実名フルネーム）"
+                    class="w-full sm:max-w-[220px] px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-extrabold text-slate-900">
+                ` : `
+                  <p class="text-xs font-extrabold text-slate-900 break-words">${esc(m.nickname || '未設定')}</p>
+                `}
+              </div>
+
+              <div class="flex items-center gap-1.5 shrink-0">
+                ${canEditThisRow ? `
+                  <select data-ros-role="${esc(m.id)}" ${(!advisorMode && m.role === 'advisor') ? 'disabled' : ''}
+                    class="px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-extrabold text-slate-800">
+                    ${roleOpts.map(opt => `<option value="${opt.val}" ${m.role === opt.val ? 'selected' : ''}>${esc(opt.label)}</option>`).join('')}
+                  </select>
+                  <button type="button" data-ros-save="${esc(m.id)}"
+                    class="ros-save-btn px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-extrabold shadow-sm transition">
+                    変更保存
+                  </button>
+                ` : `
+                  <span class="px-2.5 py-1 rounded-xl bg-white border border-slate-200 text-[11px] font-extrabold text-slate-600">${esc(getRoleLabel(m.role))}</span>
+                `}
+              </div>
+            </div>
+          `;
+        }).join('') : '<p class="text-center text-xs text-slate-400 py-5">該当するメンバーはいません</p>';
+
+        listEl.querySelectorAll('.ros-save-btn').forEach(btn => btn.addEventListener('click', async () => {
+          if (!sb) return;
+          const targetId = btn.dataset.rosSave;
+          const targetMem = (db.members || []).find(x => x.id === targetId);
+          if (!targetMem) return;
+          const roleSel = listEl.querySelector(`[data-ros-role="${targetId}"]`);
+          const nickIn = listEl.querySelector(`[data-ros-nick="${targetId}"]`);
+          const nextRole = roleSel ? roleSel.value : targetMem.role;
+          const nextNick = (advisorMode && nickIn) ? (nickIn.value.trim() || targetMem.nickname) : targetMem.nickname;
+
+          const patch = { role: nextRole, updated_at: new Date().toISOString() };
+          if (advisorMode) patch.nickname = nextNick;
+
+          btn.disabled = true;
+          btn.textContent = '保存中...';
+          try {
+            const { error } = await sb.from('profiles').update(patch).eq('id', targetId);
+            if (error) {
+              showToast(`更新エラー：${error.message}`, 'error');
+              btn.disabled = false;
+              btn.textContent = '変更保存';
+              return;
+            }
+            Object.assign(targetMem, patch);
+            if (currentUser?.id === targetId && profile) {
+              profile = { ...profile, ...patch };
+            }
+            drawRoster();
+            renderView();
+            showToast(`✅ ${nextNick} さんの設定（${getRoleLabel(nextRole)}）を保存しました`, 'success');
+          } catch (err) {
+            btn.disabled = false;
+            btn.textContent = '変更保存';
+            showToast(`通信エラー：${err?.message || err}`, 'error');
+          }
+        }));
+      }
+    };
+
+    drawRoster();
+  }, { wide: true });
+}
+
 // ----------------------------------------------------------------------------
 // 5. 認証・初回登録・有効化フロー
 // ----------------------------------------------------------------------------
@@ -821,6 +1204,24 @@ function bindAuthEvents() {
   }));
 
   let signupRoleMode = 'member';
+  const syncStaffSignupLabels = () => {
+    const staffRole = document.getElementById('su-staff-role')?.value || 'advisor';
+    const pcLabel = document.getElementById('su-passcode-label');
+    const pcIn = document.getElementById('su-passcode');
+    const guideText = document.getElementById('su-staff-guide-text');
+    if (staffRole === 'advisor') {
+      if (pcLabel) pcLabel.textContent = '顧問パスワード';
+      if (pcIn) pcIn.placeholder = '顧問パスワードを入力';
+      if (guideText) guideText.textContent = '先生ご自身のメールアドレスとログイン用パスワード（6文字以上）を決め、管理者用の「顧問パスワード」を入力してください。';
+    } else {
+      if (pcLabel) pcLabel.textContent = '合言葉（部員合言葉 または 顧問PW）';
+      if (pcIn) pcIn.placeholder = '部員合言葉 または 顧問PWを入力';
+      if (guideText) guideText.textContent = 'ご自身のメールアドレス（Gmail等も可）とログイン用パスワード（6文字以上）を決め、顧問から共有された合言葉を入力してください。';
+    }
+  };
+
+  document.getElementById('su-staff-role')?.addEventListener('change', syncStaffSignupLabels);
+
   document.getElementById('su-type-member')?.addEventListener('click', () => {
     signupRoleMode = 'member';
     document.getElementById('su-type-member').className = 'py-2 rounded-xl text-xs font-extrabold border bg-indigo-600 text-white border-indigo-600 shadow-sm';
@@ -834,15 +1235,13 @@ function bindAuthEvents() {
   });
 
   document.getElementById('su-type-advisor')?.addEventListener('click', () => {
-    signupRoleMode = 'advisor';
+    signupRoleMode = 'staff';
     document.getElementById('su-type-advisor').className = 'py-2 rounded-xl text-xs font-extrabold border bg-amber-500 text-navy-950 border-amber-500 shadow-sm';
     document.getElementById('su-type-member').className = 'py-2 rounded-xl text-xs font-extrabold border bg-slate-50 text-slate-600 border-slate-200';
     document.getElementById('su-advisor-guide').classList.remove('hidden');
     document.getElementById('su-member-fields').classList.add('hidden');
     document.getElementById('su-part-hint').classList.add('hidden');
-    document.getElementById('su-passcode-label').textContent = '顧問パスワード';
-    const pcIn = document.getElementById('su-passcode');
-    if (pcIn) pcIn.placeholder = '顧問パスワードを入力';
+    syncStaffSignupLabels();
   });
 
   document.getElementById('login-form')?.addEventListener('submit', async e => {
@@ -888,8 +1287,16 @@ function bindAuthEvents() {
     const password = document.getElementById('su-password').value;
     const passcode = document.getElementById('su-passcode').value.trim();
     const nickname = document.getElementById('su-nick').value.trim();
-    const cohort = signupRoleMode === 'advisor' ? null : Number(document.getElementById('su-cohort').value);
-    const role = signupRoleMode === 'advisor' ? 'advisor' : document.getElementById('su-role').value;
+    if (!nickname) {
+      errEl.textContent = '本名のフルネームを入力してください';
+      errEl.classList.remove('hidden');
+      return;
+    }
+    const isStaffMode = signupRoleMode === 'staff';
+    const cohort = isStaffMode ? null : Number(document.getElementById('su-cohort').value);
+    const role = isStaffMode
+      ? (document.getElementById('su-staff-role')?.value || 'advisor')
+      : document.getElementById('su-role').value;
 
     if (btn) { btn.disabled = true; btn.textContent = '登録処理中...'; }
     try {
@@ -917,7 +1324,7 @@ function bindAuthEvents() {
 
       const { data: rpcData, error: rpcErr } = await sb.rpc('activate_member_profile', {
         p_passcode: passcode,
-        p_nickname: nickname || (signupRoleMode === 'advisor' ? '顧問' : '部員'),
+        p_nickname: nickname,
         p_part: '',
         p_cohort: cohort,
         p_role: role

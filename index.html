@@ -194,23 +194,33 @@
       <form id="signup-form" class="space-y-3 hidden">
         <div class="grid grid-cols-2 gap-1.5">
           <button type="button" id="su-type-member" class="py-2 rounded-xl text-xs font-extrabold border bg-indigo-600 text-white border-indigo-600 shadow-sm">🎤 部員として登録</button>
-          <button type="button" id="su-type-advisor" class="py-2 rounded-xl text-xs font-extrabold border bg-slate-50 text-slate-600 border-slate-200">🏫 顧問として登録</button>
+          <button type="button" id="su-type-advisor" class="py-2 rounded-xl text-xs font-extrabold border bg-slate-50 text-slate-600 border-slate-200">🏫 顧問・指導・伴奏</button>
         </div>
 
-        <div id="su-advisor-guide" class="hidden p-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-[11px] text-amber-950 leading-relaxed">
-          <strong>🏫 顧問の初回登録：</strong>先生ご自身のメールアドレスと任意のログインパスワード（6文字以上）を決め、管理者用の「顧問パスワード」を入力してください。
+        <div id="su-advisor-guide" class="hidden p-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-[11px] text-amber-950 space-y-2 leading-relaxed">
+          <div>
+            <label for="su-staff-role" class="block text-[10px] font-extrabold text-amber-950 mb-1">登録する立場を選択</label>
+            <select id="su-staff-role" class="w-full px-3 py-2 rounded-xl bg-white border border-amber-300 text-xs font-extrabold text-slate-900">
+              <option value="advisor">🏫 顧問（顧問パスワードが必要）</option>
+              <option value="trainer">🗣️ ボイストレーナー（部員合言葉 または 顧問PW）</option>
+              <option value="accompanist">🎹 伴奏者・ピアニスト（部員合言葉 または 顧問PW）</option>
+            </select>
+          </div>
+          <p id="su-staff-guide-text" class="text-[10px] text-amber-900">
+            先生ご自身のメールアドレスとログイン用パスワード（6文字以上）を決め、管理者用の「顧問パスワード」を入力してください。
+          </p>
         </div>
 
         <div>
           <div class="flex items-center justify-between gap-1 mb-1">
-            <label for="su-email" class="block text-[11px] font-extrabold text-slate-700">メールアドレス（@前だけでOK）</label>
+            <label for="su-email" class="block text-[11px] font-extrabold text-slate-700">メールアドレス（学校IDは@前だけでOK）</label>
             <button type="button" data-append-domain="su-email" class="append-domain-btn px-2 py-0.5 rounded-lg bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-700 text-[10px] font-extrabold">＋学校ドメイン補完</button>
           </div>
           <input id="su-email" type="text" inputmode="email" autocomplete="username" required placeholder="ID（@の前）またはメールアドレス"
             class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-semibold">
         </div>
         <div>
-          <label for="su-password" class="block text-[11px] font-extrabold text-slate-700 mb-1">個人パスワード（6文字以上・任意）</label>
+          <label for="su-password" class="block text-[11px] font-extrabold text-slate-700 mb-1">個人パスワード（6文字以上・自分で設定）</label>
           <div class="relative">
             <input id="su-password" type="password" minlength="6" autocomplete="new-password" required placeholder="今後のログインに使うパスワード"
               class="w-full pl-3.5 pr-11 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-semibold">
@@ -226,9 +236,12 @@
           </div>
         </div>
         <div>
-          <label for="su-nick" class="block text-[11px] font-extrabold text-slate-700 mb-1">表示名（ニックネーム / 先生のお名前）</label>
-          <input id="su-nick" type="text" maxlength="16" placeholder="例：佐藤 / S.K（顧問は空欄で「顧問」）"
-            class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-semibold">
+          <label for="su-nick" class="block text-[11px] font-extrabold text-slate-700 mb-1">氏名（実名フルネームで入力）*</label>
+          <input id="su-nick" type="text" required maxlength="24" placeholder="例：山田 花子（あだ名・イニシャル不可）"
+            class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-indigo-300 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          <p class="mt-1.5 p-2 rounded-xl bg-indigo-50/80 border border-indigo-200 text-[10px] font-bold text-indigo-950 leading-relaxed">
+            📌 顧問・指導者が誰かすぐ把握できるよう、ニックネームやイニシャルではなく<strong>本名のフルネーム（姓・名）</strong>で登録してください（※登録後もプロフィール画面から変更できます）。
+          </p>
         </div>
 
         <div id="su-member-fields" class="grid grid-cols-2 gap-2">
@@ -242,16 +255,17 @@
             </select>
           </div>
           <div>
-            <label for="su-role" class="block text-[11px] font-extrabold text-slate-700 mb-1">役割</label>
+            <label for="su-role" class="block text-[11px] font-extrabold text-slate-700 mb-1">役割（後から変更可）</label>
             <select id="su-role" class="w-full px-3 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold">
               <option value="member">🎤 一般部員</option>
               <option value="conductor">🎼 学生指揮者</option>
               <option value="partLeader">🎵 パーリー</option>
               <option value="exercise">🤸 発声・体操担当</option>
+              <option value="accompanist">🎹 伴奏者（部員）</option>
             </select>
           </div>
         </div>
-        <p id="su-part-hint" class="text-[10px] text-slate-500 leading-relaxed">※担当パートは曲ごとに異なるため、登録後に「🎼 曲・目標」から各曲ごとに選べます。</p>
+        <p id="su-part-hint" class="text-[10px] text-slate-500 leading-relaxed">※担当パートは曲ごとに異なるため、登録後に「🎼 曲」から選べます。代交代時の役職変更もプロフィールからいつでも行えます。</p>
         <p id="signup-err" class="text-[11px] font-bold text-rose-600 bg-rose-50 border border-rose-200 p-2.5 rounded-xl hidden"></p>
         <button type="submit" id="signup-btn" class="w-full py-3 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-extrabold shadow-md transition">登録してはじめる</button>
       </form>
@@ -259,13 +273,16 @@
       <!-- 合言葉有効化フォーム -->
       <form id="activate-form" class="space-y-3 hidden">
         <div class="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-[11px] text-amber-950 font-bold leading-relaxed">
-          アカウント作成は完了しています。最後に部員合言葉（顧問の先生は顧問パスワード）を入力して有効化してください。
+          アカウント作成は完了しています。合言葉（顧問の先生は顧問パスワード）と<strong>本名のフルネーム</strong>を入力して有効化してください。
         </div>
         <div class="relative">
           <input id="act-passcode" type="password" autocomplete="off" required placeholder="部員合言葉 / 顧問パスワードを入力" class="w-full pl-3.5 pr-11 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-semibold">
           <button type="button" data-toggle-pw="act-passcode" class="pw-eye-btn absolute right-2 top-1/2 -translate-y-1/2 w-8 h-8 rounded-xl text-slate-500 hover:bg-slate-200/70 flex items-center justify-center text-sm" aria-label="表示切替">👁️</button>
         </div>
-        <input id="act-nick" type="text" maxlength="16" placeholder="表示名（例：佐藤 / 顧問）" class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-slate-200 text-sm font-semibold">
+        <div>
+          <input id="act-nick" type="text" required maxlength="24" placeholder="氏名（実名フルネーム 例：山田 花子）" class="w-full px-3.5 py-2.5 rounded-2xl bg-slate-50 border border-indigo-300 text-sm font-semibold">
+          <p class="mt-1 text-[10px] font-bold text-indigo-800">※把握しやすいよう本名のフルネームで入力してください</p>
+        </div>
         <p id="activate-err" class="text-[11px] font-bold text-rose-600 bg-rose-50 border border-rose-200 p-2.5 rounded-xl hidden"></p>
         <button type="submit" id="activate-btn" class="w-full py-3 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold shadow-md">有効化してはじめる</button>
         <button type="button" id="act-logout-btn" class="w-full py-2 rounded-xl bg-slate-100 text-slate-600 text-xs font-bold">別のアカウントで入り直す</button>
@@ -329,7 +346,7 @@
       </div>
       <div id="drawer-body" class="flex-1 overflow-y-auto p-3 space-y-2"></div>
       <div class="p-3 border-t border-slate-100 bg-slate-50 grid grid-cols-2 gap-2">
-        <button type="button" id="drawer-profile-btn" class="py-2 rounded-xl bg-white border border-slate-200 text-[11px] font-extrabold text-slate-700">👤 プロフィール</button>
+        <button type="button" id="drawer-profile-btn" class="py-2 rounded-xl bg-white border border-slate-200 text-[11px] font-extrabold text-slate-700">👤 氏名・役職設定</button>
         <button type="button" id="drawer-logout-btn" class="py-2 rounded-xl bg-rose-50 border border-rose-200 text-[11px] font-extrabold text-rose-700">🚪 ログアウト</button>
       </div>
     </aside>
@@ -401,15 +418,15 @@
   </script>
 
   <!-- ==================== JavaScript モジュール群 ==================== -->
-  <script src="js/core.js?v=19.4"></script>
-  <script src="js/absence_advisor.js?v=19.4"></script>
-  <script src="js/events.js?v=19.4"></script>
-  <script src="js/songs_events.js?v=19.4"></script>
-  <script src="js/song_database.js?v=19.4"></script>
-  <script src="js/record_diary.js?v=19.4"></script>
-  <script src="js/today_plans.js?v=19.4"></script>
-  <script src="js/exercise_part.js?v=19.4"></script>
-  <script src="js/library.js?v=19.4"></script>
-  <script src="js/app.js?v=19.4"></script>
+  <script src="js/core.js?v=19.5"></script>
+  <script src="js/absence_advisor.js?v=19.5"></script>
+  <script src="js/events.js?v=19.5"></script>
+  <script src="js/songs_events.js?v=19.5"></script>
+  <script src="js/song_database.js?v=19.5"></script>
+  <script src="js/record_diary.js?v=19.5"></script>
+  <script src="js/today_plans.js?v=19.5"></script>
+  <script src="js/exercise_part.js?v=19.5"></script>
+  <script src="js/library.js?v=19.5"></script>
+  <script src="js/app.js?v=19.5"></script>
 </body>
 </html>
