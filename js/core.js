@@ -1,5 +1,6 @@
+/** ChoirLog Core Engine Module */
 // ============================================================================
-// ChoirLog 共通エンジン：設定・Supabase接続・共通状態・ユーティリティ [v10]
+// ChoirLog 共通エンジン：設定・Supabase接続・共通状態・ユーティリティ [v17]
 // ============================================================================
 // 配置先：js/core.js
 // ============================================================================
@@ -75,6 +76,7 @@ const db = {
   songs: [],
   songAttrs: {},
   events: [],
+  eventsInitialized: false,
   voiceLibrary: [],
   dailyPlans: {},
   exercises: {},
@@ -92,7 +94,11 @@ const ui = {
   tab: 'today',
   todaySubTab: 'plan',
   otherPartsOpen: false,
+  planDraft: null,
   recordTargets: [],
+  recDraftRaw: '',
+  recDraftSection: '',
+  recDraftDriveUrl: '',
   lastSavedMemos: [],
   isRecording: false,
   mediaRecorder: null,
@@ -112,6 +118,7 @@ const ui = {
   searchOnlyMedia: false,
   searchShowCleared: true,
   selectedEventId: '',
+  showPastEvents: false,
   selectedSongId: '',
   songSortMode: 'suite',
   songIssueFilter: 'all_view',
@@ -129,26 +136,30 @@ const ui = {
   drawerOpenGroup: ''
 };
 
-// ----------------------------------------------------------------------------
-// 3. Supabase 接続・データ一括読込
-// ----------------------------------------------------------------------------
-function getStoredConfig() {
-  try {
-    const savedUrl = (localStorage.getItem(CFG_URL_KEY) || '').trim();
-    const savedKey = (localStorage.getItem(CFG_ANON_KEY) || '').trim();
-    const validSavedUrl = /^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(savedUrl)
-      ? savedUrl.replace(/\/$/, '')
-      : '';
-    const validSavedKey = /^(sb_publishable_[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.test(savedKey)
-      ? savedKey
-      : '';
-    return {
-      url: (validSavedUrl && validSavedKey) ? validSavedUrl : DEFAULT_SUPABASE_URL,
-      key: (validSavedUrl && validSavedKey) ? validSavedKey : DEFAULT_SUPABASE_KEY
-    };
-  } catch (e) {
-    return { url: DEFAULT_SUPABASE_URL, key: DEFAULT_SUPABASE_KEY };
+/**
+ * ログアウト・アカウント切替時に前ユーザーの編集ドラフトや管理タブ状態をリセットする
+ */
+function resetSessionState() {
+  db.internalMemos = {};
+  ui.tab = 'today';
+  ui.todaySubTab = 'plan';
+  ui.planDraft = null;
+  ui.evDraft = null;
+  ui.editingEventId = '';
+  ui.recordTargets = [];
+  ui.recDraftRaw = '';
+  ui.recDraftSection = '';
+  ui.recDraftDriveUrl = '';
+  ui.lastSavedMemos = [];
+  if (ui.recUrl) {
+    try { URL.revokeObjectURL(ui.recUrl); } catch (_) {}
   }
+  ui.recBlob = null;
+  ui.recUrl = '';
+  ui.playingMemoId = '';
+  ui.playingLibId = '';
+  ui.drawerOpenGroup = '';
+}
 }
 
 function saveStoredConfig(url, key) {
@@ -226,15 +237,44 @@ async function loadAllData() {
     db.absences = absRes.data || [];
     db.members = (profRes.data || []).filter(m => m.is_approved);
 
+    // メタ情報の初期化（アカウント切替時の残留防止）
+    db.events = [];
+    db.eventsInitialized = false;
+    db.voiceLibrary = [];
+    db.songAttrs = {};
+    db.driveGasUrl = '';
+
     const metaMap = {};
     (metaRes.data || []).forEach(r => { metaMap[r.key] = r.value; });
     if (Array.isArray(metaMap.cohorts) && metaMap.cohorts.length) db.cohorts = metaMap.cohorts;
     if (typeof metaMap.drive_gas_url === 'string') db.driveGasUrl = metaMap.drive_gas_url;
-    if (Array.isArray(metaMap.events)) db.events = metaMap.events;
+    if (Array.isArray(metaMap.events)) {
+      db.events = metaMap.events;
+      db.eventsInitialized = true;
+    }
     if (Array.isArray(metaMap.voice_library)) db.voiceLibrary = metaMap.voice_library;
     if (metaMap.song_attrs && typeof metaMap.song_attrs === 'object' && !Array.isArray(metaMap.song_attrs)) {
       db.songAttrs = metaMap.song_attrs;
     }
+
+    if (syncEl) syncEl.textContent = '⚡';
+  } catch (err) {
+    if (syncEl) syncEl.textContent = '⚠️';
+    showToast(`データ同期エラー：${err.message || err}`, 'error');
+  }
+}
+
+async function saveEventsToSupabase(nextList) {
+  const sorted = [...nextList].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  const { error } = await sb.from('app_meta').upsert({
+    key: 'events',
+    value: sorted,
+    updated_at: new Date().toISOString()
+  });
+  if (error) throw error;
+  db.events = sorted;
+  db.eventsInitialized = true;
+}
 
     if (syncEl) syncEl.textContent = '⚡';
   } catch (err) {
@@ -295,15 +335,12 @@ function canEditPlan() { return ['advisor', 'conductor'].includes(profile?.role)
 function canEditPartPlan() { return ['advisor', 'conductor', 'partLeader'].includes(profile?.role); }
 function canEditExercise() { return ['advisor', 'exercise', 'conductor'].includes(profile?.role); }
 
-function getRoleLabel(role) {
-  const map = {
-    advisor: '顧問',
-    conductor: '学生指揮者',
-    partLeader: 'パーリー',
-    exercise: '発声・体操担当',
-    member: '部員'
-  };
-  return map[role] || '部員';
+/**
+ * つぶやき・課題のピン留め／解決ステータスを変更できる権限（投稿者本人・学指揮・パーリー・顧問）
+ */
+function canManageMemo(m) {
+  if (!m) return false;
+  return Boolean((m.author_id && currentUser?.id && m.author_id === currentUser.id) || canEditPartPlan());
 }
 
 function normalizeSchoolEmail(raw) {
@@ -494,8 +531,8 @@ function getMajorPartGroupsForSong(song) {
 }
 
 function getEventsList() {
-  if (Array.isArray(db.events) && db.events.length) {
-    return [...db.events].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  if (db.eventsInitialized || (Array.isArray(db.events) && db.events.length)) {
+    return [...(db.events || [])].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
   }
   const map = new Map();
   getActiveSongs().forEach(s => {
@@ -524,7 +561,16 @@ function getNextEvent() {
 
 function getEventSongs(ev) {
   if (!ev) return [];
-  const ids = Array.isArray(ev.songIds) ? ev.songIds : [];
+  let ids = Array.isArray(ev.songIds) ? ev.songIds : [];
+  if (!ids.length && Array.isArray(ev.stages) && ev.stages.length) {
+    const seen = new Set();
+    ids = [];
+    ev.stages.forEach(st => {
+      (Array.isArray(st?.songIds) ? st.songIds : []).forEach(id => {
+        if (id && !seen.has(id)) { seen.add(id); ids.push(id); }
+      });
+    });
+  }
   const all = db.songs || [];
   return ids.map(id => all.find(s => s.id === id)).filter(Boolean);
 }
@@ -653,4 +699,32 @@ function closeModal() {
   overlay.classList.remove('flex');
   document.body.style.overflow = '';
 }
-// --- End of core.js ---
+
+/**
+ * クリップボードへ安全にコピーする（iFrame制限や非対応環境でのフォールバック付き）
+ */
+async function copyTextToClipboard(text) {
+  const str = String(text ?? '');
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      await navigator.clipboard.writeText(str);
+      return true;
+    }
+  } catch (_) {}
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = str;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return Boolean(ok);
+  } catch (_) {
+    return false;
+  }
+}
+// ============================================================================
+// End of js/core.js
