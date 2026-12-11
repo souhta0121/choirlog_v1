@@ -162,10 +162,14 @@ const ui = {
   playingSongRefKey: '',
   rosterCohortFilter: 'all',
   rosterStatusFilter: 'active',
+  repVisibleLimit: 48,
+  voicesVisibleLimit: 40,
   lastSyncAt: 0,
+  lastLocalWriteAt: 0,
   realtimeChannel: null,
   realtimeDebounceTimer: null,
   pendingBackgroundRender: false,
+  _lastSidebarSig: '',
   repQuery: '',
   repUsage: 'all',
   repVoicing: 'all',
@@ -283,8 +287,12 @@ function resetSessionState() {
   ui.playingSongRefKey = '';
   ui.rosterCohortFilter = 'all';
   ui.rosterStatusFilter = 'active';
+  ui.repVisibleLimit = 48;
+  ui.voicesVisibleLimit = 40;
   ui.lastSyncAt = 0;
+  ui.lastLocalWriteAt = 0;
   ui.pendingBackgroundRender = false;
+  ui._lastSidebarSig = '';
   ui.repQuery = '';
   ui.repUsage = 'all';
   ui.repVoicing = 'all';
@@ -479,12 +487,69 @@ function cleanSingleSongAttr(attr) {
   return { suiteName, suiteOrder, lyricist, accompaniment, references };
 }
 
+const REP_CACHE_STORAGE_KEY = 'choirlog_rep_cache_v1';
+
+function markLocalWrite() {
+  ui.lastLocalWriteAt = Date.now();
+}
+
+function readRepertoireLocalCache() {
+  try {
+    const raw = localStorage.getItem(REP_CACHE_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && Array.isArray(parsed.items) && parsed.items.length > 0 && typeof parsed.maxUpdatedAt === 'string') {
+      return parsed;
+    }
+  } catch (_) {}
+  return null;
+}
+
+function writeRepertoireLocalCache(items, maxUpdatedAt) {
+  try {
+    if (!Array.isArray(items) || !items.length) {
+      localStorage.removeItem(REP_CACHE_STORAGE_KEY);
+      return;
+    }
+    localStorage.setItem(REP_CACHE_STORAGE_KEY, JSON.stringify({
+      maxUpdatedAt: String(maxUpdatedAt || new Date().toISOString()),
+      items
+    }));
+  } catch (_) {}
+}
+
+async function fetchAndCacheRepertoireFromSupabase() {
+  if (!sb) return false;
+  try {
+    const { data, error } = await sb
+      .from('repertoire_items')
+      .select('*')
+      .order('sort_index', { ascending: true })
+      .limit(2000);
+    if (error || !Array.isArray(data) || data.length === 0) return false;
+    const mapped = data.map(mapRepertoireRowToApp);
+    let maxUpd = '';
+    data.forEach(r => {
+      const u = String(r.updated_at || '');
+      if (u > maxUpd) maxUpd = u;
+    });
+    db.songDatabase = mapped;
+    db.songDatabaseInitialized = true;
+    writeRepertoireLocalCache(mapped, maxUpd);
+    return true;
+  } catch (_) {
+    return false;
+  }
+}
+
 /**
- * アプリ起動時・手動同期・バックグラウンド自動同期時に全テーブルの最新データを並列取得する
+ * アプリ起動時・手動同期・画面復帰時の軽量差分同期を行う
  */
 async function loadAllData(options = {}) {
   if (!sb) return;
-  const preserveHistory = Boolean(options && options.preserveHistory);
+  const deltaOnly = Boolean(options && options.deltaOnly);
+  const preserveHistory = Boolean((options && options.preserveHistory) || deltaOnly);
+  const forceFull = Boolean(options && options.forceFull);
   const silent = Boolean(options && options.silent);
   const setSyncIcon = icon => {
     ui.syncStatusIcon = icon;
@@ -501,6 +566,74 @@ async function loadAllData(options = {}) {
     const prevSongMemoIds = preserveHistory && db.fetchedSongMemoIds ? { ...db.fetchedSongMemoIds } : {};
     const prevDiaryDates = preserveHistory && db.fetchedDiaryDates ? { ...db.fetchedDiaryDates } : {};
 
+    // 画面復帰時（visibilitychange）の軽量差分同期モード：日常変動するテーブルの直近分のみ取得（数KB）
+    if (deltaOnly) {
+      const [
+        songsRes,
+        plansRes,
+        exRes,
+        memosRes,
+        advRes,
+        absRes,
+        profRes
+      ] = await Promise.all([
+        sb.from('songs').select('*').order('target_date', { ascending: true }),
+        sb.from('daily_plans').select('*').order('date', { ascending: false }).limit(14),
+        sb.from('exercises').select('*').order('date', { ascending: false }).limit(14),
+        sb.from('memos').select('*').order('created_at', { ascending: false }).limit(60),
+        sb.from('advisor_messages').select('*').order('created_at', { ascending: false }).limit(80),
+        sb.from('absences').select('*').order('target_date', { ascending: false }).limit(80),
+        sb.from('profiles').select('id, nickname, part, cohort, role, member_status, song_parts, is_approved')
+      ]);
+
+      if (Array.isArray(songsRes?.data)) db.songs = songsRes.data;
+      (plansRes?.data || []).forEach(p => { db.dailyPlans[String(p.date).slice(0, 10)] = p; });
+      (exRes?.data || []).forEach(e => { db.exercises[String(e.date).slice(0, 10)] = e; });
+
+      if (Array.isArray(memosRes?.data)) {
+        const freshMemos = memosRes.data;
+        const freshById = new Map(freshMemos.map(m => [m.id, m]));
+        const merged = [...freshMemos];
+        prevMemos.forEach(oldM => { if (oldM && !freshById.has(oldM.id)) merged.push(oldM); });
+        db.memos = merged.sort((a, b) =>
+          String(b.created_at || b.practice_date || '').localeCompare(String(a.created_at || a.practice_date || ''))
+        );
+      }
+
+      if (Array.isArray(advRes?.data)) db.advisorMessages = advRes.data;
+      if (Array.isArray(absRes?.data)) {
+        const freshAbs = absRes.data;
+        const freshAbsIds = new Set(freshAbs.map(a => a.id));
+        const keptOld = (db.absences || []).filter(a => a && !freshAbsIds.has(a.id));
+        db.absences = [...freshAbs, ...keptOld];
+      }
+      if (Array.isArray(profRes?.data)) {
+        db.members = profRes.data.filter(m => m.is_approved);
+        db._memberNameMap = null;
+        if (currentUser?.id) {
+          const freshMe = db.members.find(m => m.id === currentUser.id);
+          if (freshMe && profile) profile = { ...profile, ...freshMe };
+        }
+      }
+      ui.lastSyncAt = Date.now();
+      setSyncIcon('⚡');
+      return;
+    }
+
+    // app_meta は肥大化しない3つの設定キーのみピンポイント取得
+    let metaQuery = sb.from('app_meta').select('key, value');
+    if (typeof metaQuery.in === 'function') {
+      metaQuery = metaQuery.in('key', ['cohorts', 'drive_gas_url', 'gemini_ai_configured']);
+    }
+
+    // 書庫データはローカルキャッシュの最新タイムスタンプ1行（約60B）だけ照合し、未変更なら50KB通信を完全スキップ
+    const cachedRep = !forceFull ? readRepertoireLocalCache() : null;
+    const repHeadPromise = sb
+      .from('repertoire_items')
+      .select('updated_at')
+      .order('updated_at', { ascending: false })
+      .limit(1);
+
     const [
       songsRes,
       plansRes,
@@ -514,22 +647,22 @@ async function loadAllData(options = {}) {
       metaRes,
       eventsTableRes,
       voiceLibTableRes,
-      repTableRes,
+      repHeadRes,
       songAttrTableRes
     ] = await Promise.all([
       sb.from('songs').select('*').order('target_date', { ascending: true }),
-      sb.from('daily_plans').select('*').order('date', { ascending: false }).limit(90),
-      sb.from('exercises').select('*').order('date', { ascending: false }).limit(90),
+      sb.from('daily_plans').select('*').order('date', { ascending: false }).limit(35),
+      sb.from('exercises').select('*').order('date', { ascending: false }).limit(35),
       sb.from('exercise_catalog').select('*').order('sort_order', { ascending: true }),
-      sb.from('memos').select('*').order('created_at', { ascending: false }).limit(300),
-      sb.from('advisor_messages').select('*').order('created_at', { ascending: false }).limit(150),
+      sb.from('memos').select('*').order('created_at', { ascending: false }).limit(180),
+      sb.from('advisor_messages').select('*').order('created_at', { ascending: false }).limit(120),
       isAdvisor() ? sb.from('advisor_internal_memos').select('*') : Promise.resolve({ data: [], error: null }),
-      sb.from('absences').select('*').order('target_date', { ascending: false }).limit(300),
+      sb.from('absences').select('*').order('target_date', { ascending: false }).limit(120),
       sb.from('profiles').select('id, nickname, part, cohort, role, member_status, song_parts, is_approved'),
-      sb.from('app_meta').select('*'),
+      metaQuery,
       sb.from('choir_events').select('*').order('date', { ascending: true }),
       sb.from('voice_library_items').select('*').order('updated_at', { ascending: false }),
-      sb.from('repertoire_items').select('*').order('sort_index', { ascending: true }).limit(2000),
+      repHeadPromise,
       sb.from('song_attributes').select('*')
     ]);
 
@@ -562,14 +695,14 @@ async function loadAllData(options = {}) {
       db.memos = merged.sort((a, b) =>
         String(b.created_at || b.practice_date || '').localeCompare(String(a.created_at || a.practice_date || ''))
       );
-      db.allMemosLoaded = prevAllLoaded || freshMemos.length < 300;
+      db.allMemosLoaded = prevAllLoaded || freshMemos.length < 180;
       db.fetchedSongMemoIds = prevSongMemoIds;
       db.fetchedDiaryDates = prevDiaryDates;
     } else {
       db.fetchedDiaryDates = {};
       db.fetchedSongMemoIds = {};
       db.memos = freshMemos;
-      db.allMemosLoaded = freshMemos.length < 300;
+      db.allMemosLoaded = freshMemos.length < 180;
     }
 
     db.advisorMessages = advRes.data || [];
@@ -579,6 +712,7 @@ async function loadAllData(options = {}) {
 
     db.absences = absRes.data || [];
     db.members = (profRes.data || []).filter(m => m.is_approved);
+    db._memberNameMap = null;
     if (currentUser?.id) {
       const freshMe = db.members.find(m => m.id === currentUser.id);
       if (freshMe && profile) {
@@ -602,41 +736,45 @@ async function loadAllData(options = {}) {
     if (typeof metaMap.drive_gas_url === 'string') db.driveGasUrl = metaMap.drive_gas_url;
     if (typeof metaMap.gemini_ai_configured === 'boolean') db.geminiConfigured = metaMap.gemini_ai_configured;
 
-    // 正規化テーブル優先ロード（空の場合は旧 app_meta からフォールバック）
-    if (!eventsTableRes?.error && Array.isArray(eventsTableRes?.data) && eventsTableRes.data.length > 0) {
+    if (!eventsTableRes?.error && Array.isArray(eventsTableRes?.data)) {
       db.events = eventsTableRes.data.map(mapEventRowToApp);
       db.eventsInitialized = true;
-    } else if (Array.isArray(metaMap.events)) {
-      db.events = metaMap.events;
-      db.eventsInitialized = true;
-    } else if (!eventsTableRes?.error && Array.isArray(eventsTableRes?.data)) {
-      db.events = [];
-      db.eventsInitialized = true;
     }
 
-    if (!voiceLibTableRes?.error && Array.isArray(voiceLibTableRes?.data) && voiceLibTableRes.data.length > 0) {
+    if (!voiceLibTableRes?.error && Array.isArray(voiceLibTableRes?.data)) {
       db.voiceLibrary = voiceLibTableRes.data.map(mapVoiceLibRowToApp);
-    } else if (Array.isArray(metaMap.voice_library)) {
-      db.voiceLibrary = metaMap.voice_library;
     }
 
-    if (!repTableRes?.error && Array.isArray(repTableRes?.data) && repTableRes.data.length > 0) {
-      db.songDatabase = repTableRes.data.map(mapRepertoireRowToApp);
+    // 書庫データのキャッシュヒット判定（一致時は0Bで即復元、差分がある場合のみバックグラウンドまたは即時取得）
+    const latestRepUpd = Array.isArray(repHeadRes?.data) && repHeadRes.data[0]?.updated_at
+      ? String(repHeadRes.data[0].updated_at)
+      : '';
+    if (cachedRep && latestRepUpd && cachedRep.maxUpdatedAt === latestRepUpd) {
+      db.songDatabase = cachedRep.items;
       db.songDatabaseInitialized = true;
-    } else if (Array.isArray(metaMap.song_database)) {
-      db.songDatabase = metaMap.song_database;
-      db.songDatabaseInitialized = true;
+    } else if (latestRepUpd) {
+      if (cachedRep) {
+        db.songDatabase = cachedRep.items;
+        db.songDatabaseInitialized = true;
+      }
+      if (forceFull || ui.tab === 'repertoire') {
+        await fetchAndCacheRepertoireFromSupabase();
+      } else {
+        fetchAndCacheRepertoireFromSupabase().then(updated => {
+          if (updated && (ui.tab === 'repertoire' || ui.tab === 'songs') && typeof isSafeForAutoRender === 'function' && isSafeForAutoRender()) {
+            if (typeof renderView === 'function') renderView();
+          }
+        });
+      }
     }
 
-    if (!songAttrTableRes?.error && Array.isArray(songAttrTableRes?.data) && songAttrTableRes.data.length > 0) {
+    if (!songAttrTableRes?.error && Array.isArray(songAttrTableRes?.data)) {
       const attrMap = {};
       songAttrTableRes.data.forEach(r => {
         const cleaned = cleanSingleSongAttr(r);
         if (cleaned) attrMap[r.song_id] = cleaned;
       });
       db.songAttrs = attrMap;
-    } else if (metaMap.song_attrs && typeof metaMap.song_attrs === 'object' && !Array.isArray(metaMap.song_attrs)) {
-      db.songAttrs = metaMap.song_attrs;
     }
 
     ui.lastSyncAt = Date.now();
@@ -668,15 +806,25 @@ async function syncNormalizedTableDiff(tableName, prevList, nextList, toRowFn) {
 
   const deletedIds = [...prevMap.keys()].filter(id => !nextIds.has(id));
 
+  markLocalWrite();
   for (let i = 0; i < changedRows.length; i += 200) {
     const chunk = changedRows.slice(i, i + 200);
     const { error } = await sb.from(tableName).upsert(chunk);
     if (error) throw error;
   }
 
-  for (const delId of deletedIds) {
-    const { error } = await sb.from(tableName).delete().eq('id', delId);
-    if (error) throw error;
+  for (let i = 0; i < deletedIds.length; i += 200) {
+    const chunk = deletedIds.slice(i, i + 200);
+    const delQuery = sb.from(tableName).delete();
+    if (typeof delQuery.in === 'function') {
+      const { error } = await delQuery.in('id', chunk);
+      if (error) throw error;
+    } else {
+      for (const delId of chunk) {
+        const { error } = await sb.from(tableName).delete().eq('id', delId);
+        if (error) throw error;
+      }
+    }
   }
 }
 
@@ -750,6 +898,7 @@ async function saveSongAttrsToSupabase(nextMap) {
  */
 async function updateSingleSongAttrInSupabase(songId, nextAttrOrNull) {
   if (!sb) throw new Error('データベース未接続です');
+  markLocalWrite();
   const cleaned = cleanSingleSongAttr(nextAttrOrNull);
   if (!cleaned) {
     const { error } = await sb.from('song_attributes').delete().eq('song_id', songId);
@@ -816,9 +965,11 @@ async function saveSongDatabaseToSupabase(nextList) {
   if (!sb) throw new Error('データベース未接続です');
   const safeList = Array.isArray(nextList) ? nextList : [];
   const prevInDb = db.songDatabaseInitialized ? (db.songDatabase || []) : [];
+  const nowIso = new Date().toISOString();
   await syncNormalizedTableDiff('repertoire_items', prevInDb, safeList, mapRepertoireAppToRow);
   db.songDatabase = safeList;
   db.songDatabaseInitialized = true;
+  writeRepertoireLocalCache(safeList, nowIso);
 }
 
 /**
@@ -840,7 +991,7 @@ async function mutateSongDatabaseInSupabase(mutator) {
 }
 
 // ----------------------------------------------------------------------------
-// 3.8 Realtime 自動同期 ＆ 画面復帰時（visibilitychange）の安全なバックグラウンド更新
+// 3.8 Realtime O(1) インメモリ差分パッチ ＆ 画面復帰時（visibilitychange）の軽量同期
 // ----------------------------------------------------------------------------
 function isSafeForAutoRender() {
   if (ui.isRecording) return false;
@@ -855,9 +1006,185 @@ function isSafeForAutoRender() {
   return true;
 }
 
+function upsertByIdInArray(arr, row, idKey = 'id', prepend = false) {
+  const list = Array.isArray(arr) ? [...arr] : [];
+  const targetId = row?.[idKey];
+  if (!targetId) return list;
+  const idx = list.findIndex(x => x && x[idKey] === targetId);
+  if (idx >= 0) {
+    list[idx] = { ...list[idx], ...row };
+    return list;
+  }
+  return prepend ? [row, ...list] : [...list, row];
+}
+
+/**
+ * Realtime イベントのペイロードをHTTP再フェッチゼロ（O(1)）でローカル db.* に直接適用する
+ */
+function applyRealtimePayloadToLocalDb(payload) {
+  if (!payload || !payload.table) return false;
+  const tbl = payload.table;
+  const evType = payload.eventType;
+  const newRow = payload.new || null;
+  const oldRow = payload.old || null;
+
+  switch (tbl) {
+    case 'daily_plans': {
+      if (evType === 'DELETE' && oldRow?.date) {
+        delete db.dailyPlans[String(oldRow.date).slice(0, 10)];
+        return true;
+      }
+      if (newRow?.date) {
+        const d = String(newRow.date).slice(0, 10);
+        db.dailyPlans[d] = { ...(db.dailyPlans[d] || {}), ...newRow };
+        return true;
+      }
+      return false;
+    }
+    case 'exercises': {
+      if (evType === 'DELETE' && oldRow?.date) {
+        delete db.exercises[String(oldRow.date).slice(0, 10)];
+        return true;
+      }
+      if (newRow?.date) {
+        const d = String(newRow.date).slice(0, 10);
+        db.exercises[d] = { ...(db.exercises[d] || {}), ...newRow };
+        return true;
+      }
+      return false;
+    }
+    case 'memos': {
+      if (evType === 'DELETE' && oldRow?.id) {
+        db.memos = (db.memos || []).filter(m => m.id !== oldRow.id);
+        return true;
+      }
+      if (newRow?.id) {
+        if (newRow.scope === 'personal' && newRow.author_id !== currentUser?.id) return false;
+        db.memos = upsertByIdInArray(db.memos, newRow, 'id', true);
+        return true;
+      }
+      return false;
+    }
+    case 'absences': {
+      if (evType === 'DELETE' && oldRow?.id) {
+        db.absences = (db.absences || []).filter(a => a.id !== oldRow.id);
+        return true;
+      }
+      if (newRow?.id) {
+        db.absences = upsertByIdInArray(db.absences, newRow, 'id', true);
+        return true;
+      }
+      return false;
+    }
+    case 'songs': {
+      if (evType === 'DELETE' && oldRow?.id) {
+        db.songs = (db.songs || []).filter(s => s.id !== oldRow.id);
+        return true;
+      }
+      if (newRow?.id) {
+        db.songs = upsertByIdInArray(db.songs, newRow, 'id', false);
+        return true;
+      }
+      return false;
+    }
+    case 'profiles': {
+      db._memberNameMap = null;
+      if (evType === 'DELETE' && oldRow?.id) {
+        db.members = (db.members || []).filter(m => m.id !== oldRow.id);
+        return true;
+      }
+      if (newRow?.id) {
+        if (newRow.is_approved) {
+          db.members = upsertByIdInArray(db.members, newRow, 'id', false);
+        } else {
+          db.members = (db.members || []).filter(m => m.id !== newRow.id);
+        }
+        if (currentUser?.id === newRow.id && profile) {
+          profile = { ...profile, ...newRow };
+        }
+        return true;
+      }
+      return false;
+    }
+    case 'advisor_messages': {
+      if (evType === 'DELETE' && oldRow?.id) {
+        db.advisorMessages = (db.advisorMessages || []).filter(m => m.id !== oldRow.id);
+        return true;
+      }
+      if (newRow?.id) {
+        if (!isAdvisor() && newRow.author_id !== currentUser?.id) return false;
+        db.advisorMessages = upsertByIdInArray(db.advisorMessages, newRow, 'id', true);
+        return true;
+      }
+      return false;
+    }
+    case 'choir_events': {
+      if (evType === 'DELETE' && oldRow?.id) {
+        db.events = (db.events || []).filter(e => e.id !== oldRow.id);
+        return true;
+      }
+      if (newRow?.id) {
+        db.events = upsertByIdInArray(db.events, mapEventRowToApp(newRow), 'id', false)
+          .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+        db.eventsInitialized = true;
+        return true;
+      }
+      return false;
+    }
+    case 'voice_library_items': {
+      if (evType === 'DELETE' && oldRow?.id) {
+        db.voiceLibrary = (db.voiceLibrary || []).filter(v => v.id !== oldRow.id);
+        return true;
+      }
+      if (newRow?.id) {
+        db.voiceLibrary = upsertByIdInArray(db.voiceLibrary, mapVoiceLibRowToApp(newRow), 'id', true);
+        return true;
+      }
+      return false;
+    }
+    case 'repertoire_items': {
+      const base = getSongDatabaseList().map(x => ({ ...x }));
+      if (evType === 'DELETE' && oldRow?.id) {
+        db.songDatabase = base.filter(r => r.id !== oldRow.id);
+        db.songDatabaseInitialized = true;
+        writeRepertoireLocalCache(db.songDatabase, new Date().toISOString());
+        return true;
+      }
+      if (newRow?.id) {
+        db.songDatabase = upsertByIdInArray(base, mapRepertoireRowToApp(newRow), 'id', true);
+        db.songDatabaseInitialized = true;
+        writeRepertoireLocalCache(db.songDatabase, newRow.updated_at || new Date().toISOString());
+        return true;
+      }
+      return false;
+    }
+    case 'song_attributes': {
+      const sid = newRow?.song_id || oldRow?.song_id;
+      if (!sid) return false;
+      if (evType === 'DELETE') {
+        const nextMap = { ...(db.songAttrs || {}) };
+        delete nextMap[sid];
+        db.songAttrs = nextMap;
+        return true;
+      }
+      if (newRow) {
+        const cleaned = cleanSingleSongAttr(newRow.attrs && typeof newRow.attrs === 'object' ? newRow.attrs : newRow);
+        const nextMap = { ...(db.songAttrs || {}) };
+        if (cleaned) nextMap[sid] = cleaned;
+        else delete nextMap[sid];
+        db.songAttrs = nextMap;
+        return true;
+      }
+      return false;
+    }
+    default:
+      return false;
+  }
+}
+
 async function runBackgroundSyncSafely() {
   if (!sb || !currentUser || !profile?.is_approved || ui.isRecording) return;
-  await loadAllData({ silent: true, preserveHistory: true });
+  await loadAllData({ silent: true, deltaOnly: true });
   if (isSafeForAutoRender()) {
     ui.pendingBackgroundRender = false;
     if (typeof renderView === 'function') renderView();
@@ -866,12 +1193,19 @@ async function runBackgroundSyncSafely() {
   }
 }
 
-function scheduleRealtimeRefresh() {
+function scheduleSafeRenderFromRealtime() {
   if (ui.realtimeDebounceTimer) clearTimeout(ui.realtimeDebounceTimer);
   ui.realtimeDebounceTimer = setTimeout(() => {
     ui.realtimeDebounceTimer = null;
-    runBackgroundSyncSafely();
-  }, 1200);
+    // 自分自身の保存直後（1.2秒以内）のエコー通知では二重描画をスキップ
+    if (Date.now() - (ui.lastLocalWriteAt || 0) < 1200) return;
+    if (isSafeForAutoRender()) {
+      ui.pendingBackgroundRender = false;
+      if (typeof renderView === 'function') renderView();
+    } else {
+      ui.pendingBackgroundRender = true;
+    }
+  }, 450);
 }
 
 function teardownRealtimeSync() {
@@ -892,8 +1226,12 @@ function setupRealtimeAndVisibilitySync() {
     try {
       ui.realtimeChannel = sb
         .channel('choirlog-live-sync')
-        .on('postgres_changes', { event: '*', schema: 'public' }, () => {
-          scheduleRealtimeRefresh();
+        .on('postgres_changes', { event: '*', schema: 'public' }, payload => {
+          const changed = applyRealtimePayloadToLocalDb(payload);
+          if (changed) {
+            ui.lastSyncAt = Date.now();
+            scheduleSafeRenderFromRealtime();
+          }
         })
         .subscribe();
     } catch (_) {}
@@ -903,7 +1241,7 @@ function setupRealtimeAndVisibilitySync() {
     visibilitySyncBound = true;
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && currentUser && profile?.is_approved) {
-        if (Date.now() - (ui.lastSyncAt || 0) > 20000) {
+        if (Date.now() - (ui.lastSyncAt || 0) > 30000) {
           runBackgroundSyncSafely();
         }
       }
@@ -963,10 +1301,18 @@ function resolveMemberDisplayName(userId, fallbackName = '部員') {
     if (currentUser?.id && userId === currentUser.id && profile?.nickname) {
       return String(profile.nickname).trim();
     }
-    const found = (db.members || []).find(m => m.id === userId);
-    if (found?.nickname) {
-      return String(found.nickname).trim();
+    const membersArr = db.members || [];
+    if (!db._memberNameMap || db._memberNameMapRef !== membersArr || db._memberNameMapLen !== membersArr.length) {
+      const mp = new Map();
+      membersArr.forEach(m => {
+        if (m?.id && m?.nickname) mp.set(m.id, String(m.nickname).trim());
+      });
+      db._memberNameMap = mp;
+      db._memberNameMapRef = membersArr;
+      db._memberNameMapLen = membersArr.length;
     }
+    const hit = db._memberNameMap.get(userId);
+    if (hit) return hit;
   }
   return String(fallbackName || '部員').trim() || '部員';
 }

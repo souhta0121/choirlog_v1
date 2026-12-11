@@ -30,7 +30,10 @@ function renderView() {
   if (hdrProf) hdrProf.textContent = `${roleIcon} ${profile?.nickname || '氏名・役職設定'}`;
 
   const extView = (window.ChoirViews && window.ChoirViews[ui.tab]) || null;
-  if (hdrTitle) hdrTitle.textContent = extView?.title || 'ChoirLog';
+  const viewTitle = extView
+    ? (typeof extView.getTitle === 'function' ? extView.getTitle() : extView.title)
+    : '';
+  if (hdrTitle) hdrTitle.textContent = viewTitle || 'ChoirLog';
 
   document.querySelectorAll('.nav-btn').forEach(btn => {
     const active = btn.dataset.nav === ui.tab;
@@ -142,14 +145,14 @@ function renderDesktopSidebar() {
     ? [profile.cohort ? `${profile.cohort}期生` : '', profile.part || ''].filter(Boolean).join('・')
     : '';
 
-  aside.innerHTML = `
+  const sidebarBodyHtml = `
     <div class="p-4 border-b border-white/10 flex items-center justify-between gap-2">
       <div class="flex items-center gap-2.5 min-w-0">
         <span class="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center text-lg shadow">🎼</span>
         <div class="min-w-0">
           <div class="flex items-center gap-1.5">
             <span class="text-sm font-extrabold tracking-tight text-white">ChoirLog</span>
-            <span id="desk-sync" class="text-xs font-bold text-emerald-300">${esc(ui.syncStatusIcon || '⚡')}</span>
+            <span id="desk-sync" class="text-xs font-bold text-emerald-300">__SYNC_ICON__</span>
           </div>
           <p class="text-[11px] font-bold text-slate-400 truncate">合唱部 練習・運営アプリ</p>
         </div>
@@ -193,6 +196,14 @@ function renderDesktopSidebar() {
       </button>
     </div>
   `;
+
+  if (ui._lastSidebarSig === sidebarBodyHtml && aside.childElementCount > 0) {
+    const deskSync = document.getElementById('desk-sync');
+    if (deskSync) deskSync.textContent = ui.syncStatusIcon || '⚡';
+    return;
+  }
+  ui._lastSidebarSig = sidebarBodyHtml;
+  aside.innerHTML = sidebarBodyHtml.replace('__SYNC_ICON__', esc(ui.syncStatusIcon || '⚡'));
 
   aside.querySelectorAll('.sitem-btn').forEach(b => b.addEventListener('click', () => {
     if (b.dataset.stab) {
@@ -1181,11 +1192,20 @@ function openMemberRosterModal() {
             try {
               const ids = cohortActive.map(m => m.id);
               const nowIso = new Date().toISOString();
-              for (const uid of ids) {
-                const { error } = await sb.from('profiles').update({ member_status: 'retired', role: 'member', updated_at: nowIso }).eq('id', uid);
+              const patch = { member_status: 'retired', role: 'member', updated_at: nowIso };
+              if (typeof markLocalWrite === 'function') markLocalWrite();
+              const updQuery = sb.from('profiles').update(patch);
+              if (typeof updQuery.in === 'function') {
+                const { error } = await updQuery.in('id', ids);
                 if (error) throw error;
+              } else {
+                for (const uid of ids) {
+                  const { error } = await sb.from('profiles').update(patch).eq('id', uid);
+                  if (error) throw error;
+                }
               }
               cohortActive.forEach(m => { m.member_status = 'retired'; m.role = 'member'; });
+              db._memberNameMap = null;
               if (currentUser?.id && ids.includes(currentUser.id) && profile) {
                 profile.member_status = 'retired';
                 profile.role = 'member';
@@ -1207,11 +1227,20 @@ function openMemberRosterModal() {
             try {
               const ids = cohortRetired.map(m => m.id);
               const nowIso = new Date().toISOString();
-              for (const uid of ids) {
-                const { error } = await sb.from('profiles').update({ member_status: 'active', updated_at: nowIso }).eq('id', uid);
+              const patch = { member_status: 'active', updated_at: nowIso };
+              if (typeof markLocalWrite === 'function') markLocalWrite();
+              const updQuery = sb.from('profiles').update(patch);
+              if (typeof updQuery.in === 'function') {
+                const { error } = await updQuery.in('id', ids);
                 if (error) throw error;
+              } else {
+                for (const uid of ids) {
+                  const { error } = await sb.from('profiles').update(patch).eq('id', uid);
+                  if (error) throw error;
+                }
               }
               cohortRetired.forEach(m => { m.member_status = 'active'; });
+              db._memberNameMap = null;
               if (currentUser?.id && ids.includes(currentUser.id) && profile) {
                 profile.member_status = 'active';
               }
@@ -1324,6 +1353,7 @@ function openMemberRosterModal() {
           btn.disabled = true;
           btn.textContent = '保存中...';
           try {
+            if (typeof markLocalWrite === 'function') markLocalWrite();
             const { error } = await sb.from('profiles').update(patch).eq('id', targetId);
             if (error) {
               showToast(`更新エラー：${error.message}`, 'error');
@@ -1332,6 +1362,7 @@ function openMemberRosterModal() {
               return;
             }
             Object.assign(targetMem, patch);
+            db._memberNameMap = null;
             if (currentUser?.id === targetId && profile) {
               profile = { ...profile, ...patch };
             }
@@ -1708,7 +1739,7 @@ function bindShellEvents() {
     const btn = e.currentTarget;
     if (btn) btn.disabled = true;
     try {
-      await loadAllData();
+      await loadAllData({ forceFull: true });
       renderView();
       showToast('最新データに同期しました', 'info');
     } catch (err) {

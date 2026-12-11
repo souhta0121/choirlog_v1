@@ -894,6 +894,14 @@ function renderVoicesView() {
 
   const p = ui.voicesPerspective || 'all';
   const shown = p === 'all' ? allList : (p === 'part' ? partList : (p === 'personal' ? personalList : exList));
+  const songTitleMap = new Map(songs.map(s => [s.id, s.title || '']));
+  const visibleLimit = Math.max(40, Number(ui.voicesVisibleLimit) || 40);
+  let visibleShown = shown.slice(0, visibleLimit);
+  if (ui.playingMemoId && shown.length > visibleLimit && !visibleShown.some(m => m.id === ui.playingMemoId)) {
+    const playingItem = shown.find(m => m.id === ui.playingMemoId);
+    if (playingItem) visibleShown = [...visibleShown, playingItem];
+  }
+  const remainingVoices = Math.max(0, shown.length - visibleShown.length);
 
   return `
     <div class="space-y-3.5 animate-fade">
@@ -905,8 +913,8 @@ function renderVoicesView() {
       </div>
 
       <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5 items-start">
-        ${shown.length ? shown.map(m => {
-          const songTitle = songs.find(s => s.id === m.song_id)?.title || '';
+        ${visibleShown.length ? visibleShown.map(m => {
+          const songTitle = songTitleMap.get(m.song_id) || '';
           const isCleared = m.status === 'cleared';
           const canManage = typeof canManageMemo === 'function' ? canManageMemo(m) : canEditPartPlan();
           const canDel = canDeleteMemo(m);
@@ -943,6 +951,21 @@ function renderVoicesView() {
           `;
         }).join('') : '<div class="md:col-span-2 p-6 rounded-3xl bg-white border border-slate-200 text-center text-xs text-slate-400">この視点のつぶやきはまだありません</div>'}
       </div>
+
+      ${remainingVoices > 0 ? `
+        <div class="flex items-center justify-center gap-2 pt-1 flex-wrap">
+          <button type="button" id="voices-show-more-btn"
+            class="px-4 py-2.5 rounded-2xl bg-white hover:bg-indigo-50 border border-indigo-200 text-indigo-800 text-xs font-extrabold shadow-sm transition">
+            ▼ 過去のつぶやきをさらに表示（残り ${remainingVoices}件）
+          </button>
+          ${remainingVoices > 40 ? `
+            <button type="button" id="voices-show-all-btn"
+              class="px-3.5 py-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-extrabold transition">
+              全 ${shown.length}件を表示
+            </button>
+          ` : ''}
+        </div>
+      ` : ''}
     </div>
   `;
 }
@@ -962,6 +985,7 @@ function bindDeleteMemoButtons(scopeRoot = document) {
     const id = b.dataset.delMemo;
     b.disabled = true;
     try {
+      if (typeof markLocalWrite === 'function') markLocalWrite();
       const { error } = await sb.from('memos').delete().eq('id', id);
       if (error) {
         showToast(error.message, 'error');
@@ -983,8 +1007,19 @@ function bindDeleteMemoButtons(scopeRoot = document) {
 function bindVoicesEvents() {
   document.querySelectorAll('.vpersp-btn').forEach(b => b.addEventListener('click', () => {
     ui.voicesPerspective = b.dataset.vpersp;
+    ui.voicesVisibleLimit = 40;
     renderView();
   }));
+
+  document.getElementById('voices-show-more-btn')?.addEventListener('click', () => {
+    ui.voicesVisibleLimit = (Number(ui.voicesVisibleLimit) || 40) + 40;
+    renderView();
+  });
+
+  document.getElementById('voices-show-all-btn')?.addEventListener('click', () => {
+    ui.voicesVisibleLimit = 9999;
+    renderView();
+  });
 
   document.querySelectorAll('.toggle-play-btn').forEach(b => b.addEventListener('click', () => {
     const id = b.dataset.togglePlay;
@@ -1000,6 +1035,7 @@ function bindVoicesEvents() {
     const next = !m.pinned;
     b.disabled = true;
     try {
+      if (typeof markLocalWrite === 'function') markLocalWrite();
       const { error } = await sb.from('memos').update({ pinned: next }).eq('id', id);
       if (error) { showToast(error.message, 'error'); return; }
       m.pinned = next;
@@ -1019,6 +1055,7 @@ function bindVoicesEvents() {
     const next = m.status === 'cleared' ? 'active' : 'cleared';
     b.disabled = true;
     try {
+      if (typeof markLocalWrite === 'function') markLocalWrite();
       const { error } = await sb.from('memos').update({ status: next }).eq('id', id);
       if (error) { showToast(error.message, 'error'); return; }
       m.status = next;
@@ -1438,8 +1475,13 @@ function bindDiaryAndSearchEvents() {
     try {
       const { data: latest } = await sb.from('daily_plans').select('*').eq('date', d).maybeSingle();
       const existing = latest || db.dailyPlans[d] || { date: d, status: 'draft', goal: '' };
-      const row = { ...existing, date: d, actual_log, updated_at: new Date().toISOString() };
-      const { error } = await sb.from('daily_plans').upsert(row);
+      const nowIso = new Date().toISOString();
+      const row = { ...existing, date: d, actual_log, updated_at: nowIso };
+      if (typeof markLocalWrite === 'function') markLocalWrite();
+      // 既存行がある場合は actual_log のみ部分UPDATEし、タイムテーブルやパート計画の同時編集を上書きしない
+      const { error } = latest
+        ? await sb.from('daily_plans').update({ actual_log, updated_at: nowIso }).eq('date', d)
+        : await sb.from('daily_plans').upsert(row);
       if (error) { showToast(error.message, 'error'); return; }
       db.dailyPlans[d] = row;
       if (ui.diaryActualDrafts) delete ui.diaryActualDrafts[d];

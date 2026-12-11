@@ -347,6 +347,7 @@ function bindCreateExerciseEvents() {
         advisor_comment: existingEx.advisor_comment || '',
         updated_at: new Date().toISOString()
       };
+      if (typeof markLocalWrite === 'function') markLocalWrite();
       const { error } = await sb.from('exercises').upsert(row);
       if (error) { showToast(error.message, 'error'); return; }
       db.exercises[today] = row;
@@ -514,6 +515,7 @@ function bindCreatePartEvents() {
     const txt = document.getElementById('cpart-text')?.value.trim() || '';
     if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = '保存中...'; }
     try {
+      if (typeof markLocalWrite === 'function') markLocalWrite();
       const { data: savedPlan, error } = await sb.rpc('save_part_plan_atomic', {
         p_date: today,
         p_part: targetPt,

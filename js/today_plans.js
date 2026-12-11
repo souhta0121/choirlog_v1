@@ -468,7 +468,13 @@ function bindTodayEvents() {
   }));
 
   document.querySelectorAll('.today-song-btn').forEach(b => b.addEventListener('click', () => {
-    ui.selectedSongId = b.dataset.todaySong;
+    const sid = b.dataset.todaySong;
+    if (!sid) return;
+    if (typeof openSongDetailTab === 'function') {
+      openSongDetailTab(sid);
+      return;
+    }
+    ui.selectedSongId = sid;
     ui.tab = 'songs';
     renderView();
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -493,27 +499,25 @@ function bindTodayEvents() {
     const nextStatus = b.dataset.approvePlan;
     const commentIn = document.getElementById('adv-plan-comment-in');
     const cur = getTodayPlan();
-    const advisor_comment = commentIn ? commentIn.value.trim() : (cur.advisor_comment || '');
-    const row = {
-      ...cur,
-      date: today,
-      status: nextStatus,
-      advisor_comment,
-      updated_at: new Date().toISOString()
-    };
 
     planApproveBtns.forEach(btn => { btn.disabled = true; });
     try {
       const { data: latest } = await sb.from('daily_plans').select('*').eq('date', today).maybeSingle();
       const base = latest || cur;
+      const nowIso = new Date().toISOString();
+      const nextComment = commentIn ? commentIn.value.trim() : (base.advisor_comment || '');
       const mergedRow = {
         ...base,
         date: today,
         status: nextStatus,
-        advisor_comment: commentIn ? commentIn.value.trim() : (base.advisor_comment || ''),
-        updated_at: new Date().toISOString()
+        advisor_comment: nextComment,
+        updated_at: nowIso
       };
-      const { error } = await sb.from('daily_plans').upsert(mergedRow);
+      if (typeof markLocalWrite === 'function') markLocalWrite();
+      // 既存行がある場合は status / advisor_comment のみ部分UPDATEし、パーリーの同時編集（part_plans）を上書きしない
+      const { error } = latest
+        ? await sb.from('daily_plans').update({ status: nextStatus, advisor_comment: nextComment, updated_at: nowIso }).eq('date', today)
+        : await sb.from('daily_plans').upsert(mergedRow);
       if (error) { showToast(error.message, 'error'); return; }
       db.dailyPlans[today] = mergedRow;
       if (ui.planDraft && ui.planDraft.date === today) ui.planDraft = null;
@@ -533,27 +537,24 @@ function bindTodayEvents() {
     const nextStatus = b.dataset.approveEx;
     const commentIn = document.getElementById('adv-ex-comment-in');
     const cur = getTodayExercise();
-    const advisor_comment = commentIn ? commentIn.value.trim() : (cur.advisor_comment || '');
-    const row = {
-      ...cur,
-      date: today,
-      status: nextStatus,
-      advisor_comment,
-      updated_at: new Date().toISOString()
-    };
 
     exApproveBtns.forEach(btn => { btn.disabled = true; });
     try {
       const { data: latest } = await sb.from('exercises').select('*').eq('date', today).maybeSingle();
       const base = latest || cur;
+      const nowIso = new Date().toISOString();
+      const nextComment = commentIn ? commentIn.value.trim() : (base.advisor_comment || '');
       const mergedRow = {
         ...base,
         date: today,
         status: nextStatus,
-        advisor_comment: commentIn ? commentIn.value.trim() : (base.advisor_comment || ''),
-        updated_at: new Date().toISOString()
+        advisor_comment: nextComment,
+        updated_at: nowIso
       };
-      const { error } = await sb.from('exercises').upsert(mergedRow);
+      if (typeof markLocalWrite === 'function') markLocalWrite();
+      const { error } = latest
+        ? await sb.from('exercises').update({ status: nextStatus, advisor_comment: nextComment, updated_at: nowIso }).eq('date', today)
+        : await sb.from('exercises').upsert(mergedRow);
       if (error) { showToast(error.message, 'error'); return; }
       db.exercises[today] = mergedRow;
       if (ui.exDraft && ui.exDraft.date === today) ui.exDraft = null;
@@ -1149,6 +1150,7 @@ function bindCreatePlanEvents() {
         updated_at: new Date().toISOString()
       };
 
+      if (typeof markLocalWrite === 'function') markLocalWrite();
       const { data: savedRow, error } = await sb.rpc('save_daily_plan_atomic', { p_plan: row });
       if (error) { showToast(error.message, 'error'); return; }
       db.dailyPlans[today] = (savedRow && typeof savedRow === 'object' && savedRow.date) ? savedRow : row;

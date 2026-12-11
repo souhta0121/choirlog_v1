@@ -598,6 +598,7 @@ window.ChoirViews.absence = {
 
 window.ChoirViews.advisorBox = {
   title: '💬 顧問へ個別相談する',
+  getTitle: () => (isAdvisor() ? '💬 顧問BOX（相談一覧）' : '💬 顧問へ個別相談する'),
   render: renderAdvisorBoxView,
   bind: bindAdvisorBoxEvents
 };
